@@ -8,11 +8,12 @@ depends_on:
 horizon: future
 id: 9b2b4244-ac61-404e-85c1-959704b3b893
 modified_by: jared
-modified_on: "2026-12-04T16:51:00-05:00"
+modified_on: "2026-12-04T17:44:00-05:00"
 priority: low
 status: draft
 title: Offline Journal and Receipts
 uses_concepts:
+  - 4f4bea87-4769-4f71-8fd5-ce5e76da3a55
   - 5d40e491-1480-40c8-878a-07071727c1ab
   - b1bcf719-b548-4fa5-89cc-66eb86e7e3ad
 ---

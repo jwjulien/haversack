@@ -5,7 +5,7 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: 19bab819-dd2f-404f-ba42-8f473bd9e190
 modified_by: jared
-modified_on: "2026-12-04T16:38:00-05:00"
+modified_on: "2026-12-04T17:44:00-05:00"
 status: draft
 title: Spot
 ---
@@ -30,6 +30,9 @@ A **Spot** is a specific place, activity, business, or tip belonging to a **Dest
 | `address` | string | Optional street address or brief directions |
 | `latitude` | number \| null | Optional WGS84 latitude (falls back to parent Destination coordinates on maps if unset) |
 | `longitude` | number \| null | Optional WGS84 longitude |
+| `estimated_cost` | number \| null | Optional rough admission, meal, or stay cost to help weigh whether to include this Spot |
+| `estimated_cost_currency` | string \| null | Optional currency code for `estimated_cost` (defaults to `USD`) |
+| `estimated_cost_unit` | enum \| null | `total`, `per_person`, or `per_night` |
 | `attributes` | JSON (`Record<string, string>`) | Optional freeform key-value traits (e.g. `Site: 64W`, `Hammocks: Yes`, `Kayaks: Easy launch`, `Shade: Full`) |
 | `notes` | string | Freeform Markdown notes (booking lead times, menu tips, parking, cautions) |
 
