@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 80282248-ce3d-4276-ba35-14092e9ba398
+horizon: next
 id: 81997e3c-6317-4b0e-afd9-1ea29619d287
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: low
 status: draft
 title: Budget Itinerary and Journal

@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - e75c5103-14d6-47cb-b913-65e0583c67a6
+horizon: core
 id: 90eacd9a-e88d-48df-adbc-606a3caf8287
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: medium
 status: draft
 title: Deployment and Backups

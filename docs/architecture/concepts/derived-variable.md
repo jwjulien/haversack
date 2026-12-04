@@ -5,7 +5,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: cf913b29-7609-46f7-8dc1-5a51e8d7142c
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 status: draft
 title: Derived Variable
 ---
@@ -20,16 +20,17 @@ A **Derived Variable** is a read-only value computed automatically from a Trip's
 
 | Variable | Type | Computation |
 |---|---|---|
-| `duration_days` | number | Inclusive day count from `start` to `end` (`(end - start) + 1`) |
-| `nights` | number | Number of nights (`end - start`, minimum `0`) |
+| `duration_days` | number \| null | Inclusive day count from `start` to `end` (`(end - start) + 1`), or `null` if dates are unset |
+| `nights` | number \| null | Number of nights (`end - start`, minimum `0`), or `null` if dates are unset |
 | `people` | number | Count of `trip.members` (or overridden by a `people` question if configured) |
-| `month` | number | Departure month (`1`–`12`) |
-| `departure_weekday` | number | Day of week of `start` (`0` = Sunday … `6` = Saturday) |
+| `month` | number \| null | Departure month (`1`–`12`), or `null` if `start` is unset |
+| `departure_weekday` | number \| null | Day of week of `start` (`0` = Sunday … `6` = Saturday), or `null` if `start` is unset |
 
 ## Behavior and Invariants
 
 - Derived variables are deterministic pure functions of the Trip record; they are never stored independently.
 - Condition evaluators expose derived variables under a dedicated `var` namespace so they never collide with user-defined Question `key` values.
+- When a trip is in `idea` status without `start`/`end` dates, date-derived variables evaluate to `null` and numeric/date comparisons against them evaluate safely to `false`.
 
 ## Examples
 

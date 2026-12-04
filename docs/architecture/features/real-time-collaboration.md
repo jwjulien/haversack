@@ -4,9 +4,10 @@ created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - a81ac7f0-d580-435e-8888-c4c02b3bc455
   - e75c5103-14d6-47cb-b913-65e0583c67a6
+horizon: core
 id: 8a57b31f-02c7-4130-b2b0-18627d3f9f07
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Real-Time Collaboration

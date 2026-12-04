@@ -6,7 +6,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 5d40e491-1480-40c8-878a-07071727c1ab
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 status: draft
 title: Trip
 ---
@@ -23,19 +23,23 @@ A **Trip** is the central planning and historical record for a single vacation, 
 |---|---|---|
 | `id` | string | Unique identifier |
 | `name` | string | Trip title (e.g. `2026 Burt Lake Camping`) |
-| `start` | date | Departure date |
-| `end` | date | Return date |
+| `start` | date \| null | Departure date (optional while in `idea` status) |
+| `end` | date \| null | Return date (optional while in `idea` status) |
 | `members` | ref(User)[] | Users who can view and edit this trip |
 | `answers` | JSON | Map of `question.key` → selected answer |
 | `setup` | ref(Setup) \| null | Resolved travel setup used for location lookup |
-| `status` | enum | `planning`, `active`, or `done` |
+| `status` | enum | `idea`, `planning`, `active`, or `done` |
+| `notes` | string | Freeform Markdown prose editable at any stage (brainstorming, logistics, recap) |
 
 ## Behavior and Invariants
 
-- `end` must be on or after `start`.
+- When both `start` and `end` are set, `end` must be on or after `start`.
+- **`idea`** trips represent someday/backlog destinations without committed dates, useful for capturing notes, recommendations, and candidate excursions.
+- **`planning`** trips have committed dates (`start` and `end` set) and are actively being prepared (order form, packing list, punch list, itinerary).
 - Only users listed in `members` can read or modify the trip and its entries.
 - A trip's `answers` are preserved so the order form can be reopened and regenerated with a diff if plans change.
 
 ## Examples
 
-- `2026-07-24 Burt Lake Camping`: `members = [Jared, Lani]`, `answers = { lodging: "trailer", dog: "travel", people: 2 }`, `setup = Trailer`.
+- `2026-07-24 Burt Lake Camping`: `status = planning`, `members = [Jared, Lani]`, `answers = { lodging: "trailer", dog: "travel", people: 2 }`, `setup = Trailer`.
+- `Banff National Park`: `status = idea`, `start = null`, `end = null`, `notes = "Coworker recommended Moraine Lake shuttle early morning and avoiding mid-July crowds."`.

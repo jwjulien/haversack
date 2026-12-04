@@ -4,9 +4,10 @@ created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 80282248-ce3d-4276-ba35-14092e9ba398
   - cc3dd492-8bce-4fc5-b340-99071bb20c48
+horizon: next
 id: 665076ef-4efb-41e0-893b-8e78046b3ba8
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: medium
 status: draft
 title: AI Planning Assistant

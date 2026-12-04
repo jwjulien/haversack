@@ -4,9 +4,10 @@ created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 80282248-ce3d-4276-ba35-14092e9ba398
   - a81ac7f0-d580-435e-8888-c4c02b3bc455
+horizon: core
 id: 3e157d9a-786f-4fcc-86a3-35afb825ee97
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Punch List

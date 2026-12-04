@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 55655aa1-83b7-494b-b15b-ae5e3bb29b92
+horizon: core
 id: cc3dd492-8bce-4fc5-b340-99071bb20c48
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Change Sets Review and Apply

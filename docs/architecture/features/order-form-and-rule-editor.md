@@ -4,9 +4,10 @@ created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 602c5f66-a2f8-4686-94fd-e2013996b97a
   - 85e0091d-fdd4-44ea-a9ba-2538782a4ecb
+horizon: core
 id: 55655aa1-83b7-494b-b15b-ae5e3bb29b92
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Order Form and Rule Editor

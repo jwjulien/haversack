@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 602c5f66-a2f8-4686-94fd-e2013996b97a
+horizon: core
 id: 85e0091d-fdd4-44ea-a9ba-2538782a4ecb
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Module Editor

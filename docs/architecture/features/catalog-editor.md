@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - e75c5103-14d6-47cb-b913-65e0583c67a6
+horizon: core
 id: 602c5f66-a2f8-4686-94fd-e2013996b97a
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Catalog Editor

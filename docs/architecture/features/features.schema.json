@@ -28,6 +28,16 @@
       "uniqueItems": true,
       "x-schemor-ref": "features"
     },
+    "horizon": {
+      "default": "core",
+      "description": "Implementation horizon bucket (core initial release, next follow-ons, or future ideas).",
+      "enum": [
+        "core",
+        "next",
+        "future"
+      ],
+      "type": "string"
+    },
     "id": {
       "format": "uuid",
       "readOnly": true,
@@ -86,6 +96,7 @@
     "body",
     "created_by",
     "created_on",
+    "horizon",
     "id",
     "modified_by",
     "modified_on",

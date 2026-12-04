@@ -3,9 +3,10 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 80282248-ce3d-4276-ba35-14092e9ba398
+horizon: core
 id: cff31c8c-fc38-4c1c-9d58-a9402fb5bad1
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
+modified_on: "2026-12-04T15:15:00-05:00"
 priority: high
 status: draft
 title: Packing List Views
