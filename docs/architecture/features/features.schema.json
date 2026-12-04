@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "default": "",
+      "description": "Feature specification in Markdown (Overview, User Flow, Behavior, Acceptance Criteria, Open Questions).",
+      "type": "string"
+    },
+    "created_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "created_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "depends_on": {
+      "description": "Other features that this feature depends on.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true,
+      "x-schemor-ref": "features"
+    },
+    "id": {
+      "format": "uuid",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "priority": {
+      "default": "medium",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "type": "string",
+      "x-schemor-shared": "priority"
+    },
+    "status": {
+      "default": "draft",
+      "enum": [
+        "draft",
+        "planned",
+        "in-progress",
+        "completed"
+      ],
+      "type": "string",
+      "x-schemor-shared": "status"
+    },
+    "title": {
+      "minLength": 1,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "uses_concepts": {
+      "description": "Domain concepts used or operated on by this feature.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true,
+      "x-schemor-ref": "concepts"
+    }
+  },
+  "required": [
+    "body",
+    "created_by",
+    "created_on",
+    "id",
+    "modified_by",
+    "modified_on",
+    "priority",
+    "status",
+    "title"
+  ],
+  "title": "features",
+  "type": "object",
+  "x-schemor-format": "md"
+}

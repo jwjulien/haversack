@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "default": "",
+      "description": "Domain concept definition, fields, invariants, and examples in Markdown.",
+      "type": "string"
+    },
+    "builds_on": {
+      "description": "Foundational concepts that this concept depends on or references.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true,
+      "x-schemor-ref": "concepts"
+    },
+    "created_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "created_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "id": {
+      "format": "uuid",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "status": {
+      "default": "draft",
+      "enum": [
+        "draft",
+        "planned",
+        "in-progress",
+        "completed"
+      ],
+      "type": "string",
+      "x-schemor-shared": "status"
+    },
+    "title": {
+      "minLength": 1,
+      "type": "string",
+      "x-schemor-system": true
+    }
+  },
+  "required": [
+    "body",
+    "created_by",
+    "created_on",
+    "id",
+    "modified_by",
+    "modified_on",
+    "status",
+    "title"
+  ],
+  "title": "concepts",
+  "type": "object",
+  "x-schemor-format": "md"
+}

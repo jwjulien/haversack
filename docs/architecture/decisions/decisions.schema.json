@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "default": "",
+      "description": "Architecture Decision Record (ADR) content in Markdown (Context, Decision, Consequences, Alternatives Considered).",
+      "type": "string"
+    },
+    "created_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "created_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "decision_status": {
+      "default": "accepted",
+      "enum": [
+        "proposed",
+        "accepted",
+        "superseded",
+        "deprecated"
+      ],
+      "type": "string"
+    },
+    "id": {
+      "format": "uuid",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_by": {
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "modified_on": {
+      "format": "date-time",
+      "readOnly": true,
+      "type": "string",
+      "x-schemor-system": true
+    },
+    "related_concepts": {
+      "description": "Domain concepts governed or shaped by this architectural decision.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true,
+      "x-schemor-ref": "concepts"
+    },
+    "related_features": {
+      "description": "Features governed or affected by this architectural decision.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true,
+      "x-schemor-ref": "features"
+    },
+    "supersedes": {
+      "description": "Older architectural decision that this decision replaces.",
+      "format": "uuid",
+      "type": "string",
+      "x-schemor-ref": "decisions"
+    },
+    "title": {
+      "minLength": 1,
+      "type": "string",
+      "x-schemor-system": true
+    }
+  },
+  "required": [
+    "body",
+    "created_by",
+    "created_on",
+    "decision_status",
+    "id",
+    "modified_by",
+    "modified_on",
+    "title"
+  ],
+  "title": "decisions",
+  "type": "object",
+  "x-schemor-format": "md"
+}

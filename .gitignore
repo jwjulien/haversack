@@ -1,0 +1,23 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.vite/
+
+# PocketBase local runtime data
+pb_data/
+pb_public/
+pocketbase
+pocketbase.exe
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
