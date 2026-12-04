@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#121614"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="#1b231e" stroke="#2d3a32" stroke-width="6"/>
+  <!-- Top handle -->
+  <path d="M204 148v-20c0-26 22-46 52-46s52 20 52 46v20" stroke="#7fb069" stroke-width="24" stroke-linecap="round"/>
+  <!-- Pack body -->
+  <rect x="132" y="148" width="248" height="264" rx="44" fill="#2d4a38" stroke="#7fb069" stroke-width="18"/>
+  <!-- Top flap -->
+  <path d="M132 204c0-32 24-56 56-56h136c32 0 56 24 56 56v16c0 18-14 32-32 32H164c-18 0-32-14-32-32v-16z" fill="#3a6049" stroke="#7fb069" stroke-width="18"/>
+  <!-- Straps -->
+  <rect x="184" y="220" width="24" height="72" rx="10" fill="#e0a458"/>
+  <rect x="304" y="220" width="24" height="72" rx="10" fill="#e0a458"/>
+  <!-- Front pocket -->
+  <rect x="176" y="304" width="160" height="72" rx="20" fill="#1b231e" stroke="#7fb069" stroke-width="14"/>
+  <line x1="216" y1="340" x2="296" y2="340" stroke="#e0a458" stroke-width="14" stroke-linecap="round"/>
+</svg>

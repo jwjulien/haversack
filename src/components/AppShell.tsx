@@ -1,0 +1,127 @@
+import { A, type RouteSectionProps } from '@solidjs/router';
+import {
+  Compass,
+  Layers,
+  LogIn,
+  LogOut,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SlidersHorizontal,
+} from 'lucide-solid';
+import { For, Show, createSignal } from 'solid-js';
+import { createOnlineStatus } from '@/lib/network';
+import { currentUser, isAuthenticated, signOut } from '@/lib/pocketbase';
+import { OfflineBanner } from '@/components/OfflineBanner';
+import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
+
+const NAV_ITEMS = [
+  { href: '/trips', label: 'Trips', icon: Compass },
+  { href: '/catalog', label: 'Catalog', icon: Package },
+  { href: '/modules', label: 'Modules', icon: Layers },
+  { href: '/rules', label: 'Rules', icon: SlidersHorizontal },
+] as const;
+
+export function AppShell(props: RouteSectionProps) {
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(false);
+  const isOnline = createOnlineStatus();
+
+  return (
+    <div class="app-shell">
+      <aside class="sidebar" classList={{ collapsed: sidebarCollapsed() }} aria-label="Main">
+        <div class="sidebar-header">
+          <A href="/trips" class="brand">
+            <img src="/favicon.svg" alt="" class="brand-mark" />
+            <span class="brand-name">Haversack</span>
+          </A>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label={sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!sidebarCollapsed()}
+            onClick={() => setSidebarCollapsed((c) => !c)}
+          >
+            <Show when={sidebarCollapsed()} fallback={<PanelLeftClose size={18} />}>
+              <PanelLeftOpen size={18} />
+            </Show>
+          </button>
+        </div>
+
+        <nav class="sidebar-nav">
+          <For each={NAV_ITEMS}>
+            {(item) => {
+              const Icon = item.icon;
+              return (
+                <A href={item.href} class="nav-link" activeClass="active" title={item.label}>
+                  <Icon size={20} aria-hidden="true" />
+                  <span class="nav-label">{item.label}</span>
+                </A>
+              );
+            }}
+          </For>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="nav-link" title={isOnline() ? 'Online' : 'Offline'}>
+            <span class="status-dot" classList={{ offline: !isOnline() }} aria-hidden="true" />
+            <span class="sidebar-footer-text">{isOnline() ? 'Online' : 'Offline'}</span>
+          </div>
+
+          <Show
+            when={isAuthenticated()}
+            fallback={
+              <A href="/login" class="nav-link" activeClass="active" title="Sign in">
+                <LogIn size={18} aria-hidden="true" />
+                <span class="sidebar-footer-text">Sign in</span>
+              </A>
+            }
+          >
+            <button
+              type="button"
+              class="nav-link"
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer', width: '100%' }}
+              onClick={signOut}
+              title={`Sign out (${String(currentUser()?.email ?? 'Account')})`}
+            >
+              <LogOut size={18} aria-hidden="true" />
+              <span class="sidebar-footer-text">Sign out</span>
+            </button>
+          </Show>
+        </div>
+      </aside>
+
+      <div class="app-main-col">
+        <header class="mobile-topbar">
+          <A href="/trips" class="brand">
+            <img src="/favicon.svg" alt="" class="brand-mark" />
+            <span class="brand-name">Haversack</span>
+          </A>
+          <div class="status-pill" aria-label={isOnline() ? 'Online' : 'Offline'}>
+            <span class="status-dot" classList={{ offline: !isOnline() }} aria-hidden="true" />
+            <span>{isOnline() ? 'Online' : 'Offline'}</span>
+          </div>
+        </header>
+
+        <OfflineBanner isOnline={isOnline} />
+
+        <main class="app-content">{props.children}</main>
+
+        <nav class="mobile-tabbar" aria-label="Primary">
+          <For each={NAV_ITEMS}>
+            {(item) => {
+              const Icon = item.icon;
+              return (
+                <A href={item.href} class="tab-link" activeClass="active">
+                  <Icon size={20} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </A>
+              );
+            }}
+          </For>
+        </nav>
+      </div>
+
+      <PwaUpdatePrompt />
+    </div>
+  );
+}
