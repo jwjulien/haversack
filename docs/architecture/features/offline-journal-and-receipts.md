@@ -4,15 +4,17 @@ created_on: "2026-12-04T14:05:00-05:00"
 depends_on:
   - 4180fc5c-5902-4942-b72f-06ea43c4cc26
   - 81997e3c-6317-4b0e-afd9-1ea29619d287
+  - e3376d51-0574-46c2-a89d-24dce8e08176
 horizon: future
 id: 9b2b4244-ac61-404e-85c1-959704b3b893
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-04T16:51:00-05:00"
 priority: low
 status: draft
 title: Offline Journal and Receipts
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab
+  - b1bcf719-b548-4fa5-89cc-66eb86e7e3ad
 ---
 
 # Offline Journal and Receipts

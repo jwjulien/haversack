@@ -6,7 +6,7 @@ depends_on:
 horizon: next
 id: dee79ef7-5190-4a78-9209-7112429da041
 modified_by: jared
-modified_on: "2026-12-04T16:38:00-05:00"
+modified_on: "2026-12-04T16:51:00-05:00"
 priority: medium
 status: draft
 title: Trip Photos and Media
@@ -14,6 +14,7 @@ uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190
   - 5d40e491-1480-40c8-878a-07071727c1ab
   - 65893ff8-cd10-4230-a3c1-216c9b171f5d
+  - b1bcf719-b548-4fa5-89cc-66eb86e7e3ad
   - b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
 ---
 
@@ -21,7 +22,7 @@ uses_concepts:
 
 ## Overview
 
-Allows users to attach photos (with optional captions) to **Visits** and **Trips**, stored privately in PocketBase's file storage (`pb_data`), and browse them in a clean gallery on each Visit, Trip, Spot, and Destination.
+Allows users to attach photos (with optional captions) to **Visits**, **Journal Entries**, and **Trips**, stored privately in PocketBase's file storage (`pb_data`), and browse them in a clean gallery on each Visit, Journal Entry, Trip, Spot, and Destination.
 
 ## User Flow
 
