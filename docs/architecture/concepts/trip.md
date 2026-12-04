@@ -1,12 +1,13 @@
 ---
 builds_on:
   - 2f0d06cb-e82c-4e38-99cd-5a8e2b6d6f98
+  - 65893ff8-cd10-4230-a3c1-216c9b171f5d
   - efd47bfb-3cf4-4722-a5f9-3de283cd73e9
 created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 5d40e491-1480-40c8-878a-07071727c1ab
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-04T15:46:00-05:00"
 status: draft
 title: Trip
 ---
@@ -25,6 +26,7 @@ A **Trip** is the central planning and historical record for a single vacation, 
 | `name` | string | Trip title (e.g. `2026 Burt Lake Camping`) |
 | `start` | date \| null | Departure date (optional while in `idea` status) |
 | `end` | date \| null | Return date (optional while in `idea` status) |
+| `destinations` | ref(Destination)[] | One or more persistent Destinations associated with this trip |
 | `members` | ref(User)[] | Users who can view and edit this trip |
 | `answers` | JSON | Map of `question.key` → selected answer |
 | `setup` | ref(Setup) \| null | Resolved travel setup used for location lookup |

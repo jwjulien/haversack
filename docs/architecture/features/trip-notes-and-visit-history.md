@@ -1,0 +1,53 @@
+---
+created_by: jared
+created_on: "2026-12-04T15:46:00-05:00"
+depends_on:
+  - 12a5c232-0115-4c5c-a5ae-8f2631421724
+  - 80282248-ce3d-4276-ba35-14092e9ba398
+horizon: core
+id: 0baba242-3211-43e9-a99f-1bb79b0f89e2
+modified_by: jared
+modified_on: "2026-12-04T15:46:00-05:00"
+priority: high
+status: draft
+title: Trip Notes and Visit History
+uses_concepts:
+  - 060487ba-17b3-4ede-b283-edcb90a0d855
+  - 19bab819-dd2f-404f-ba42-8f473bd9e190
+  - 5d40e491-1480-40c8-878a-07071727c1ab
+  - 65893ff8-cd10-4230-a3c1-216c9b171f5d
+  - b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
+---
+
+# Trip Notes and Visit History
+
+## Overview
+
+Gives every Trip a rich Markdown **Notes** workspace across all lifecycle stages (`idea` → `planning` → `active` → `done`), links Trips to persistent **Destinations**, and surfaces past trips, saved **Spots**, and **Visit** reflections so repeat visits benefit from everything you learned on previous trips.
+
+## User Flow
+
+1. User creates an undated `idea` Trip (e.g. `Hawaii`) or a dated `planning` Trip (e.g. `2026 Burt Lake Camping`) and attaches one or more **Destinations**.
+2. On the trip's **Overview / Notes** tab, the user writes and previews Markdown prose at any stage.
+3. On the trip's **Places / Visits** tab, Haversack displays:
+   - **Past Visits to these Destinations:** quick links to earlier Trips and their notes.
+   - **Destination Spots:** saved recommendations grouped by *Untried*, *Favorites (`repeat`)*, *Done Once*, and *Warnings (`avoid`)*, with prior Visit verdicts/notes visible inline.
+4. User clicks **Add to Trip** on any Spot to create a `planned` **Visit** (or creates a new Spot and Visit in one step).
+5. During or after the trip, the user marks each Visit as `visited` or `skipped`, picks a `verdict` (`repeat` | `once` | `skip_next_time`), and logs Visit notes.
+
+## Behavior
+
+- Changing a Trip from `idea` to `planning` prompts for `start` and `end` dates (if not already set) and unlocks full date-derived rule evaluation and punch-list due dates.
+- Marking a Visit's `verdict` updates how that Spot is categorized on future Trips without overwriting earlier Visits' own notes or verdicts.
+- Both `Trip.notes` and `Visit.notes` render safe, sanitized Markdown (headings, lists, links, checklists).
+
+## Acceptance Criteria
+
+- [ ] Users can create undated `idea` Trips, edit Markdown `Trip.notes` in any status, and later promote an `idea` Trip to `planning` by adding dates.
+- [ ] Linking a Destination to a Trip displays previous Trips to that Destination and surfaces all saved Spots with their prior Visit verdicts and notes.
+- [ ] Users can add Spots to a Trip as `planned` Visits, then mark them `visited` or `skipped` with a `verdict` and Markdown notes.
+- [ ] Multiple Trips visiting the same Destination preserve independent Visit notes per trip while displaying combined visit history on the Spot.
+
+## Open Questions
+
+- None currently.
