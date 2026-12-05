@@ -31,8 +31,14 @@ export function RegenerateTab(props: RegenerateTabProps) {
   const [notes, setNotes] = createSignal(props.trip.notes);
 
   const [previewDiff, setPreviewDiff] = createSignal<RegenerateDiff | null>(null);
+  const [selectedAddIds, setSelectedAddIds] = createSignal<Set<string>>(new Set());
+  const [selectedUpdateIds, setSelectedUpdateIds] = createSignal<Set<string>>(new Set());
+  const [selectedRemoveIds, setSelectedRemoveIds] = createSignal<Set<string>>(new Set());
+
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+
+  const hasExistingEntries = () => props.entries.length > 0;
 
   const generation = createMemo(() =>
     generateTripEntries(
@@ -47,6 +53,19 @@ export function RegenerateTab(props: RegenerateTabProps) {
     ),
   );
 
+  const resolvedSetupName = createMemo(() => {
+    const id = generation().setupId;
+    if (!id) return 'Default Locations';
+    return props.catalog.setups.find((s) => s.id === id)?.name ?? id;
+  });
+
+  const packCount = createMemo(
+    () => generation().entries.filter((e) => e.kind === 'pack').length,
+  );
+  const taskCount = createMemo(
+    () => generation().entries.filter((e) => e.kind === 'task').length,
+  );
+
   const toggleMember = (userId: string) => {
     const me = currentUser()?.id;
     setMembers((prev) => {
@@ -58,22 +77,62 @@ export function RegenerateTab(props: RegenerateTabProps) {
     });
   };
 
-  const handlePreviewDiff = () => {
-    setError(null);
+  const toggleSet = (setter: (fn: (prev: Set<string>) => Set<string>) => void, id: string) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const validateDates = (): boolean => {
     if (start() && end() && end() < start()) {
       setError('Return date must be on or after departure date.');
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const handlePreviewDiff = () => {
+    setError(null);
+    if (!validateDates()) return;
     const diff = diffRegenerate(props.entries, generation().entries);
+    setSelectedAddIds(new Set(diff.toAdd.map((e) => e.item)));
+    setSelectedUpdateIds(new Set(diff.toUpdate.map((u) => u.existing.id)));
+    setSelectedRemoveIds(new Set(diff.toRemove.map((e) => e.id)));
     setPreviewDiff(diff);
+  };
+
+  const handleFirstGenerate = async () => {
+    setError(null);
+    if (!validateDates()) return;
+    setBusy(true);
+    try {
+      const gen = generation();
+      await updateTrip(props.trip.id, {
+        name: name().trim() || props.trip.name,
+        status: status(),
+        start: start() || null,
+        end: end() || null,
+        members: members(),
+        answers: gen.activeAnswers,
+        setup: gen.setupId,
+        notes: notes(),
+      });
+      const diff = diffRegenerate(props.entries, gen.entries);
+      await applyRegenerateDiff(props.trip.id, diff);
+      await props.onApplied();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate lists.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSaveDetailsOnly = async () => {
     setError(null);
-    if (start() && end() && end() < start()) {
-      setError('Return date must be on or after departure date.');
-      return;
-    }
+    if (!validateDates()) return;
     setBusy(true);
     try {
       await updateTrip(props.trip.id, {
@@ -94,11 +153,19 @@ export function RegenerateTab(props: RegenerateTabProps) {
     }
   };
 
-  const handleApplyDiff = async () => {
+  const handleApplySelectedDiff = async () => {
     const diff = previewDiff();
     if (!diff) return;
     setError(null);
     setBusy(true);
+
+    const filteredDiff: RegenerateDiff = {
+      toAdd: diff.toAdd.filter((e) => selectedAddIds().has(e.item)),
+      toUpdate: diff.toUpdate.filter((u) => selectedUpdateIds().has(u.existing.id)),
+      toRemove: diff.toRemove.filter((e) => selectedRemoveIds().has(e.id)),
+      preserved: diff.preserved,
+    };
+
     try {
       await updateTrip(props.trip.id, {
         name: name().trim() || props.trip.name,
@@ -110,15 +177,18 @@ export function RegenerateTab(props: RegenerateTabProps) {
         setup: generation().setupId,
         notes: notes(),
       });
-      await applyRegenerateDiff(props.trip.id, diff);
+      await applyRegenerateDiff(props.trip.id, filteredDiff);
       setPreviewDiff(null);
       await props.onApplied();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to apply regenerate diff.');
+      setError(err instanceof Error ? err.message : 'Failed to apply reconciled changes.');
     } finally {
       setBusy(false);
     }
   };
+
+  const selectedMutationCount = () =>
+    selectedAddIds().size + selectedUpdateIds().size + selectedRemoveIds().size;
 
   return (
     <div class="tab-panel">
@@ -131,7 +201,17 @@ export function RegenerateTab(props: RegenerateTabProps) {
       </Show>
 
       <div class="card editor-card">
-        <h3 class="card-title">Trip Details &amp; Order Form</h3>
+        <div class="toolbar">
+          <h3 class="card-title" style={{ margin: 0 }}>
+            Trip Details &amp; Order Form
+          </h3>
+          <div class="chip-list">
+            <span class="pill pill-warm">Setup: {resolvedSetupName()}</span>
+            <span class="pill">{packCount()} pack items</span>
+            <span class="pill">{taskCount()} tasks</span>
+          </div>
+        </div>
+
         <div class="editor-grid">
           <div class="field">
             <label for="edit-trip-name">Trip Name</label>
@@ -227,43 +307,78 @@ export function RegenerateTab(props: RegenerateTabProps) {
           >
             Save Details Only
           </button>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            disabled={busy()}
-            onClick={handlePreviewDiff}
+          <Show
+            when={hasExistingEntries()}
+            fallback={
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={busy() || generation().entries.length === 0}
+                onClick={() => void handleFirstGenerate()}
+              >
+                {busy()
+                  ? 'Generating…'
+                  : `Generate Lists (${generation().entries.length})`}
+              </button>
+            }
           >
-            Preview Regenerate Diff
-          </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              disabled={busy()}
+              onClick={handlePreviewDiff}
+            >
+              Preview &amp; Reconcile Diff
+            </button>
+          </Show>
         </div>
       </div>
 
       <Show when={previewDiff()}>
         {(diff) => (
           <div class="card editor-card">
-            <h3 class="card-title">Regenerate Diff Preview</h3>
+            <h3 class="card-title">Reconcile Generated Lists</h3>
             <p class="card-body">
-              Done, skipped, and late-added entries are always preserved. Review the changes below
-              before applying.
+              Done, skipped, and late-added entries are always preserved. Uncheck any individual
+              addition, update, or removal you want to skip before applying.
             </p>
 
             <div class="chip-list">
-              <span class="pill">+{diff().toAdd.length} to add</span>
-              <span class="pill pill-warm">{diff().toUpdate.length} to update</span>
-              <span class="pill">-{diff().toRemove.length} to remove</span>
+              <span class="pill">
+                +{selectedAddIds().size} / {diff().toAdd.length} to add
+              </span>
+              <span class="pill pill-warm">
+                {selectedUpdateIds().size} / {diff().toUpdate.length} to update
+              </span>
+              <span class="pill">
+                -{selectedRemoveIds().size} / {diff().toRemove.length} to remove
+              </span>
               <span class="pill">{diff().preserved.length} preserved</span>
             </div>
 
             <Show when={diff().toAdd.length > 0}>
               <div class="editor-section">
                 <div class="section-label">To Add ({diff().toAdd.length})</div>
-                <div class="chip-list">
+                <div class="list-stack">
                   <For each={diff().toAdd}>
                     {(e) => (
-                      <span class="pill">
-                        + {e.name}
-                        {e.qty > 1 ? ` (×${e.qty})` : ''}
-                      </span>
+                      <label class="list-row selectable-row">
+                        <span class="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={selectedAddIds().has(e.item)}
+                            onChange={() => toggleSet(setSelectedAddIds, e.item)}
+                          />
+                          <span>
+                            <strong>{e.name}</strong>
+                            {e.qty > 1 ? ` (×${e.qty})` : ''}
+                            {e.location_path.length > 0
+                              ? ` · ${e.location_path.join(' › ')}`
+                              : ''}
+                          </span>
+                        </span>
+                        <span class="pill">{e.kind}</span>
+                      </label>
                     )}
                   </For>
                 </div>
@@ -276,14 +391,18 @@ export function RegenerateTab(props: RegenerateTabProps) {
                 <div class="list-stack">
                   <For each={diff().toUpdate}>
                     {(u) => (
-                      <div class="list-row">
-                        <div class="list-row-main">
-                          <div class="list-row-title">{u.next.name}</div>
-                          <div class="list-row-sub">
-                            Changed: {u.changedFields.join(', ')}
-                          </div>
-                        </div>
-                      </div>
+                      <label class="list-row selectable-row">
+                        <span class="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={selectedUpdateIds().has(u.existing.id)}
+                            onChange={() => toggleSet(setSelectedUpdateIds, u.existing.id)}
+                          />
+                          <span>
+                            <strong>{u.next.name}</strong> · changed: {u.changedFields.join(', ')}
+                          </span>
+                        </span>
+                      </label>
                     )}
                   </For>
                 </div>
@@ -293,9 +412,21 @@ export function RegenerateTab(props: RegenerateTabProps) {
             <Show when={diff().toRemove.length > 0}>
               <div class="editor-section">
                 <div class="section-label">To Remove ({diff().toRemove.length})</div>
-                <div class="chip-list">
+                <div class="list-stack">
                   <For each={diff().toRemove}>
-                    {(e) => <span class="pill">- {e.name}</span>}
+                    {(e) => (
+                      <label class="list-row selectable-row">
+                        <span class="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={selectedRemoveIds().has(e.id)}
+                            onChange={() => toggleSet(setSelectedRemoveIds, e.id)}
+                          />
+                          <span>{e.name}</span>
+                        </span>
+                        <span class="pill">pending</span>
+                      </label>
+                    )}
                   </For>
                 </div>
               </div>
@@ -330,9 +461,11 @@ export function RegenerateTab(props: RegenerateTabProps) {
                 type="button"
                 class="btn btn-primary btn-sm"
                 disabled={busy()}
-                onClick={() => void handleApplyDiff()}
+                onClick={() => void handleApplySelectedDiff()}
               >
-                {busy() ? 'Applying…' : 'Apply Changes'}
+                {busy()
+                  ? 'Applying…'
+                  : `Apply Selected Changes (${selectedMutationCount()})`}
               </button>
             </div>
           </div>

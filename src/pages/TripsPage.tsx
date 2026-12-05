@@ -1,8 +1,7 @@
 import { A, useNavigate } from '@solidjs/router';
 import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
-import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
-import { OrderFormFields } from '@/components/trips/OrderFormFields';
-import { generateTripEntries, type AnswersMap, type TripStatus } from '@/engine';
+import { For, Show, createResource, createSignal, onCleanup, onMount } from 'solid-js';
+import type { TripStatus } from '@/engine';
 import { fetchCatalogData } from '@/lib/pb-catalog';
 import {
   createTripWithEntries,
@@ -33,7 +32,7 @@ export function TripsPage() {
   const [start, setStart] = createSignal('');
   const [end, setEnd] = createSignal('');
   const [members, setMembers] = createSignal<string[]>([]);
-  const [answers, setAnswers] = createSignal<AnswersMap>({});
+  const [notes, setNotes] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
@@ -44,7 +43,7 @@ export function TripsPage() {
     setStart('');
     setEnd('');
     setMembers(me ? [me] : []);
-    setAnswers({});
+    setNotes('');
     setError(null);
     setShowNewForm(true);
   };
@@ -60,34 +59,6 @@ export function TripsPage() {
     });
   };
 
-  const preview = createMemo(() => {
-    const snap = data()?.snapshot;
-    if (!snap) return null;
-    return generateTripEntries(
-      {
-        name: name() || 'New Trip',
-        start: start() || null,
-        end: end() || null,
-        members: members().length > 0 ? members() : ['self'],
-        answers: answers(),
-      },
-      snap,
-    );
-  });
-
-  const resolvedSetupName = createMemo(() => {
-    const setupId = preview()?.setupId;
-    if (!setupId) return 'Default Locations';
-    return data()?.snapshot.setups.find((s) => s.id === setupId)?.name ?? setupId;
-  });
-
-  const packCount = createMemo(
-    () => preview()?.entries.filter((e) => e.kind === 'pack').length ?? 0,
-  );
-  const taskCount = createMemo(
-    () => preview()?.entries.filter((e) => e.kind === 'task').length ?? 0,
-  );
-
   const handleCreateTrip = async (e: SubmitEvent) => {
     e.preventDefault();
     setError(null);
@@ -101,8 +72,12 @@ export function TripsPage() {
       return;
     }
 
-    const gen = preview();
-    if (!gen) return;
+    const me = currentUser()?.id;
+    const memberIds = members().length > 0 ? members() : me ? [me] : [];
+    if (memberIds.length === 0) {
+      setError('At least one trip member is required.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -111,12 +86,13 @@ export function TripsPage() {
           name: name().trim(),
           start: start() || null,
           end: end() || null,
-          members: members(),
-          answers: gen.activeAnswers,
-          setup: gen.setupId,
+          members: memberIds,
+          answers: {},
+          setup: null,
           status: status(),
+          notes: notes().trim(),
         },
-        gen.entries,
+        [],
       );
       setShowNewForm(false);
       navigate(`/trips/${created.id}`);
@@ -151,8 +127,8 @@ export function TripsPage() {
         <div>
           <h1 class="page-title">Trips</h1>
           <p class="page-subtitle">
-            Plan trips from your Order Form, check off packing and punch lists in real time, and
-            regenerate safely if plans change.
+            Create trips anytime—even as ideas—then generate or reconcile packing and punch lists
+            whenever your Order Form and rules are ready.
           </p>
         </div>
         <div class="header-actions">
@@ -194,15 +170,14 @@ export function TripsPage() {
             style={{ 'margin-bottom': '20px' }}
             onSubmit={handleCreateTrip}
           >
-            <div class="toolbar">
+            <div>
               <h2 class="card-title" style={{ margin: 0 }}>
                 New Trip
               </h2>
-              <div class="chip-list">
-                <span class="pill pill-warm">Setup: {resolvedSetupName()}</span>
-                <span class="pill">{packCount()} pack items</span>
-                <span class="pill">{taskCount()} tasks</span>
-              </div>
+              <p class="card-body" style={{ 'margin-top': '4px' }}>
+                Start with the basics—you can fill out the Order Form and generate lists inside the
+                trip workspace whenever you&apos;re ready.
+              </p>
             </div>
 
             <div class="editor-grid">
@@ -234,7 +209,7 @@ export function TripsPage() {
               </div>
 
               <div class="field">
-                <label for="trip-start">Departure Date</label>
+                <label for="trip-start">Departure Date (optional)</label>
                 <input
                   id="trip-start"
                   type="date"
@@ -244,7 +219,7 @@ export function TripsPage() {
               </div>
 
               <div class="field">
-                <label for="trip-end">Return Date</label>
+                <label for="trip-end">Return Date (optional)</label>
                 <input
                   id="trip-end"
                   type="date"
@@ -272,13 +247,15 @@ export function TripsPage() {
               </div>
             </div>
 
-            <div class="editor-section">
-              <div class="section-label">Order Form</div>
-              <OrderFormFields
-                questions={loaded().snapshot.questions}
-                visibleKeys={preview()?.visibleQuestionKeys ?? []}
-                answers={answers()}
-                onChange={setAnswers}
+            <div class="field">
+              <label for="trip-notes">Notes (optional)</label>
+              <textarea
+                id="trip-notes"
+                class="textarea-input"
+                rows={2}
+                placeholder="Initial ideas, destination notes, or logistics…"
+                value={notes()}
+                onInput={(e) => setNotes(e.currentTarget.value)}
               />
             </div>
 
@@ -287,7 +264,7 @@ export function TripsPage() {
                 Cancel
               </button>
               <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                {busy() ? 'Generating…' : 'Generate Lists'}
+                {busy() ? 'Creating…' : 'Create Trip'}
               </button>
             </div>
           </form>
@@ -304,8 +281,7 @@ export function TripsPage() {
             when={loaded().trips.length > 0}
             fallback={
               <div class="card empty-state">
-                No trips yet. Click <strong>New Trip</strong> to fill out your Order Form and
-                generate a packing list.
+                No trips yet. Click <strong>New Trip</strong> to get started.
               </div>
             }
           >

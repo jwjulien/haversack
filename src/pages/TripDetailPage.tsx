@@ -251,7 +251,9 @@ export function TripDetailPage() {
                 classList={{ active: activeTab() === 'regenerate' }}
                 onClick={() => setActiveTab('regenerate')}
               >
-                Order Form &amp; Regenerate
+                {loaded().entries.length > 0
+                  ? 'Order Form & Regenerate'
+                  : 'Order Form & Generate'}
               </button>
             </div>
 
@@ -265,6 +267,7 @@ export function TripDetailPage() {
                   onSkip={handleSkip}
                   onRestore={handleRestore}
                   onAddLate={handleAddLatePack}
+                  onOpenOrderForm={() => setActiveTab('regenerate')}
                 />
               </Match>
 

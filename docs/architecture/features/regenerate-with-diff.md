@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: 204009d7-8e12-451d-bfc1-e8df3ccd0dc9
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-05T13:36:00-05:00"
 priority: high
 status: draft
 title: Regenerate with Diff
@@ -30,7 +30,7 @@ Allows a user to reopen a trip's Order Form (or pull in updated rules/templates)
    - **To update:** pending items whose quantity, location path, or due date changed.
    - **To remove:** currently `pending` items that no longer match any rule.
    - **Preserved:** `done`, `skipped`, and `added_late` entries that are intentionally left untouched.
-3. User confirms to apply the diff, or cancels to leave the list unchanged.
+3. User can check or uncheck individual additions, updates, or removals inside the diff preview, then confirms to apply the selected changes (or cancels to leave the list unchanged).
 
 ## Behavior
 

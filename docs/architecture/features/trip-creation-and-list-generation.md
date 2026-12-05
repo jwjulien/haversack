@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 80282248-ce3d-4276-ba35-14092e9ba398
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-05T13:36:00-05:00"
 priority: high
 status: draft
 title: Trip Creation and List Generation
@@ -28,14 +28,14 @@ uses_concepts:
 
 ## Overview
 
-Guides the user through creating a new **Trip**, filling out the dynamic **Order Form**, and generating a frozen, deduplicated set of **Trip Entries** (packing items and punch-list tasks) with resolved quantities, setup-aware location paths, auto-injected containers, and task due dates.
+Decouples **Trip creation** from **list generation**: users can create a Trip with just a name (and optional dates, members, status, and notes) at any time—even before catalog rules or order-form questions are configured—and run or re-run the dynamic **Order Form** generator later to produce or reconcile a frozen, deduplicated set of **Trip Entries** (packing items and punch-list tasks) with resolved quantities, setup-aware location paths, auto-injected containers, and task due dates.
 
 ## User Flow
 
-1. User clicks **New Trip** and enters name, start date, end date, and trip members.
-2. User answers the dynamic Order Form; conditional follow-up questions appear/disappear immediately as answers change.
+1. User clicks **New Trip**, enters a name (plus optional dates, status, members, and notes), and clicks **Create Trip** to open the trip workspace immediately.
+2. Whenever ready, the user opens the trip's **Order Form & Generate** tab and answers the dynamic Order Form; conditional follow-up questions appear/disappear immediately as answers change.
 3. A live preview badge shows the active Setup and the count of packing items and punch-list tasks that will be generated.
-4. User clicks **Generate Lists**; the engine snapshots the results into `trip_entries` and opens the trip workspace.
+4. User clicks **Generate Lists** (on first generation) or **Preview & Reconcile Diff** (when entries already exist) to snapshot or merge results into `trip_entries`.
 
 ## Behavior
 

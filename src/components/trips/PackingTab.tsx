@@ -26,6 +26,7 @@ export interface PackingTabProps {
     qty: number;
     location_path: string[];
   }) => Promise<void>;
+  onOpenOrderForm?: () => void;
 }
 
 export function PackingTab(props: PackingTabProps) {
@@ -293,9 +294,26 @@ export function PackingTab(props: PackingTabProps) {
         when={filteredEntries().length > 0}
         fallback={
           <div class="card empty-state">
-            {packEntries().length === 0
-              ? 'No packing items on this trip yet.'
-              : 'No packing items match your current search/filter.'}
+            <Show
+              when={packEntries().length === 0}
+              fallback="No packing items match your current search/filter."
+            >
+              <div>
+                <p style={{ margin: '0 0 12px' }}>
+                  No packing items on this trip yet. Fill out the Order Form to generate a list, or
+                  add items manually.
+                </p>
+                <Show when={props.onOpenOrderForm}>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onClick={props.onOpenOrderForm}
+                  >
+                    Open Order Form &amp; Generate
+                  </button>
+                </Show>
+              </div>
+            </Show>
           </div>
         }
       >
