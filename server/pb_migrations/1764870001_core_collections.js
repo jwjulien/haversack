@@ -13,39 +13,53 @@ migrate(
 
     const users = app.findCollectionByNameOrId('users');
 
+    /**
+     * Helper that constructs a base collection, registers fields via `collection.fields.add(...)`
+     * (required when using typed Field constructors in PocketBase's JSVM), adds standard
+     * `created`/`updated` autodate fields, and saves the collection.
+     */
+    function createBaseCollection(name, config) {
+      const col = new Collection({
+        type: 'base',
+        name,
+        listRule: config.listRule ?? AUTH_ONLY,
+        viewRule: config.viewRule ?? AUTH_ONLY,
+        createRule: config.createRule ?? AUTH_ONLY,
+        updateRule: config.updateRule ?? AUTH_ONLY,
+        deleteRule: config.deleteRule ?? AUTH_ONLY,
+      });
+
+      for (const field of config.fields) {
+        col.fields.add(field);
+      }
+
+      col.fields.add(new AutodateField({ name: 'created', onCreate: true, onUpdate: false }));
+      col.fields.add(new AutodateField({ name: 'updated', onCreate: true, onUpdate: true }));
+
+      if (config.indexes && config.indexes.length > 0) {
+        col.indexes = config.indexes;
+      }
+
+      app.save(col);
+      return col;
+    }
+
     // 1. setups
-    const setups = new Collection({
-      type: 'base',
-      name: 'setups',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    const setups = createBaseCollection('setups', {
       fields: [
         new TextField({ name: 'name', required: true, max: 120 }),
         new TextField({ name: 'description', max: 1000 }),
       ],
       indexes: ['CREATE UNIQUE INDEX idx_setups_name ON setups (name)'],
     });
-    app.save(setups);
 
     // 2. locations (self-referential parent added after initial save)
-    const locations = new Collection({
-      type: 'base',
-      name: 'locations',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    const locations = createBaseCollection('locations', {
       fields: [
         new TextField({ name: 'name', required: true, max: 120 }),
         new NumberField({ name: 'sort_order' }),
       ],
     });
-    app.save(locations);
-
     locations.fields.add(
       new RelationField({
         name: 'parent',
@@ -56,14 +70,7 @@ migrate(
     app.save(locations);
 
     // 3. items (self-referential default_container added after initial save)
-    const items = new Collection({
-      type: 'base',
-      name: 'items',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    const items = createBaseCollection('items', {
       fields: [
         new TextField({ name: 'name', required: true, max: 160 }),
         new SelectField({
@@ -94,8 +101,6 @@ migrate(
         }),
       ],
     });
-    app.save(items);
-
     items.fields.add(
       new RelationField({
         name: 'default_container',
@@ -106,14 +111,7 @@ migrate(
     app.save(items);
 
     // 4. item_locations (setup-aware overrides pointing to either a location or a container item)
-    const itemLocations = new Collection({
-      type: 'base',
-      name: 'item_locations',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    createBaseCollection('item_locations', {
       fields: [
         new RelationField({
           name: 'item',
@@ -144,17 +142,9 @@ migrate(
         'CREATE UNIQUE INDEX idx_item_locations_item_setup ON item_locations (item, setup)',
       ],
     });
-    app.save(itemLocations);
 
     // 5. modules
-    const modules = new Collection({
-      type: 'base',
-      name: 'modules',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    const modules = createBaseCollection('modules', {
       fields: [
         new TextField({ name: 'name', required: true, max: 160 }),
         new TextField({ name: 'description', max: 1000 }),
@@ -166,17 +156,9 @@ migrate(
       ],
       indexes: ['CREATE UNIQUE INDEX idx_modules_name ON modules (name)'],
     });
-    app.save(modules);
 
     // 6. questions
-    const questions = new Collection({
-      type: 'base',
-      name: 'questions',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    createBaseCollection('questions', {
       fields: [
         new TextField({
           name: 'key',
@@ -198,17 +180,9 @@ migrate(
       ],
       indexes: ['CREATE UNIQUE INDEX idx_questions_key ON questions (key)'],
     });
-    app.save(questions);
 
     // 7. rules
-    const rules = new Collection({
-      type: 'base',
-      name: 'rules',
-      listRule: AUTH_ONLY,
-      viewRule: AUTH_ONLY,
-      createRule: AUTH_ONLY,
-      updateRule: AUTH_ONLY,
-      deleteRule: AUTH_ONLY,
+    createBaseCollection('rules', {
       fields: [
         new TextField({ name: 'name', max: 160 }),
         new JSONField({ name: 'when' }),
@@ -232,12 +206,9 @@ migrate(
         new NumberField({ name: 'sort_order' }),
       ],
     });
-    app.save(rules);
 
     // 8. trips (member-scoped)
-    const trips = new Collection({
-      type: 'base',
-      name: 'trips',
+    const trips = createBaseCollection('trips', {
       listRule: TRIP_MEMBER,
       viewRule: TRIP_MEMBER,
       createRule:
@@ -269,12 +240,9 @@ migrate(
         new TextField({ name: 'notes', max: 20000 }),
       ],
     });
-    app.save(trips);
 
     // 9. trip_entries (member-scoped via parent trip)
-    const tripEntries = new Collection({
-      type: 'base',
-      name: 'trip_entries',
+    createBaseCollection('trip_entries', {
       listRule: TRIP_ENTRY_MEMBER,
       viewRule: TRIP_ENTRY_MEMBER,
       createRule: TRIP_ENTRY_MEMBER,
@@ -325,7 +293,6 @@ migrate(
       ],
       indexes: ['CREATE INDEX idx_trip_entries_trip_kind ON trip_entries (trip, kind)'],
     });
-    app.save(tripEntries);
   },
   (app) => {
     const names = [
