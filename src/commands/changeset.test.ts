@@ -1,0 +1,185 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { GenerationCatalog, TripEntry } from '@/engine';
+import {
+  applyChangeSet,
+  buildPostTripReviewCommands,
+  validateChangeSet,
+  type ChangeSet,
+} from './changeset';
+import type { CatalogGateway } from './dispatch';
+import { CommandValidationError } from './types';
+
+function makeCatalog(): GenerationCatalog {
+  return {
+    setups: [{ id: 's_trailer', name: 'Trailer' }],
+    locations: [],
+    items: [
+      {
+        id: 'i_raincoat',
+        name: 'Rain Coat',
+        kind: 'pack',
+        default_location: null,
+        is_container: false,
+        qty_expr: null,
+        due_offset_days: null,
+        due_anchor: null,
+        default_assignee: null,
+      },
+    ],
+    item_locations: [],
+    modules: [{ id: 'm_core', name: 'Trailer Core', items: ['i_raincoat'] }],
+    questions: [],
+    rules: [],
+  };
+}
+
+describe('Change Sets and Post-Trip Review', () => {
+  it('promotes a freeform late item into catalog + module and removes a skipped item from its module', async () => {
+    const catalog = makeCatalog();
+    const entries: TripEntry[] = [
+      {
+        id: 'e_late',
+        trip: 't1',
+        item: null,
+        name: 'Bug Spray',
+        kind: 'pack',
+        qty: 2,
+        location_path: [],
+        sources: ['Added late'],
+        state: 'done',
+        added_late: true,
+        assignee: null,
+        due: null,
+      },
+      {
+        id: 'e_skip',
+        trip: 't1',
+        item: 'i_raincoat',
+        name: 'Rain Coat',
+        kind: 'pack',
+        qty: 1,
+        location_path: [],
+        sources: ['Trailer Core'],
+        state: 'skipped',
+        added_late: false,
+        skip_reason: 'Forecast is dry',
+        assignee: null,
+        due: null,
+      },
+    ];
+
+    const commands = buildPostTripReviewCommands(
+      entries,
+      { e_late: { action: 'add_to_module', moduleId: 'm_core' } },
+      { e_skip: { action: 'remove_from_module', moduleId: 'm_core' } },
+      catalog,
+    );
+
+    expect(commands.map((c) => c.type)).toEqual([
+      'item.create',
+      'module.addItem',
+      'module.removeItem',
+    ]);
+
+    const createItem = vi.fn().mockResolvedValue({
+      id: 'i_bugspray_real',
+      name: 'Bug Spray',
+      kind: 'pack',
+      default_location: null,
+      is_container: false,
+      qty_expr: '2',
+      due_offset_days: null,
+      due_anchor: null,
+      default_assignee: null,
+    });
+    const updateModule = vi.fn().mockImplementation(async (payload) => payload);
+    const gateway = { createItem, updateModule } as unknown as CatalogGateway;
+
+    const cs: ChangeSet = {
+      title: 'Post-Trip Review: Burt Lake',
+      source: 'post_trip_review',
+      commands,
+      status: 'proposed',
+    };
+
+    const applied = await applyChangeSet(cs, catalog, gateway);
+    expect(applied).toHaveLength(3);
+    expect(createItem).toHaveBeenCalledTimes(1);
+
+    // Temp ID from item.create was resolved to the real created ID in module.addItem
+    expect(updateModule).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        id: 'm_core',
+        items: ['i_raincoat', 'i_bugspray_real'],
+      }),
+    );
+
+    // module.removeItem then removed i_raincoat while keeping i_bugspray_real
+    expect(updateModule).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        id: 'm_core',
+        items: ['i_bugspray_real'],
+      }),
+    );
+  });
+
+  it('rejects already-applied ChangeSets and aborts before mutating if any command is invalid', async () => {
+    const catalog = makeCatalog();
+    const createItem = vi.fn();
+    const gateway = { createItem } as unknown as CatalogGateway;
+
+    expect(() =>
+      validateChangeSet(
+        {
+          title: 'Already done',
+          source: 'post_trip_review',
+          commands: [],
+          status: 'applied',
+        },
+        catalog,
+      ),
+    ).toThrow(CommandValidationError);
+
+    // Second command is invalid (empty rule) -> first command must NOT execute
+    const invalidBundle: ChangeSet = {
+      title: 'Invalid bundle',
+      source: 'post_trip_review',
+      status: 'proposed',
+      commands: [
+        {
+          type: 'item.create',
+          payload: {
+            name: 'Flashlight',
+            kind: 'pack',
+            default_location: null,
+            is_container: false,
+            qty_expr: null,
+            due_offset_days: null,
+            due_anchor: null,
+            default_assignee: null,
+          },
+          summary: 'Create Flashlight',
+        },
+        {
+          type: 'rule.create',
+          payload: {
+            when: null,
+            include_module: null,
+            include_item: null,
+            set_setup: null,
+            qty_override: null,
+            enabled: true,
+          },
+          summary: 'Invalid empty rule',
+        },
+      ],
+    };
+
+    await expect(applyChangeSet(invalidBundle, catalog, gateway)).rejects.toThrow(
+      CommandValidationError,
+    );
+    expect(createItem).not.toHaveBeenCalled();
+  });
+});

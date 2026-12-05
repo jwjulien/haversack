@@ -41,6 +41,8 @@ export interface LocationDeletePayload {
 }
 
 export interface ItemCreatePayload {
+  /** Optional temporary ID (e.g. "$new_item_1") referenced by subsequent commands in a Change Set. */
+  tempId?: string;
   name: string;
   kind: ItemKind;
   default_location: LocationRef | null;

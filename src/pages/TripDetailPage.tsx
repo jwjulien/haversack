@@ -13,6 +13,7 @@ import {
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
+import { ReviewTab } from '@/components/trips/ReviewTab';
 import type { TripEntry } from '@/engine';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
 import {
@@ -24,7 +25,7 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-type TripWorkspaceTab = 'packing' | 'punch' | 'regenerate';
+type TripWorkspaceTab = 'packing' | 'punch' | 'regenerate' | 'review';
 
 async function fetchTripWorkspace(tripId: string) {
   const [trip, entries, catalogData] = await Promise.all([
@@ -255,6 +256,19 @@ export function TripDetailPage() {
                   ? 'Order Form & Regenerate'
                   : 'Order Form & Generate'}
               </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
+                aria-selected={activeTab() === 'review'}
+                classList={{ active: activeTab() === 'review' }}
+                onClick={() => setActiveTab('review')}
+              >
+                Review
+                <span class="tab-count">
+                  {loaded().entries.filter((e) => e.added_late || e.state === 'skipped').length}
+                </span>
+              </button>
             </div>
 
             <Switch>
@@ -294,6 +308,17 @@ export function TripDetailPage() {
                   onApplied={async () => {
                     await refetch();
                     setActiveTab('packing');
+                  }}
+                />
+              </Match>
+
+              <Match when={activeTab() === 'review'}>
+                <ReviewTab
+                  trip={loaded().trip}
+                  entries={loaded().entries}
+                  catalog={loaded().snapshot}
+                  onCompleted={async () => {
+                    await refetch();
                   }}
                 />
               </Match>
