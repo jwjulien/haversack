@@ -1,5 +1,6 @@
 import { Navigate, Route, Router } from '@solidjs/router';
 import { AppShell } from '@/components/AppShell';
+import { RequireAuth } from '@/components/RequireAuth';
 import { CatalogPage } from '@/pages/CatalogPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { ModulesPage } from '@/pages/ModulesPage';
@@ -11,10 +12,38 @@ export function App() {
   return (
     <Router root={AppShell}>
       <Route path="/" component={() => <Navigate href="/trips" />} />
-      <Route path="/trips" component={TripsPage} />
-      <Route path="/catalog" component={CatalogPage} />
-      <Route path="/modules" component={ModulesPage} />
-      <Route path="/rules" component={RulesPage} />
+      <Route
+        path="/trips"
+        component={() => (
+          <RequireAuth>
+            <TripsPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/catalog"
+        component={() => (
+          <RequireAuth>
+            <CatalogPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/modules"
+        component={() => (
+          <RequireAuth>
+            <ModulesPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/rules"
+        component={() => (
+          <RequireAuth>
+            <RulesPage />
+          </RequireAuth>
+        )}
+      />
       <Route path="/login" component={LoginPage} />
       <Route path="*404" component={NotFoundPage} />
     </Router>

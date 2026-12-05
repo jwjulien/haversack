@@ -1,6 +1,6 @@
-import { useNavigate } from '@solidjs/router';
+import { Navigate, useNavigate } from '@solidjs/router';
 import { Show, createSignal } from 'solid-js';
-import { pb } from '@/lib/pocketbase';
+import { isAuthenticated, pb } from '@/lib/pocketbase';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -28,7 +28,8 @@ export function LoginPage() {
   };
 
   return (
-    <section>
+    <Show when={!isAuthenticated()} fallback={<Navigate href="/trips" />}>
+      <section>
       <header class="page-header">
         <div>
           <h1 class="page-title">Sign in</h1>
@@ -78,5 +79,6 @@ export function LoginPage() {
         </form>
       </div>
     </section>
+    </Show>
   );
 }

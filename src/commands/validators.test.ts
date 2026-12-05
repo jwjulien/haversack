@@ -1,0 +1,204 @@
+import { describe, expect, it, vi } from 'vitest';
+import { dispatchCatalogCommand, type CatalogGateway } from './dispatch';
+import { CommandValidationError } from './types';
+import { validateCatalogCommand, type CatalogSnapshot } from './validators';
+
+function makeSnapshot(): CatalogSnapshot {
+  return {
+    setups: [
+      { id: 's_trailer', name: 'Trailer' },
+      { id: 's_fly', name: 'Fly' },
+    ],
+    locations: [
+      { id: 'loc_truck', name: 'Truck', parent: null, sort_order: 1 },
+      { id: 'loc_backseat', name: 'Back Seat', parent: 'loc_truck', sort_order: 1 },
+      { id: 'loc_underseat', name: 'Under Seat', parent: 'loc_backseat', sort_order: 1 },
+    ],
+    items: [
+      {
+        id: 'i_carryon',
+        name: 'Carry-on',
+        kind: 'pack',
+        default_location: null,
+        is_container: true,
+        qty_expr: null,
+        due_offset_days: null,
+        due_anchor: null,
+        default_assignee: null,
+      },
+      {
+        id: 'i_shavekit',
+        name: 'Shave Kit',
+        kind: 'pack',
+        default_location: { kind: 'item', id: 'i_carryon' },
+        is_container: true,
+        qty_expr: null,
+        due_offset_days: null,
+        due_anchor: null,
+        default_assignee: null,
+      },
+      {
+        id: 'i_toothbrush',
+        name: 'Toothbrush',
+        kind: 'pack',
+        default_location: { kind: 'item', id: 'i_shavekit' },
+        is_container: false,
+        qty_expr: 'people',
+        due_offset_days: null,
+        due_anchor: null,
+        default_assignee: null,
+      },
+    ],
+    item_locations: [
+      {
+        id: 'il_1',
+        item: 'i_toothbrush',
+        setup: 's_trailer',
+        target: { kind: 'location', id: 'loc_underseat' },
+      },
+    ],
+    modules: [{ id: 'm_1', name: 'Personal Essentials', items: ['i_toothbrush'] }],
+    rules: [
+      {
+        id: 'r_1',
+        when: null,
+        include_module: 'm_1',
+        include_item: null,
+        set_setup: 's_trailer',
+        qty_override: null,
+        enabled: true,
+      },
+    ],
+  };
+}
+
+describe('catalog command validation', () => {
+  it('rejects duplicate setup names and deleting referenced setups', () => {
+    const snap = makeSnapshot();
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'setup.create', payload: { name: 'trailer' }, summary: 'Create trailer' },
+        snap,
+      ),
+    ).toThrow(CommandValidationError);
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'setup.delete', payload: { id: 's_trailer' }, summary: 'Delete trailer' },
+        snap,
+      ),
+    ).toThrow(/rule/i);
+
+    // Unused setup can be deleted
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'setup.delete', payload: { id: 's_fly' }, summary: 'Delete fly' },
+        snap,
+      ),
+    ).not.toThrow();
+  });
+
+  it('rejects cycles when reparenting locations and blocks deleting parent/referenced locations', () => {
+    const snap = makeSnapshot();
+
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'location.update',
+          payload: { id: 'loc_truck', name: 'Truck', parent: 'loc_underseat', sort_order: 1 },
+          summary: 'Move Truck inside Under Seat',
+        },
+        snap,
+      ),
+    ).toThrow(/descendants/i);
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'location.delete', payload: { id: 'loc_truck' }, summary: 'Delete Truck' },
+        snap,
+      ),
+    ).toThrow(/child location/i);
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'location.delete', payload: { id: 'loc_underseat' }, summary: 'Delete Under Seat' },
+        snap,
+      ),
+    ).toThrow(/item location assignment/i);
+  });
+
+  it('rejects container cycles and non-container targets', () => {
+    const snap = makeSnapshot();
+
+    // Carry-on -> Shave Kit creates a cycle
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'itemLocation.set',
+          payload: {
+            item: 'i_carryon',
+            setup: 's_fly',
+            target: { kind: 'item', id: 'i_shavekit' },
+          },
+          summary: 'Cycle container',
+        },
+        snap,
+      ),
+    ).toThrow(/descendants/i);
+
+    // Toothbrush is not a container
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'item.create',
+          payload: {
+            name: 'Floss',
+            kind: 'pack',
+            default_location: { kind: 'item', id: 'i_toothbrush' },
+            is_container: false,
+            qty_expr: null,
+            due_offset_days: null,
+            due_anchor: null,
+            default_assignee: null,
+          },
+          summary: 'Invalid container target',
+        },
+        snap,
+      ),
+    ).toThrow(/not marked as a Container/i);
+  });
+
+  it('blocks deleting items referenced by modules or holding child items', () => {
+    const snap = makeSnapshot();
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'item.delete', payload: { id: 'i_toothbrush' }, summary: 'Delete Toothbrush' },
+        snap,
+      ),
+    ).toThrow(/Personal Essentials/);
+
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'item.delete', payload: { id: 'i_shavekit' }, summary: 'Delete Shave Kit' },
+        snap,
+      ),
+    ).toThrow(/stored inside it/i);
+  });
+
+  it('dispatches valid commands to the gateway after validation', async () => {
+    const snap = makeSnapshot();
+    const createSetup = vi.fn().mockResolvedValue({ id: 's_tent', name: 'Tent' });
+    const gateway = { createSetup } as unknown as CatalogGateway;
+
+    const result = await dispatchCatalogCommand(
+      { type: 'setup.create', payload: { name: 'Tent' }, summary: 'Create Tent' },
+      snap,
+      gateway,
+    );
+
+    expect(createSetup).toHaveBeenCalledWith({ name: 'Tent' });
+    expect(result).toEqual({ id: 's_tent', name: 'Tent' });
+  });
+});

@@ -1,0 +1,272 @@
+import type { RecordModel } from 'pocketbase';
+import type {
+  CatalogGateway,
+  CatalogSnapshot,
+  ItemCreatePayload,
+  ItemLocationSetPayload,
+  ItemUpdatePayload,
+  LocationCreatePayload,
+  LocationUpdatePayload,
+  SetupCreatePayload,
+  SetupUpdatePayload,
+} from '@/commands';
+import type {
+  DueAnchor,
+  Item,
+  ItemKind,
+  ItemLocation,
+  Location,
+  LocationRef,
+  Module,
+  Rule,
+  Setup,
+} from '@/engine';
+import { pb } from './pocketbase';
+
+export interface HouseholdUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+function toLocationRef(locationId: unknown, containerId: unknown): LocationRef | null {
+  if (typeof containerId === 'string' && containerId) {
+    return { kind: 'item', id: containerId };
+  }
+  if (typeof locationId === 'string' && locationId) {
+    return { kind: 'location', id: locationId };
+  }
+  return null;
+}
+
+function mapSetup(rec: RecordModel): Setup {
+  return {
+    id: rec.id,
+    name: String(rec.name ?? ''),
+    description: typeof rec.description === 'string' ? rec.description : '',
+  };
+}
+
+function mapLocation(rec: RecordModel): Location {
+  return {
+    id: rec.id,
+    name: String(rec.name ?? ''),
+    parent: typeof rec.parent === 'string' && rec.parent ? rec.parent : null,
+    sort_order: typeof rec.sort_order === 'number' ? rec.sort_order : 0,
+  };
+}
+
+function mapItem(rec: RecordModel): Item {
+  return {
+    id: rec.id,
+    name: String(rec.name ?? ''),
+    kind: (rec.kind === 'task' ? 'task' : 'pack') as ItemKind,
+    default_location: toLocationRef(rec.default_location, rec.default_container),
+    is_container: Boolean(rec.is_container),
+    qty_expr: typeof rec.qty_expr === 'string' && rec.qty_expr.trim() ? rec.qty_expr : null,
+    notes: typeof rec.notes === 'string' ? rec.notes : '',
+    tags: Array.isArray(rec.tags) ? rec.tags.map(String) : [],
+    due_offset_days:
+      typeof rec.due_offset_days === 'number' && Number.isFinite(rec.due_offset_days)
+        ? rec.due_offset_days
+        : null,
+    due_anchor:
+      rec.due_anchor === 'departure' || rec.due_anchor === 'return'
+        ? (rec.due_anchor as DueAnchor)
+        : null,
+    default_assignee:
+      typeof rec.default_assignee === 'string' && rec.default_assignee
+        ? rec.default_assignee
+        : null,
+  };
+}
+
+function mapItemLocation(rec: RecordModel): ItemLocation | null {
+  const target = toLocationRef(rec.target_location, rec.target_container);
+  if (!target) return null;
+  return {
+    id: rec.id,
+    item: String(rec.item ?? ''),
+    setup: String(rec.setup ?? ''),
+    target,
+  };
+}
+
+function mapModule(rec: RecordModel): Module {
+  return {
+    id: rec.id,
+    name: String(rec.name ?? ''),
+    description: typeof rec.description === 'string' ? rec.description : '',
+    items: Array.isArray(rec.items) ? rec.items.map(String) : [],
+  };
+}
+
+function mapRule(rec: RecordModel): Rule {
+  return {
+    id: rec.id,
+    name: typeof rec.name === 'string' ? rec.name : '',
+    when: rec.when ?? null,
+    include_module:
+      typeof rec.include_module === 'string' && rec.include_module ? rec.include_module : null,
+    include_item:
+      typeof rec.include_item === 'string' && rec.include_item ? rec.include_item : null,
+    set_setup: typeof rec.set_setup === 'string' && rec.set_setup ? rec.set_setup : null,
+    qty_override:
+      typeof rec.qty_override === 'string' && rec.qty_override.trim() ? rec.qty_override : null,
+    enabled: Boolean(rec.enabled),
+  };
+}
+
+function serializeItemPayload(payload: ItemCreatePayload) {
+  const isPack = payload.kind === 'pack';
+  return {
+    name: payload.name.trim(),
+    kind: payload.kind,
+    default_location:
+      isPack && payload.default_location?.kind === 'location' ? payload.default_location.id : '',
+    default_container:
+      isPack && payload.default_location?.kind === 'item' ? payload.default_location.id : '',
+    is_container: isPack ? payload.is_container : false,
+    qty_expr: payload.qty_expr?.trim() ?? '',
+    notes: payload.notes?.trim() ?? '',
+    tags: payload.tags ?? [],
+    due_offset_days: !isPack ? payload.due_offset_days : null,
+    due_anchor: !isPack ? (payload.due_anchor ?? '') : '',
+    default_assignee: !isPack ? (payload.default_assignee ?? '') : '',
+  };
+}
+
+export async function fetchCatalogData(): Promise<{
+  snapshot: CatalogSnapshot;
+  users: HouseholdUser[];
+}> {
+  const [setups, locations, items, itemLocations, modules, rules, users] = await Promise.all([
+    pb.collection('setups').getFullList({ sort: 'name' }),
+    pb.collection('locations').getFullList({ sort: 'sort_order,name' }),
+    pb.collection('items').getFullList({ sort: 'name' }),
+    pb.collection('item_locations').getFullList(),
+    pb.collection('modules').getFullList({ sort: 'name' }),
+    pb.collection('rules').getFullList({ sort: 'sort_order,created' }),
+    pb.collection('users').getFullList({ sort: 'name,email' }),
+  ]);
+
+  return {
+    snapshot: {
+      setups: setups.map(mapSetup),
+      locations: locations.map(mapLocation),
+      items: items.map(mapItem),
+      item_locations: itemLocations
+        .map(mapItemLocation)
+        .filter((x): x is ItemLocation => x !== null),
+      modules: modules.map(mapModule),
+      rules: rules.map(mapRule),
+    },
+    users: users.map((u) => ({
+      id: u.id,
+      name: typeof u.name === 'string' && u.name.trim() ? u.name : String(u.email ?? u.id),
+      email: String(u.email ?? ''),
+    })),
+  };
+}
+
+async function upsertItemLocation(payload: ItemLocationSetPayload): Promise<ItemLocation | null> {
+  const existing = await pb
+    .collection('item_locations')
+    .getFullList({
+      filter: `item = "${payload.item}" && setup = "${payload.setup}"`,
+    });
+
+  if (!payload.target) {
+    for (const rec of existing) {
+      await pb.collection('item_locations').delete(rec.id);
+    }
+    return null;
+  }
+
+  const body = {
+    item: payload.item,
+    setup: payload.setup,
+    target_location: payload.target.kind === 'location' ? payload.target.id : '',
+    target_container: payload.target.kind === 'item' ? payload.target.id : '',
+  };
+
+  if (existing.length > 0) {
+    const updated = await pb.collection('item_locations').update(existing[0].id, body);
+    return mapItemLocation(updated);
+  }
+
+  const created = await pb.collection('item_locations').create(body);
+  return mapItemLocation(created);
+}
+
+export const pbCatalogGateway: CatalogGateway = {
+  async createSetup(payload: SetupCreatePayload): Promise<Setup> {
+    const rec = await pb.collection('setups').create({
+      name: payload.name.trim(),
+      description: payload.description?.trim() ?? '',
+    });
+    return mapSetup(rec);
+  },
+
+  async updateSetup(payload: SetupUpdatePayload): Promise<Setup> {
+    const rec = await pb.collection('setups').update(payload.id, {
+      name: payload.name.trim(),
+      description: payload.description?.trim() ?? '',
+    });
+    return mapSetup(rec);
+  },
+
+  async deleteSetup(id: string): Promise<void> {
+    await pb.collection('setups').delete(id);
+  },
+
+  async createLocation(payload: LocationCreatePayload): Promise<Location> {
+    const rec = await pb.collection('locations').create({
+      name: payload.name.trim(),
+      parent: payload.parent ?? '',
+      sort_order: payload.sort_order ?? 0,
+    });
+    return mapLocation(rec);
+  },
+
+  async updateLocation(payload: LocationUpdatePayload): Promise<Location> {
+    const rec = await pb.collection('locations').update(payload.id, {
+      name: payload.name.trim(),
+      parent: payload.parent ?? '',
+      sort_order: payload.sort_order,
+    });
+    return mapLocation(rec);
+  },
+
+  async deleteLocation(id: string): Promise<void> {
+    await pb.collection('locations').delete(id);
+  },
+
+  async createItem(payload: ItemCreatePayload): Promise<Item> {
+    const rec = await pb.collection('items').create(serializeItemPayload(payload));
+    if (payload.kind === 'pack' && payload.setup_locations) {
+      for (const [setupId, target] of Object.entries(payload.setup_locations)) {
+        if (target) {
+          await upsertItemLocation({ item: rec.id, setup: setupId, target });
+        }
+      }
+    }
+    return mapItem(rec);
+  },
+
+  async updateItem(payload: ItemUpdatePayload): Promise<Item> {
+    const rec = await pb.collection('items').update(payload.id, serializeItemPayload(payload));
+    if (payload.kind === 'pack' && payload.setup_locations) {
+      for (const [setupId, target] of Object.entries(payload.setup_locations)) {
+        await upsertItemLocation({ item: payload.id, setup: setupId, target });
+      }
+    }
+    return mapItem(rec);
+  },
+
+  async deleteItem(id: string): Promise<void> {
+    await pb.collection('items').delete(id);
+  },
+
+  setItemLocation: upsertItemLocation,
+};
