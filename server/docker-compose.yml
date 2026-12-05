@@ -1,0 +1,16 @@
+services:
+  haversack:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: haversack
+    restart: unless-stopped
+    ports:
+      - "${HAVERSACK_PORT:-8090}:8090"
+    volumes:
+      - haversack_pb_data:/pb/pb_data
+    environment:
+      TZ: "${TZ:-America/Detroit}"
+
+volumes:
+  haversack_pb_data:

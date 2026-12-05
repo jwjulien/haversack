@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+dist
+build
+.vite
+pb_data
+pb_public
+pocketbase
+pocketbase.exe
+docs
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
