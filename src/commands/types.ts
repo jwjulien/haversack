@@ -1,4 +1,12 @@
-import type { DueAnchor, ItemKind, LocationRef } from '@/engine';
+import type {
+  AnswerValue,
+  Condition,
+  DueAnchor,
+  ItemKind,
+  LocationRef,
+  QuestionOption,
+  QuestionType,
+} from '@/engine';
 
 export interface SetupCreatePayload {
   name: string;
@@ -61,6 +69,65 @@ export interface ItemLocationSetPayload {
   target: LocationRef | null;
 }
 
+export interface ModuleCreatePayload {
+  name: string;
+  description?: string;
+  items?: string[];
+}
+
+export interface ModuleUpdatePayload {
+  id: string;
+  name: string;
+  description?: string;
+  items: string[];
+}
+
+export interface ModuleDeletePayload {
+  id: string;
+}
+
+export interface ModuleItemMembershipPayload {
+  moduleId: string;
+  itemId: string;
+}
+
+export interface QuestionCreatePayload {
+  key: string;
+  label: string;
+  type: QuestionType;
+  options?: QuestionOption[];
+  default_value?: AnswerValue;
+  order: number;
+  show_when: Condition | null;
+}
+
+export interface QuestionUpdatePayload extends QuestionCreatePayload {
+  id: string;
+}
+
+export interface QuestionDeletePayload {
+  id: string;
+}
+
+export interface RuleCreatePayload {
+  name?: string;
+  when: Condition | null;
+  include_module: string | null;
+  include_item: string | null;
+  set_setup: string | null;
+  qty_override: string | null;
+  enabled: boolean;
+  sort_order?: number;
+}
+
+export interface RuleUpdatePayload extends RuleCreatePayload {
+  id: string;
+}
+
+export interface RuleDeletePayload {
+  id: string;
+}
+
 export type CatalogCommand =
   | { type: 'setup.create'; payload: SetupCreatePayload; summary: string }
   | { type: 'setup.update'; payload: SetupUpdatePayload; summary: string }
@@ -71,7 +138,18 @@ export type CatalogCommand =
   | { type: 'item.create'; payload: ItemCreatePayload; summary: string }
   | { type: 'item.update'; payload: ItemUpdatePayload; summary: string }
   | { type: 'item.delete'; payload: ItemDeletePayload; summary: string }
-  | { type: 'itemLocation.set'; payload: ItemLocationSetPayload; summary: string };
+  | { type: 'itemLocation.set'; payload: ItemLocationSetPayload; summary: string }
+  | { type: 'module.create'; payload: ModuleCreatePayload; summary: string }
+  | { type: 'module.update'; payload: ModuleUpdatePayload; summary: string }
+  | { type: 'module.delete'; payload: ModuleDeletePayload; summary: string }
+  | { type: 'module.addItem'; payload: ModuleItemMembershipPayload; summary: string }
+  | { type: 'module.removeItem'; payload: ModuleItemMembershipPayload; summary: string }
+  | { type: 'question.create'; payload: QuestionCreatePayload; summary: string }
+  | { type: 'question.update'; payload: QuestionUpdatePayload; summary: string }
+  | { type: 'question.delete'; payload: QuestionDeletePayload; summary: string }
+  | { type: 'rule.create'; payload: RuleCreatePayload; summary: string }
+  | { type: 'rule.update'; payload: RuleUpdatePayload; summary: string }
+  | { type: 'rule.delete'; payload: RuleDeletePayload; summary: string };
 
 export class CommandValidationError extends Error {
   constructor(message: string) {

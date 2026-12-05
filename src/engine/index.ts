@@ -5,3 +5,4 @@ export * from './quantity';
 export * from './locations';
 export * from './generate';
 export * from './diff';
+export * from './format';

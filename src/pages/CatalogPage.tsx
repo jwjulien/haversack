@@ -1,16 +1,21 @@
 import { RefreshCw } from 'lucide-solid';
-import { Match, Show, Switch, createResource, createSignal } from 'solid-js';
+import { Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { dispatchCatalogCommand, type CatalogCommand } from '@/commands';
 import { ItemsTab } from '@/components/catalog/ItemsTab';
 import { LocationsTab } from '@/components/catalog/LocationsTab';
 import { SetupsTab } from '@/components/catalog/SetupsTab';
-import { fetchCatalogData, pbCatalogGateway } from '@/lib/pb-catalog';
+import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
 
 type CatalogTab = 'items' | 'locations' | 'setups';
 
 export function CatalogPage() {
   const [activeTab, setActiveTab] = createSignal<CatalogTab>('items');
   const [data, { refetch }] = createResource(fetchCatalogData);
+
+  onMount(() => {
+    const unsubscribe = subscribeToCatalog(() => void refetch());
+    onCleanup(unsubscribe);
+  });
 
   const handleCommand = async (cmd: CatalogCommand) => {
     const current = data();

@@ -7,6 +7,12 @@ import type {
   ItemUpdatePayload,
   LocationCreatePayload,
   LocationUpdatePayload,
+  ModuleCreatePayload,
+  ModuleUpdatePayload,
+  QuestionCreatePayload,
+  QuestionUpdatePayload,
+  RuleCreatePayload,
+  RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
 } from '@/commands';
@@ -18,6 +24,9 @@ import type {
   Location,
   LocationRef,
   Module,
+  Question,
+  QuestionOption,
+  QuestionType,
   Rule,
   Setup,
 } from '@/engine';
@@ -101,6 +110,30 @@ function mapModule(rec: RecordModel): Module {
   };
 }
 
+function mapQuestion(rec: RecordModel): Question {
+  const rawOptions = Array.isArray(rec.options) ? rec.options : [];
+  const options: QuestionOption[] = rawOptions
+    .filter((o): o is Record<string, unknown> => Boolean(o) && typeof o === 'object')
+    .map((o) => ({
+      value: String(o.value ?? ''),
+      label: String(o.label ?? o.value ?? ''),
+    }))
+    .filter((o) => o.value !== '');
+
+  return {
+    id: rec.id,
+    key: String(rec.key ?? ''),
+    label: String(rec.label ?? ''),
+    type: (['bool', 'single', 'multi', 'number'].includes(String(rec.type))
+      ? rec.type
+      : 'bool') as QuestionType,
+    options,
+    default_value: rec.default_value ?? undefined,
+    order: typeof rec.order === 'number' ? rec.order : 0,
+    show_when: rec.show_when ?? null,
+  };
+}
+
 function mapRule(rec: RecordModel): Rule {
   return {
     id: rec.id,
@@ -136,19 +169,80 @@ function serializeItemPayload(payload: ItemCreatePayload) {
   };
 }
 
+const CATALOG_COLLECTIONS = [
+  'setups',
+  'locations',
+  'items',
+  'item_locations',
+  'modules',
+  'questions',
+  'rules',
+] as const;
+
+/**
+ * Subscribes to PocketBase SSE realtime events across all shared catalog collections
+ * and invokes `onChange` (debounced) whenever any collection changes.
+ * Returns a cleanup function that unsubscribes cleanly without leaks.
+ */
+export function subscribeToCatalog(onChange: () => void): () => void {
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const unsubscribers: Array<() => Promise<void>> = [];
+
+  const scheduleChange = () => {
+    if (disposed) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!disposed) onChange();
+    }, 150);
+  };
+
+  for (const name of CATALOG_COLLECTIONS) {
+    void pb
+      .collection(name)
+      .subscribe('*', () => {
+        scheduleChange();
+      })
+      .then((unsub) => {
+        if (disposed) {
+          void unsub();
+        } else {
+          unsubscribers.push(unsub);
+        }
+      })
+      .catch((err) => {
+        console.warn(`Realtime subscription failed for "${name}":`, err);
+      });
+  }
+
+  return () => {
+    disposed = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    for (const unsub of unsubscribers) {
+      void unsub().catch(() => {});
+    }
+  };
+}
+
 export async function fetchCatalogData(): Promise<{
   snapshot: CatalogSnapshot;
   users: HouseholdUser[];
 }> {
-  const [setups, locations, items, itemLocations, modules, rules, users] = await Promise.all([
-    pb.collection('setups').getFullList({ sort: 'name' }),
-    pb.collection('locations').getFullList({ sort: 'sort_order,name' }),
-    pb.collection('items').getFullList({ sort: 'name' }),
-    pb.collection('item_locations').getFullList(),
-    pb.collection('modules').getFullList({ sort: 'name' }),
-    pb.collection('rules').getFullList({ sort: 'sort_order,created' }),
-    pb.collection('users').getFullList({ sort: 'name,email' }),
-  ]);
+  const [setups, locations, items, itemLocations, modules, questions, rules, users] =
+    await Promise.all([
+      pb.collection('setups').getFullList({ sort: 'name' }),
+      pb.collection('locations').getFullList({ sort: 'sort_order,name' }),
+      pb.collection('items').getFullList({ sort: 'name' }),
+      pb.collection('item_locations').getFullList(),
+      pb.collection('modules').getFullList({ sort: 'name' }),
+      pb.collection('questions').getFullList({ sort: 'order,key' }),
+      pb.collection('rules').getFullList({ sort: 'sort_order,created' }),
+      pb.collection('users').getFullList({ sort: 'name,email' }),
+    ]);
 
   return {
     snapshot: {
@@ -159,6 +253,7 @@ export async function fetchCatalogData(): Promise<{
         .map(mapItemLocation)
         .filter((x): x is ItemLocation => x !== null),
       modules: modules.map(mapModule),
+      questions: questions.map(mapQuestion),
       rules: rules.map(mapRule),
     },
     users: users.map((u) => ({
@@ -269,4 +364,88 @@ export const pbCatalogGateway: CatalogGateway = {
   },
 
   setItemLocation: upsertItemLocation,
+
+  async createModule(payload: ModuleCreatePayload): Promise<Module> {
+    const rec = await pb.collection('modules').create({
+      name: payload.name.trim(),
+      description: payload.description?.trim() ?? '',
+      items: payload.items ?? [],
+    });
+    return mapModule(rec);
+  },
+
+  async updateModule(payload: ModuleUpdatePayload): Promise<Module> {
+    const rec = await pb.collection('modules').update(payload.id, {
+      name: payload.name.trim(),
+      description: payload.description?.trim() ?? '',
+      items: payload.items,
+    });
+    return mapModule(rec);
+  },
+
+  async deleteModule(id: string): Promise<void> {
+    await pb.collection('modules').delete(id);
+  },
+
+  async createQuestion(payload: QuestionCreatePayload): Promise<Question> {
+    const rec = await pb.collection('questions').create({
+      key: payload.key.trim(),
+      label: payload.label.trim(),
+      type: payload.type,
+      options: payload.options ?? [],
+      default_value: payload.default_value ?? null,
+      order: payload.order,
+      show_when: payload.show_when ?? null,
+    });
+    return mapQuestion(rec);
+  },
+
+  async updateQuestion(payload: QuestionUpdatePayload): Promise<Question> {
+    const rec = await pb.collection('questions').update(payload.id, {
+      key: payload.key.trim(),
+      label: payload.label.trim(),
+      type: payload.type,
+      options: payload.options ?? [],
+      default_value: payload.default_value ?? null,
+      order: payload.order,
+      show_when: payload.show_when ?? null,
+    });
+    return mapQuestion(rec);
+  },
+
+  async deleteQuestion(id: string): Promise<void> {
+    await pb.collection('questions').delete(id);
+  },
+
+  async createRule(payload: RuleCreatePayload): Promise<Rule> {
+    const rec = await pb.collection('rules').create({
+      name: payload.name?.trim() ?? '',
+      when: payload.when ?? null,
+      include_module: payload.include_module ?? '',
+      include_item: payload.include_item ?? '',
+      set_setup: payload.set_setup ?? '',
+      qty_override: payload.qty_override?.trim() ?? '',
+      enabled: payload.enabled,
+      sort_order: payload.sort_order ?? 0,
+    });
+    return mapRule(rec);
+  },
+
+  async updateRule(payload: RuleUpdatePayload): Promise<Rule> {
+    const rec = await pb.collection('rules').update(payload.id, {
+      name: payload.name?.trim() ?? '',
+      when: payload.when ?? null,
+      include_module: payload.include_module ?? '',
+      include_item: payload.include_item ?? '',
+      set_setup: payload.set_setup ?? '',
+      qty_override: payload.qty_override?.trim() ?? '',
+      enabled: payload.enabled,
+      sort_order: payload.sort_order ?? 0,
+    });
+    return mapRule(rec);
+  },
+
+  async deleteRule(id: string): Promise<void> {
+    await pb.collection('rules').delete(id);
+  },
 };

@@ -1,5 +1,6 @@
 import {
   buildLocationIndex,
+  extractReferencedQuestionKeys,
   wouldCreateLocationCycle,
   type GenerationCatalog,
   type Item,
@@ -8,10 +9,9 @@ import {
 } from '@/engine';
 import { CommandValidationError, type CatalogCommand } from './types';
 
-export type CatalogSnapshot = Pick<
-  GenerationCatalog,
-  'items' | 'locations' | 'setups' | 'item_locations' | 'modules' | 'rules'
->;
+export type CatalogSnapshot = GenerationCatalog;
+
+const QUESTION_KEY_RE = /^[a-z][a-z0-9_]*$/;
 
 /**
  * Returns true if setting `locationId.parent = proposedParentId` would create a cycle
@@ -261,5 +261,118 @@ export function validateCatalogCommand(
       }
       return;
     }
+
+    case 'module.create': {
+      const name = command.payload.name.trim();
+      if (!name) throw new CommandValidationError('Module name is required.');
+      const dup = snapshot.modules.find((m) => m.name.toLowerCase() === name.toLowerCase());
+      if (dup) throw new CommandValidationError(`A module named "${name}" already exists.`);
+      return;
+    }
+
+    case 'module.update': {
+      const name = command.payload.name.trim();
+      if (!name) throw new CommandValidationError('Module name is required.');
+      const dup = snapshot.modules.find(
+        (m) => m.id !== command.payload.id && m.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (dup) throw new CommandValidationError(`A module named "${name}" already exists.`);
+      return;
+    }
+
+    case 'module.delete': {
+      const usedByRules = snapshot.rules.filter((r) => r.include_module === command.payload.id);
+      if (usedByRules.length > 0) {
+        throw new CommandValidationError(
+          `Cannot delete module because ${usedByRules.length} rule(s) reference it.`,
+        );
+      }
+      return;
+    }
+
+    case 'module.addItem':
+    case 'module.removeItem': {
+      const mod = snapshot.modules.find((m) => m.id === command.payload.moduleId);
+      if (!mod) throw new CommandValidationError('Module does not exist.');
+      if (command.type === 'module.addItem' && !itemsById.has(command.payload.itemId)) {
+        throw new CommandValidationError('Selected item does not exist.');
+      }
+      return;
+    }
+
+    case 'question.create':
+    case 'question.update': {
+      const p = command.payload;
+      const key = p.key.trim();
+      if (!key || !QUESTION_KEY_RE.test(key)) {
+        throw new CommandValidationError(
+          'Question key must start with a lowercase letter and use only lowercase letters, numbers, and underscores.',
+        );
+      }
+      if (!p.label.trim()) {
+        throw new CommandValidationError('Question label is required.');
+      }
+      const dup = snapshot.questions.find(
+        (q) => q.key === key && (command.type === 'question.create' || q.id !== command.payload.id),
+      );
+      if (dup) {
+        throw new CommandValidationError(`A question with key "${key}" already exists.`);
+      }
+      if ((p.type === 'single' || p.type === 'multi') && (!p.options || p.options.length === 0)) {
+        throw new CommandValidationError(
+          'Single-choice and multi-choice questions require at least one option.',
+        );
+      }
+      if (command.type === 'question.update') {
+        const existing = snapshot.questions.find((q) => q.id === command.payload.id);
+        if (existing && existing.key !== key) {
+          const refsInRules = snapshot.rules.filter((r) =>
+            extractReferencedQuestionKeys(r.when).has(existing.key),
+          );
+          const refsInQuestions = snapshot.questions.filter(
+            (q) =>
+              q.id !== existing.id && extractReferencedQuestionKeys(q.show_when).has(existing.key),
+          );
+          if (refsInRules.length + refsInQuestions.length > 0) {
+            throw new CommandValidationError(
+              `Cannot rename key "${existing.key}" while ${refsInRules.length} rule(s) and ${refsInQuestions.length} question(s) reference it.`,
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    case 'question.delete': {
+      const existing = snapshot.questions.find((q) => q.id === command.payload.id);
+      if (!existing) return;
+      const refsInRules = snapshot.rules.filter((r) =>
+        extractReferencedQuestionKeys(r.when).has(existing.key),
+      );
+      const refsInQuestions = snapshot.questions.filter(
+        (q) =>
+          q.id !== existing.id && extractReferencedQuestionKeys(q.show_when).has(existing.key),
+      );
+      if (refsInRules.length + refsInQuestions.length > 0) {
+        throw new CommandValidationError(
+          `Cannot delete question "${existing.key}" because ${refsInRules.length} rule(s) and ${refsInQuestions.length} question(s) reference it.`,
+        );
+      }
+      return;
+    }
+
+    case 'rule.create':
+    case 'rule.update': {
+      const p = command.payload;
+      if (!p.include_module && !p.include_item && !p.set_setup) {
+        throw new CommandValidationError(
+          'A rule must specify at least one outcome (include a module, include an item, or set a setup).',
+        );
+      }
+      return;
+    }
+
+    case 'rule.delete':
+      return;
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { formatConditionSummary } from '@/engine';
 import { dispatchCatalogCommand, type CatalogGateway } from './dispatch';
 import { CommandValidationError } from './types';
 import { validateCatalogCommand, type CatalogSnapshot } from './validators';
@@ -58,10 +59,24 @@ function makeSnapshot(): CatalogSnapshot {
       },
     ],
     modules: [{ id: 'm_1', name: 'Personal Essentials', items: ['i_toothbrush'] }],
+    questions: [
+      {
+        id: 'q_lodging',
+        key: 'lodging',
+        label: 'Lodging',
+        type: 'single',
+        options: [
+          { value: 'trailer', label: 'Trailer' },
+          { value: 'tent', label: 'Tent' },
+        ],
+        order: 1,
+        show_when: null,
+      },
+    ],
     rules: [
       {
         id: 'r_1',
-        when: null,
+        when: { q: 'lodging', eq: 'trailer' },
         include_module: 'm_1',
         include_item: null,
         set_setup: 's_trailer',
@@ -200,5 +215,70 @@ describe('catalog command validation', () => {
 
     expect(createSetup).toHaveBeenCalledWith({ name: 'Tent' });
     expect(result).toEqual({ id: 's_tent', name: 'Tent' });
+  });
+
+  it('validates modules, questions, rules, and formats condition summaries', () => {
+    const snap = makeSnapshot();
+
+    // Deleting a module referenced by a rule is blocked
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'module.delete', payload: { id: 'm_1' }, summary: 'Delete module' },
+        snap,
+      ),
+    ).toThrow(/rule/i);
+
+    // Deleting or renaming a question key referenced by a rule is blocked
+    expect(() =>
+      validateCatalogCommand(
+        { type: 'question.delete', payload: { id: 'q_lodging' }, summary: 'Delete lodging' },
+        snap,
+      ),
+    ).toThrow(/reference it/i);
+
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'question.create',
+          payload: {
+            key: 'Bad Key!',
+            label: 'Bad',
+            type: 'bool',
+            order: 2,
+            show_when: null,
+          },
+          summary: 'Bad key',
+        },
+        snap,
+      ),
+    ).toThrow(/lowercase/i);
+
+    // Rule must specify at least one outcome
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'rule.create',
+          payload: {
+            when: null,
+            include_module: null,
+            include_item: null,
+            set_setup: null,
+            qty_override: null,
+            enabled: true,
+          },
+          summary: 'Empty rule',
+        },
+        snap,
+      ),
+    ).toThrow(/at least one outcome/i);
+
+    // Human-readable condition summary
+    expect(formatConditionSummary(null, snap.questions)).toBe('Always');
+    expect(
+      formatConditionSummary(
+        { all: [{ q: 'lodging', eq: 'trailer' }, { var: 'duration_days', gt: 4 }] },
+        snap.questions,
+      ),
+    ).toBe('lodging = "trailer" AND duration_days > 4');
   });
 });

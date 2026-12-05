@@ -1,4 +1,4 @@
-import type { Item, ItemLocation, Location, Setup } from '@/engine';
+import type { Item, ItemLocation, Location, Module, Question, Rule, Setup } from '@/engine';
 import type {
   CatalogCommand,
   ItemCreatePayload,
@@ -6,6 +6,12 @@ import type {
   ItemUpdatePayload,
   LocationCreatePayload,
   LocationUpdatePayload,
+  ModuleCreatePayload,
+  ModuleUpdatePayload,
+  QuestionCreatePayload,
+  QuestionUpdatePayload,
+  RuleCreatePayload,
+  RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
 } from './types';
@@ -25,6 +31,18 @@ export interface CatalogGateway {
   deleteItem(id: string): Promise<void>;
 
   setItemLocation(payload: ItemLocationSetPayload): Promise<ItemLocation | null>;
+
+  createModule(payload: ModuleCreatePayload): Promise<Module>;
+  updateModule(payload: ModuleUpdatePayload): Promise<Module>;
+  deleteModule(id: string): Promise<void>;
+
+  createQuestion(payload: QuestionCreatePayload): Promise<Question>;
+  updateQuestion(payload: QuestionUpdatePayload): Promise<Question>;
+  deleteQuestion(id: string): Promise<void>;
+
+  createRule(payload: RuleCreatePayload): Promise<Rule>;
+  updateRule(payload: RuleUpdatePayload): Promise<Rule>;
+  deleteRule(id: string): Promise<void>;
 }
 
 /**
@@ -61,5 +79,49 @@ export async function dispatchCatalogCommand(
 
     case 'itemLocation.set':
       return gateway.setItemLocation(command.payload);
+
+    case 'module.create':
+      return gateway.createModule(command.payload);
+    case 'module.update':
+      return gateway.updateModule(command.payload);
+    case 'module.delete':
+      return gateway.deleteModule(command.payload.id);
+
+    case 'module.addItem': {
+      const mod = snapshot.modules.find((m) => m.id === command.payload.moduleId)!;
+      if (mod.items.includes(command.payload.itemId)) {
+        return mod;
+      }
+      return gateway.updateModule({
+        id: mod.id,
+        name: mod.name,
+        description: mod.description,
+        items: [...mod.items, command.payload.itemId],
+      });
+    }
+
+    case 'module.removeItem': {
+      const mod = snapshot.modules.find((m) => m.id === command.payload.moduleId)!;
+      return gateway.updateModule({
+        id: mod.id,
+        name: mod.name,
+        description: mod.description,
+        items: mod.items.filter((id) => id !== command.payload.itemId),
+      });
+    }
+
+    case 'question.create':
+      return gateway.createQuestion(command.payload);
+    case 'question.update':
+      return gateway.updateQuestion(command.payload);
+    case 'question.delete':
+      return gateway.deleteQuestion(command.payload.id);
+
+    case 'rule.create':
+      return gateway.createRule(command.payload);
+    case 'rule.update':
+      return gateway.updateRule(command.payload);
+    case 'rule.delete':
+      return gateway.deleteRule(command.payload.id);
   }
 }
