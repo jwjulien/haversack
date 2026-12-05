@@ -836,3 +836,161 @@ input:focus-visible {
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
 }
+
+/* Trips & Checklist Workspace */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.back-link:hover {
+  color: var(--text-primary);
+}
+
+.trip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.trip-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.trip-card-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.trip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.trip-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tree-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tree-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.group-header.static-header {
+  cursor: default;
+}
+
+.group-header.bucket-overdue {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.group-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.entry-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.entry-row:last-child {
+  border-bottom: none;
+}
+
+.entry-done .entry-name {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.entry-skipped {
+  opacity: 0.65;
+}
+
+.entry-skipped .entry-name {
+  text-decoration: line-through;
+}
+
+.check-btn {
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid var(--border-strong);
+  background: transparent;
+  color: #101712;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.check-btn.checked {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.entry-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.entry-name {
+  font-weight: 600;
+  font-size: 0.96rem;
+}
+
+.entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

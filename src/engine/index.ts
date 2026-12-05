@@ -6,3 +6,4 @@ export * from './locations';
 export * from './generate';
 export * from './diff';
 export * from './format';
+export * from './views';

@@ -6,6 +6,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { ModulesPage } from '@/pages/ModulesPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RulesPage } from '@/pages/RulesPage';
+import { TripDetailPage } from '@/pages/TripDetailPage';
 import { TripsPage } from '@/pages/TripsPage';
 
 export function App() {
@@ -17,6 +18,14 @@ export function App() {
         component={() => (
           <RequireAuth>
             <TripsPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/trips/:id"
+        component={() => (
+          <RequireAuth>
+            <TripDetailPage />
           </RequireAuth>
         )}
       />
