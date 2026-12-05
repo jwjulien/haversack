@@ -1,4 +1,15 @@
-import { Box, CheckSquare, Package, Pencil, Plus, Search, Trash2 } from 'lucide-solid';
+import {
+  Box,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Package,
+  PackagePlus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import {
@@ -36,6 +47,7 @@ export function ItemsTab(props: ItemsTabProps) {
   const [search, setSearch] = createSignal('');
   const [kindFilter, setKindFilter] = createSignal<'all' | ItemKind>('all');
   const [containersOnly, setContainersOnly] = createSignal(false);
+  const [collapsedIds, setCollapsedIds] = createSignal<Set<string>>(new Set());
 
   const [showForm, setShowForm] = createSignal(false);
   const [editingId, setEditingId] = createSignal<string | null>(null);
@@ -81,6 +93,93 @@ export function ItemsTab(props: ItemsTabProps) {
     });
   });
 
+  const treeData = createMemo(() => {
+    const items = filteredItems();
+    const useHierarchy =
+      search().trim() === '' && !containersOnly() && kindFilter() !== 'task';
+
+    if (!useHierarchy) {
+      return {
+        rows: items.map((item) => ({ item, depth: 0, childCount: 0, descendantCount: 0 })),
+        parentIds: new Set<string>(),
+      };
+    }
+
+    const visibleById = new Map(items.map((i) => [i.id, i]));
+    const childrenMap = new Map<string | null, Item[]>();
+
+    for (const item of items) {
+      const parentId =
+        item.kind === 'pack' &&
+        item.default_location?.kind === 'item' &&
+        visibleById.has(item.default_location.id)
+          ? item.default_location.id
+          : null;
+      const list = childrenMap.get(parentId) ?? [];
+      list.push(item);
+      childrenMap.set(parentId, list);
+    }
+
+    for (const list of childrenMap.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const countDescendants = (id: string, seen: Set<string>): number => {
+      let total = 0;
+      for (const child of childrenMap.get(id) ?? []) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        total += 1 + countDescendants(child.id, seen);
+      }
+      return total;
+    };
+
+    const parentIds = new Set<string>();
+    const rows: Array<{
+      item: Item;
+      depth: number;
+      childCount: number;
+      descendantCount: number;
+    }> = [];
+    const visited = new Set<string>();
+    const collapsed = collapsedIds();
+
+    const walk = (parentId: string | null, depth: number) => {
+      for (const item of childrenMap.get(parentId) ?? []) {
+        if (visited.has(item.id)) continue;
+        visited.add(item.id);
+        const directChildren = childrenMap.get(item.id) ?? [];
+        if (directChildren.length > 0) {
+          parentIds.add(item.id);
+        }
+        rows.push({
+          item,
+          depth,
+          childCount: directChildren.length,
+          descendantCount: countDescendants(item.id, new Set([item.id])),
+        });
+        if (!collapsed.has(item.id)) {
+          walk(item.id, depth + 1);
+        }
+      }
+    };
+
+    walk(null, 0);
+    return { rows, parentIds };
+  });
+
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const expandAll = () => setCollapsedIds(new Set<string>());
+  const collapseAll = () => setCollapsedIds(new Set(treeData().parentIds));
+
   const qtyPreview = createMemo(() => {
     const expr = qtyExpr().trim();
     if (!expr) return null;
@@ -96,7 +195,17 @@ export function ItemsTab(props: ItemsTabProps) {
     return itemsById().get(ref.id)?.name ?? 'Container';
   };
 
-  const openCreate = () => {
+  const openCreate = (initialDefaultLocation: LocationRef | null = null) => {
+    if (
+      initialDefaultLocation?.kind === 'item' &&
+      collapsedIds().has(initialDefaultLocation.id)
+    ) {
+      setCollapsedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(initialDefaultLocation.id);
+        return next;
+      });
+    }
     setEditingId(null);
     setName('');
     setKind('pack');
@@ -104,7 +213,7 @@ export function ItemsTab(props: ItemsTabProps) {
     setQtyExpr('');
     setTagsText('');
     setNotes('');
-    setDefaultLocation(null);
+    setDefaultLocation(initialDefaultLocation);
     setSetupLocations({});
     setDueAnchor('');
     setDueOffsetDays('');
@@ -260,10 +369,20 @@ export function ItemsTab(props: ItemsTabProps) {
           </button>
         </div>
 
-        <button type="button" class="btn btn-primary btn-sm" onClick={openCreate}>
-          <Plus size={16} />
-          New Item
-        </button>
+        <div class="header-actions">
+          <Show when={treeData().parentIds.size > 0}>
+            <button type="button" class="btn btn-sm" onClick={expandAll}>
+              Expand All
+            </button>
+            <button type="button" class="btn btn-sm" onClick={collapseAll}>
+              Collapse All
+            </button>
+          </Show>
+          <button type="button" class="btn btn-primary btn-sm" onClick={() => openCreate()}>
+            <Plus size={16} />
+            New Item
+          </button>
+        </div>
       </div>
 
       <Show when={error()}>
@@ -456,7 +575,7 @@ export function ItemsTab(props: ItemsTabProps) {
       </Show>
 
       <Show
-        when={filteredItems().length > 0}
+        when={treeData().rows.length > 0}
         fallback={
           <div class="card empty-state">
             {props.items.length === 0
@@ -466,54 +585,98 @@ export function ItemsTab(props: ItemsTabProps) {
         }
       >
         <div class="list-stack">
-          <For each={filteredItems()}>
-            {(item) => {
+          <For each={treeData().rows}>
+            {({ item, depth, childCount, descendantCount }) => {
               const overrideCount = () => overridesByItem().get(item.id)?.length ?? 0;
+              const isCollapsed = () => collapsedIds().has(item.id);
+              const hasAnyNesting = () => treeData().parentIds.size > 0;
               return (
-                <div class="list-row">
-                  <div class="list-row-main">
-                    <div class="list-row-title-line">
-                      <span class="kind-icon" aria-hidden="true">
+                <div
+                  class="list-row"
+                  style={{
+                    'padding-left': hasAnyNesting() ? `${12 + depth * 24}px` : undefined,
+                  }}
+                >
+                  <div class="list-row-title-line" style={{ 'min-width': 0, flex: 1 }}>
+                    <Show when={hasAnyNesting()}>
+                      <Show
+                        when={childCount > 0}
+                        fallback={<span style={{ width: '36px', 'flex-shrink': 0 }} />}
+                      >
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          aria-label={
+                            isCollapsed() ? `Expand ${item.name}` : `Collapse ${item.name}`
+                          }
+                          aria-expanded={!isCollapsed()}
+                          onClick={() => toggleCollapse(item.id)}
+                        >
+                          <Show when={isCollapsed()} fallback={<ChevronDown size={16} />}>
+                            <ChevronRight size={16} />
+                          </Show>
+                        </button>
+                      </Show>
+                    </Show>
+
+                    <div class="list-row-main">
+                      <div class="list-row-title-line">
+                        <span class="kind-icon" aria-hidden="true">
+                          <Show
+                            when={item.kind === 'pack'}
+                            fallback={<CheckSquare size={16} />}
+                          >
+                            <Show when={item.is_container} fallback={<Package size={16} />}>
+                              <Box size={16} />
+                            </Show>
+                          </Show>
+                        </span>
+                        <span class="list-row-title">{item.name}</span>
+                        <Show when={item.is_container}>
+                          <span class="pill pill-warm">Container</span>
+                        </Show>
+                        <Show when={childCount > 0 && isCollapsed()}>
+                          <span class="pill">{descendantCount} nested</span>
+                        </Show>
+                        <Show when={item.qty_expr}>
+                          <span class="pill">qty: {item.qty_expr}</span>
+                        </Show>
+                      </div>
+                      <div class="list-row-sub">
                         <Show
                           when={item.kind === 'pack'}
-                          fallback={<CheckSquare size={16} />}
+                          fallback={
+                            <span>
+                              Task
+                              {item.due_anchor
+                                ? ` · ${item.due_offset_days ?? 0}d from ${item.due_anchor}`
+                                : ''}
+                            </span>
+                          }
                         >
-                          <Show when={item.is_container} fallback={<Package size={16} />}>
-                            <Box size={16} />
-                          </Show>
-                        </Show>
-                      </span>
-                      <span class="list-row-title">{item.name}</span>
-                      <Show when={item.is_container}>
-                        <span class="pill pill-warm">Container</span>
-                      </Show>
-                      <Show when={item.qty_expr}>
-                        <span class="pill">qty: {item.qty_expr}</span>
-                      </Show>
-                    </div>
-                    <div class="list-row-sub">
-                      <Show
-                        when={item.kind === 'pack'}
-                        fallback={
                           <span>
-                            Task
-                            {item.due_anchor
-                              ? ` · ${item.due_offset_days ?? 0}d from ${item.due_anchor}`
-                              : ''}
+                            Default: {describeRef(item.default_location)}
+                            {overrideCount() > 0 ? ` · ${overrideCount()} setup override(s)` : ''}
                           </span>
-                        }
-                      >
-                        <span>
-                          Default: {describeRef(item.default_location)}
-                          {overrideCount() > 0 ? ` · ${overrideCount()} setup override(s)` : ''}
-                        </span>
-                      </Show>
-                      <Show when={(item.tags?.length ?? 0) > 0}>
-                        <span> · {item.tags!.join(', ')}</span>
-                      </Show>
+                        </Show>
+                        <Show when={(item.tags?.length ?? 0) > 0}>
+                          <span> · {item.tags!.join(', ')}</span>
+                        </Show>
+                      </div>
                     </div>
                   </div>
                   <div class="list-row-actions">
+                    <Show when={item.kind === 'pack' && item.is_container}>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title={`Add item to ${item.name}`}
+                        aria-label={`Add item to ${item.name}`}
+                        onClick={() => openCreate({ kind: 'item', id: item.id })}
+                      >
+                        <PackagePlus size={16} />
+                      </button>
+                    </Show>
                     <button
                       type="button"
                       class="icon-btn"
