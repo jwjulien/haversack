@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: 602c5f66-a2f8-4686-94fd-e2013996b97a
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-05T14:57:00-05:00"
 priority: high
 status: draft
 title: Catalog Editor
@@ -26,11 +26,10 @@ Allows users to create, search, and maintain the canonical library of **Items** 
 
 ## User Flow
 
-1. User opens the **Catalog** section and switches between tabs for **Items**, **Locations**, and **Setups**.
-2. To add or edit an Item, the user picks `pack` or `task`, sets name, quantity expression, tags, and notes.
-3. For `pack` items, the user marks whether it is a Container (`is_container`), picks a default location (either a Location node or another Container item), and optionally overrides locations per Setup.
-4. For `task` items, the user sets `due_anchor` (`departure` or `return`), `due_offset_days`, and an optional `default_assignee`.
-5. In the **Locations** tab, the user manages the location tree (add child, rename, reorder, reparent).
+1. User opens the **Catalog** section and switches between tabs for **Items** (packing items), **Tasks** (reusable punch-list tasks), **Locations**, and **Setups**.
+2. In the **Items** tab, the user adds or edits packing items (name, quantity expression, tags, notes, `is_container`, default location or container, and per-Setup location overrides), with items nested collapsibly under their default container.
+3. In the **Tasks** tab, the user adds or edits reusable punch-list tasks (name, `due_anchor` of `departure` or `return`, `due_offset_days`, `default_assignee`, tags, and notes).
+4. In the **Locations** tab, the user manages the collapsible location tree (add child, rename, reorder, reparent).
 
 ## Behavior
 

@@ -4,9 +4,10 @@ import { dispatchCatalogCommand, type CatalogCommand } from '@/commands';
 import { ItemsTab } from '@/components/catalog/ItemsTab';
 import { LocationsTab } from '@/components/catalog/LocationsTab';
 import { SetupsTab } from '@/components/catalog/SetupsTab';
+import { TasksTab } from '@/components/catalog/TasksTab';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
 
-type CatalogTab = 'items' | 'locations' | 'setups';
+type CatalogTab = 'items' | 'tasks' | 'locations' | 'setups';
 
 export function CatalogPage() {
   const [activeTab, setActiveTab] = createSignal<CatalogTab>('items');
@@ -30,7 +31,7 @@ export function CatalogPage() {
         <div>
           <h1 class="page-title">Catalog</h1>
           <p class="page-subtitle">
-            Manage canonical packing items, punch-list tasks, containers, storage locations, and
+            Manage canonical packing items, reusable punch-list tasks, storage locations, and
             travel setups.
           </p>
         </div>
@@ -56,7 +57,28 @@ export function CatalogPage() {
         >
           Items
           <Show when={data()}>
-            {(d) => <span class="tab-count">{d().snapshot.items.length}</span>}
+            {(d) => (
+              <span class="tab-count">
+                {d().snapshot.items.filter((i) => i.kind === 'pack').length}
+              </span>
+            )}
+          </Show>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          aria-selected={activeTab() === 'tasks'}
+          classList={{ active: activeTab() === 'tasks' }}
+          onClick={() => setActiveTab('tasks')}
+        >
+          Tasks
+          <Show when={data()}>
+            {(d) => (
+              <span class="tab-count">
+                {d().snapshot.items.filter((i) => i.kind === 'task').length}
+              </span>
+            )}
           </Show>
         </button>
         <button
@@ -107,6 +129,12 @@ export function CatalogPage() {
                 locations={loaded().snapshot.locations}
                 setups={loaded().snapshot.setups}
                 itemLocations={loaded().snapshot.item_locations}
+                onCommand={handleCommand}
+              />
+            </Match>
+            <Match when={activeTab() === 'tasks'}>
+              <TasksTab
+                items={loaded().snapshot.items}
                 users={loaded().users}
                 onCommand={handleCommand}
               />

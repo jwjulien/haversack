@@ -1,6 +1,5 @@
 import {
   Box,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   Package,
@@ -14,16 +13,13 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import {
   evaluateQuantityExpr,
-  type DueAnchor,
   type Item,
-  type ItemKind,
   type ItemLocation,
   type Location,
   type LocationRef,
   type Setup,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
-import type { HouseholdUser } from '@/lib/pb-catalog';
 import { LocationSelect, formatLocationPath } from './LocationSelect';
 
 export interface ItemsTabProps {
@@ -31,7 +27,6 @@ export interface ItemsTabProps {
   locations: Location[];
   setups: Setup[];
   itemLocations: ItemLocation[];
-  users: HouseholdUser[];
   onCommand: (cmd: CatalogCommand) => Promise<void>;
 }
 
@@ -45,30 +40,26 @@ const SAMPLE_DERIVED = {
 
 export function ItemsTab(props: ItemsTabProps) {
   const [search, setSearch] = createSignal('');
-  const [kindFilter, setKindFilter] = createSignal<'all' | ItemKind>('all');
   const [containersOnly, setContainersOnly] = createSignal(false);
   const [collapsedIds, setCollapsedIds] = createSignal<Set<string>>(new Set());
 
   const [showForm, setShowForm] = createSignal(false);
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [name, setName] = createSignal('');
-  const [kind, setKind] = createSignal<ItemKind>('pack');
   const [isContainer, setIsContainer] = createSignal(false);
   const [qtyExpr, setQtyExpr] = createSignal('');
   const [tagsText, setTagsText] = createSignal('');
   const [notes, setNotes] = createSignal('');
   const [defaultLocation, setDefaultLocation] = createSignal<LocationRef | null>(null);
   const [setupLocations, setSetupLocations] = createSignal<Record<string, LocationRef | null>>({});
-  const [dueAnchor, setDueAnchor] = createSignal<DueAnchor | ''>('');
-  const [dueOffsetDays, setDueOffsetDays] = createSignal('');
-  const [defaultAssignee, setDefaultAssignee] = createSignal('');
 
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   let nameInput: HTMLInputElement | undefined;
 
   const locationsById = createMemo(() => new Map(props.locations.map((l) => [l.id, l])));
-  const itemsById = createMemo(() => new Map(props.items.map((i) => [i.id, i])));
+  const packItems = createMemo(() => props.items.filter((i) => i.kind === 'pack'));
+  const itemsById = createMemo(() => new Map(packItems().map((i) => [i.id, i])));
 
   const overridesByItem = createMemo(() => {
     const map = new Map<string, ItemLocation[]>();
@@ -82,8 +73,7 @@ export function ItemsTab(props: ItemsTabProps) {
 
   const filteredItems = createMemo(() => {
     const q = search().trim().toLowerCase();
-    return props.items.filter((item) => {
-      if (kindFilter() !== 'all' && item.kind !== kindFilter()) return false;
+    return packItems().filter((item) => {
       if (containersOnly() && !item.is_container) return false;
       if (!q) return true;
       if (item.name.toLowerCase().includes(q)) return true;
@@ -95,12 +85,14 @@ export function ItemsTab(props: ItemsTabProps) {
 
   const treeData = createMemo(() => {
     const items = filteredItems();
-    const useHierarchy =
-      search().trim() === '' && !containersOnly() && kindFilter() !== 'task';
+    const useHierarchy = search().trim() === '' && !containersOnly();
 
     if (!useHierarchy) {
       return {
-        rows: items.map((item) => ({ item, depth: 0, childCount: 0, descendantCount: 0 })),
+        rows: items
+          .slice()
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((item) => ({ item, depth: 0, childCount: 0, descendantCount: 0 })),
         parentIds: new Set<string>(),
       };
     }
@@ -110,9 +102,7 @@ export function ItemsTab(props: ItemsTabProps) {
 
     for (const item of items) {
       const parentId =
-        item.kind === 'pack' &&
-        item.default_location?.kind === 'item' &&
-        visibleById.has(item.default_location.id)
+        item.default_location?.kind === 'item' && visibleById.has(item.default_location.id)
           ? item.default_location.id
           : null;
       const list = childrenMap.get(parentId) ?? [];
@@ -208,16 +198,12 @@ export function ItemsTab(props: ItemsTabProps) {
     }
     setEditingId(null);
     setName('');
-    setKind('pack');
     setIsContainer(false);
     setQtyExpr('');
     setTagsText('');
     setNotes('');
     setDefaultLocation(initialDefaultLocation);
     setSetupLocations({});
-    setDueAnchor('');
-    setDueOffsetDays('');
-    setDefaultAssignee('');
     setError(null);
     setShowForm(true);
     focusField(nameInput);
@@ -226,7 +212,6 @@ export function ItemsTab(props: ItemsTabProps) {
   const openEdit = (item: Item) => {
     setEditingId(item.id);
     setName(item.name);
-    setKind(item.kind);
     setIsContainer(item.is_container);
     setQtyExpr(item.qty_expr ?? '');
     setTagsText((item.tags ?? []).join(', '));
@@ -239,9 +224,6 @@ export function ItemsTab(props: ItemsTabProps) {
     }
     setSetupLocations(overrides);
 
-    setDueAnchor(item.due_anchor ?? '');
-    setDueOffsetDays(item.due_offset_days !== null ? String(item.due_offset_days) : '');
-    setDefaultAssignee(item.default_assignee ?? '');
     setError(null);
     setShowForm(true);
     focusField(nameInput);
@@ -261,24 +243,18 @@ export function ItemsTab(props: ItemsTabProps) {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    const offsetRaw = dueOffsetDays().trim();
-    const parsedOffset = offsetRaw === '' ? null : Number(offsetRaw);
-
     const basePayload = {
       name: name().trim(),
-      kind: kind(),
-      default_location: kind() === 'pack' ? defaultLocation() : null,
-      is_container: kind() === 'pack' ? isContainer() : false,
+      kind: 'pack' as const,
+      default_location: defaultLocation(),
+      is_container: isContainer(),
       qty_expr: qtyExpr().trim() || null,
       notes: notes().trim(),
       tags: parsedTags,
-      due_anchor: kind() === 'task' && dueAnchor() ? (dueAnchor() as DueAnchor) : null,
-      due_offset_days:
-        kind() === 'task' && parsedOffset !== null && Number.isFinite(parsedOffset)
-          ? Math.trunc(parsedOffset)
-          : null,
-      default_assignee: kind() === 'task' && defaultAssignee() ? defaultAssignee() : null,
-      setup_locations: kind() === 'pack' ? setupLocations() : undefined,
+      due_anchor: null,
+      due_offset_days: null,
+      default_assignee: null,
+      setup_locations: setupLocations(),
     };
 
     try {
@@ -328,46 +304,20 @@ export function ItemsTab(props: ItemsTabProps) {
           <input
             type="search"
             class="search-input"
-            placeholder="Search items by name, tag, or notes…"
+            placeholder="Search packing items by name, tag, or notes…"
             value={search()}
             onInput={(e) => setSearch(e.currentTarget.value)}
           />
         </div>
 
-        <div class="filter-group">
-          <button
-            type="button"
-            class="chip"
-            classList={{ active: kindFilter() === 'all' }}
-            onClick={() => setKindFilter('all')}
-          >
-            All
-          </button>
-          <button
-            type="button"
-            class="chip"
-            classList={{ active: kindFilter() === 'pack' }}
-            onClick={() => setKindFilter('pack')}
-          >
-            Pack
-          </button>
-          <button
-            type="button"
-            class="chip"
-            classList={{ active: kindFilter() === 'task' }}
-            onClick={() => setKindFilter('task')}
-          >
-            Tasks
-          </button>
-          <button
-            type="button"
-            class="chip"
-            classList={{ active: containersOnly() }}
-            onClick={() => setContainersOnly((v) => !v)}
-          >
-            Containers
-          </button>
-        </div>
+        <button
+          type="button"
+          class="chip"
+          classList={{ active: containersOnly() }}
+          onClick={() => setContainersOnly((v) => !v)}
+        >
+          Containers Only
+        </button>
 
         <div class="header-actions">
           <Show when={treeData().parentIds.size > 0}>
@@ -395,7 +345,7 @@ export function ItemsTab(props: ItemsTabProps) {
 
       <Show when={showForm()}>
         <form class="card editor-card" onSubmit={handleSubmit}>
-          <h3 class="card-title">{editingId() ? 'Edit Item' : 'New Item'}</h3>
+          <h3 class="card-title">{editingId() ? 'Edit Packing Item' : 'New Packing Item'}</h3>
 
           <div class="editor-grid">
             <div class="field">
@@ -408,23 +358,10 @@ export function ItemsTab(props: ItemsTabProps) {
                 id="item-name"
                 type="text"
                 required
-                placeholder="e.g. Toothbrush, Schedule Mail Hold"
+                placeholder="e.g. Toothbrush, Shave Kit, Dog Bag"
                 value={name()}
                 onInput={(e) => setName(e.currentTarget.value)}
               />
-            </div>
-
-            <div class="field">
-              <label for="item-kind">Kind</label>
-              <select
-                id="item-kind"
-                class="select-input"
-                value={kind()}
-                onChange={(e) => setKind(e.currentTarget.value as ItemKind)}
-              >
-                <option value="pack">Packing Item</option>
-                <option value="task">Punch-List Task</option>
-              </select>
             </div>
 
             <div class="field">
@@ -451,116 +388,68 @@ export function ItemsTab(props: ItemsTabProps) {
                 onInput={(e) => setTagsText(e.currentTarget.value)}
               />
             </div>
+
+            <div class="field">
+              <label for="item-notes">Notes</label>
+              <input
+                id="item-notes"
+                type="text"
+                placeholder="Optional packing notes"
+                value={notes()}
+                onInput={(e) => setNotes(e.currentTarget.value)}
+              />
+            </div>
           </div>
 
-          <Show when={kind() === 'pack'}>
-            <div class="editor-section">
-              <label class="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={isContainer()}
-                  onChange={(e) => setIsContainer(e.currentTarget.checked)}
+          <div class="editor-section">
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                checked={isContainer()}
+                onChange={(e) => setIsContainer(e.currentTarget.checked)}
+              />
+              <span>
+                <strong>Container item</strong> — other items can be packed inside this item
+              </span>
+            </label>
+
+            <div class="editor-grid" style={{ 'margin-top': '12px' }}>
+              <div class="field">
+                <label for="item-default-loc">Default Location</label>
+                <LocationSelect
+                  id="item-default-loc"
+                  value={defaultLocation()}
+                  locations={props.locations}
+                  items={props.items}
+                  excludeItemId={editingId() ?? undefined}
+                  onChange={setDefaultLocation}
                 />
-                <span>
-                  <strong>Container item</strong> — other items can be packed inside this item
-                </span>
-              </label>
-
-              <div class="editor-grid" style={{ 'margin-top': '12px' }}>
-                <div class="field">
-                  <label for="item-default-loc">Default Location</label>
-                  <LocationSelect
-                    id="item-default-loc"
-                    value={defaultLocation()}
-                    locations={props.locations}
-                    items={props.items}
-                    excludeItemId={editingId() ?? undefined}
-                    onChange={setDefaultLocation}
-                  />
-                </div>
-              </div>
-
-              <Show when={props.setups.length > 0}>
-                <div class="setup-overrides">
-                  <div class="section-label">Per-Setup Location Overrides</div>
-                  <div class="editor-grid">
-                    <For each={props.setups}>
-                      {(setup) => (
-                        <div class="field">
-                          <label for={`setup-loc-${setup.id}`}>{setup.name}</label>
-                          <LocationSelect
-                            id={`setup-loc-${setup.id}`}
-                            value={setupLocations()[setup.id] ?? null}
-                            locations={props.locations}
-                            items={props.items}
-                            excludeItemId={editingId() ?? undefined}
-                            placeholder="Use Default Location"
-                            onChange={(target) => setSetupOverride(setup.id, target)}
-                          />
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </Show>
-            </div>
-          </Show>
-
-          <Show when={kind() === 'task'}>
-            <div class="editor-section">
-              <div class="editor-grid">
-                <div class="field">
-                  <label for="task-anchor">Due Anchor</label>
-                  <select
-                    id="task-anchor"
-                    class="select-input"
-                    value={dueAnchor()}
-                    onChange={(e) => setDueAnchor(e.currentTarget.value as DueAnchor | '')}
-                  >
-                    <option value="">No due date</option>
-                    <option value="departure">Relative to Departure</option>
-                    <option value="return">Relative to Return</option>
-                  </select>
-                </div>
-
-                <div class="field">
-                  <label for="task-offset">Offset (days)</label>
-                  <input
-                    id="task-offset"
-                    type="number"
-                    placeholder="-7 = 7 days before, 0 = day of"
-                    value={dueOffsetDays()}
-                    onInput={(e) => setDueOffsetDays(e.currentTarget.value)}
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="task-assignee">Default Assignee</label>
-                  <select
-                    id="task-assignee"
-                    class="select-input"
-                    value={defaultAssignee()}
-                    onChange={(e) => setDefaultAssignee(e.currentTarget.value)}
-                  >
-                    <option value="">Unassigned</option>
-                    <For each={props.users}>
-                      {(user) => <option value={user.id}>{user.name}</option>}
-                    </For>
-                  </select>
-                </div>
               </div>
             </div>
-          </Show>
 
-          <div class="field" style={{ 'margin-top': '12px' }}>
-            <label for="item-notes">Notes</label>
-            <input
-              id="item-notes"
-              type="text"
-              placeholder="Optional packing or execution notes"
-              value={notes()}
-              onInput={(e) => setNotes(e.currentTarget.value)}
-            />
+            <Show when={props.setups.length > 0}>
+              <div class="setup-overrides">
+                <div class="section-label">Per-Setup Location Overrides</div>
+                <div class="editor-grid">
+                  <For each={props.setups}>
+                    {(setup) => (
+                      <div class="field">
+                        <label for={`setup-loc-${setup.id}`}>{setup.name}</label>
+                        <LocationSelect
+                          id={`setup-loc-${setup.id}`}
+                          value={setupLocations()[setup.id] ?? null}
+                          locations={props.locations}
+                          items={props.items}
+                          excludeItemId={editingId() ?? undefined}
+                          placeholder="Use Default Location"
+                          onChange={(target) => setSetupOverride(setup.id, target)}
+                        />
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
           </div>
 
           <div class="editor-actions">
@@ -578,9 +467,9 @@ export function ItemsTab(props: ItemsTabProps) {
         when={treeData().rows.length > 0}
         fallback={
           <div class="card empty-state">
-            {props.items.length === 0
-              ? 'No items in the catalog yet. Add your first packing item or punch-list task.'
-              : 'No items match the current search or filter.'}
+            {packItems().length === 0
+              ? 'No packing items in the catalog yet. Add your first item or container.'
+              : 'No packing items match the current search or filter.'}
           </div>
         }
       >
@@ -622,13 +511,8 @@ export function ItemsTab(props: ItemsTabProps) {
                     <div class="list-row-main">
                       <div class="list-row-title-line">
                         <span class="kind-icon" aria-hidden="true">
-                          <Show
-                            when={item.kind === 'pack'}
-                            fallback={<CheckSquare size={16} />}
-                          >
-                            <Show when={item.is_container} fallback={<Package size={16} />}>
-                              <Box size={16} />
-                            </Show>
+                          <Show when={item.is_container} fallback={<Package size={16} />}>
+                            <Box size={16} />
                           </Show>
                         </span>
                         <span class="list-row-title">{item.name}</span>
@@ -643,22 +527,10 @@ export function ItemsTab(props: ItemsTabProps) {
                         </Show>
                       </div>
                       <div class="list-row-sub">
-                        <Show
-                          when={item.kind === 'pack'}
-                          fallback={
-                            <span>
-                              Task
-                              {item.due_anchor
-                                ? ` · ${item.due_offset_days ?? 0}d from ${item.due_anchor}`
-                                : ''}
-                            </span>
-                          }
-                        >
-                          <span>
-                            Default: {describeRef(item.default_location)}
-                            {overrideCount() > 0 ? ` · ${overrideCount()} setup override(s)` : ''}
-                          </span>
-                        </Show>
+                        <span>
+                          Default: {describeRef(item.default_location)}
+                          {overrideCount() > 0 ? ` · ${overrideCount()} setup override(s)` : ''}
+                        </span>
                         <Show when={(item.tags?.length ?? 0) > 0}>
                           <span> · {item.tags!.join(', ')}</span>
                         </Show>
@@ -666,7 +538,7 @@ export function ItemsTab(props: ItemsTabProps) {
                     </div>
                   </div>
                   <div class="list-row-actions">
-                    <Show when={item.kind === 'pack' && item.is_container}>
+                    <Show when={item.is_container}>
                       <button
                         type="button"
                         class="icon-btn"
