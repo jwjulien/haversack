@@ -2,6 +2,7 @@ import { FolderPlus, Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import type { Location } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { formatLocationPath } from './LocationSelect';
 
 export interface LocationsTabProps {
@@ -22,6 +23,7 @@ export function LocationsTab(props: LocationsTabProps) {
   const [sortOrder, setSortOrder] = createSignal(0);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const byId = createMemo(() => new Map(props.locations.map((l) => [l.id, l])));
 
@@ -61,6 +63,7 @@ export function LocationsTab(props: LocationsTabProps) {
     setSortOrder(0);
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const openEdit = (loc: Location) => {
@@ -70,6 +73,7 @@ export function LocationsTab(props: LocationsTabProps) {
     setSortOrder(loc.sort_order);
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const handleSubmit = async (e: SubmitEvent) => {
@@ -151,6 +155,10 @@ export function LocationsTab(props: LocationsTabProps) {
             <div class="field">
               <label for="loc-name">Name</label>
               <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
                 id="loc-name"
                 type="text"
                 required

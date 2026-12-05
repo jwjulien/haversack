@@ -1,6 +1,7 @@
 import { Check, RotateCcw, Slash } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
 import type { TripEntry } from '@/engine';
+import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 
 export interface TripEntryRowProps {
@@ -92,6 +93,7 @@ export function TripEntryRow(props: TripEntryRowProps) {
         <Show when={skipping()}>
           <form class="inline-form" style={{ 'margin-top': '8px' }} onSubmit={confirmSkip}>
             <input
+              ref={(el) => focusField(el)}
               type="text"
               class="text-input compact-input"
               placeholder="Optional skip reason (e.g. Forecast is dry)"

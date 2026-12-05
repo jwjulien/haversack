@@ -11,6 +11,7 @@ import {
   type LocationRef,
   type Setup,
 } from '@/engine';
+import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import { LocationSelect, formatLocationPath } from './LocationSelect';
 
@@ -52,6 +53,7 @@ export function ItemsTab(props: ItemsTabProps) {
 
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const locationsById = createMemo(() => new Map(props.locations.map((l) => [l.id, l])));
   const itemsById = createMemo(() => new Map(props.items.map((i) => [i.id, i])));
@@ -109,6 +111,7 @@ export function ItemsTab(props: ItemsTabProps) {
     setDefaultAssignee('');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const openEdit = (item: Item) => {
@@ -132,6 +135,7 @@ export function ItemsTab(props: ItemsTabProps) {
     setDefaultAssignee(item.default_assignee ?? '');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const setSetupOverride = (setupId: string, target: LocationRef | null) => {
@@ -278,6 +282,10 @@ export function ItemsTab(props: ItemsTabProps) {
             <div class="field">
               <label for="item-name">Name</label>
               <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
                 id="item-name"
                 type="text"
                 required

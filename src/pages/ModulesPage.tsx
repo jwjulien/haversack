@@ -2,6 +2,7 @@ import { CheckSquare, Package, Pencil, Plus, RefreshCw, Search, Trash2, X } from
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { dispatchCatalogCommand, type CatalogCommand } from '@/commands';
 import { formatConditionSummary, type Item, type ItemKind, type Module } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
 
 export function ModulesPage() {
@@ -24,6 +25,7 @@ export function ModulesPage() {
 
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const snapshot = () => data()?.snapshot;
 
@@ -90,6 +92,7 @@ export function ModulesPage() {
     setDescription('');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const openEdit = (mod: Module) => {
@@ -98,6 +101,7 @@ export function ModulesPage() {
     setDescription(mod.description ?? '');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const handleSaveModule = async (e: SubmitEvent) => {
@@ -268,6 +272,10 @@ export function ModulesPage() {
             <div class="field">
               <label for="mod-name">Name</label>
               <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
                 id="mod-name"
                 type="text"
                 required

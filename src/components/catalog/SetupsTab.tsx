@@ -2,6 +2,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import type { Setup } from '@/engine';
+import { focusField } from '@/lib/focus';
 
 export interface SetupsTabProps {
   setups: Setup[];
@@ -15,6 +16,7 @@ export function SetupsTab(props: SetupsTabProps) {
   const [description, setDescription] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const openCreate = () => {
     setEditingId(null);
@@ -22,6 +24,7 @@ export function SetupsTab(props: SetupsTabProps) {
     setDescription('');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const openEdit = (setup: Setup) => {
@@ -30,6 +33,7 @@ export function SetupsTab(props: SetupsTabProps) {
     setDescription(setup.description ?? '');
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const handleSubmit = async (e: SubmitEvent) => {
@@ -103,6 +107,10 @@ export function SetupsTab(props: SetupsTabProps) {
             <div class="field">
               <label for="setup-name">Name</label>
               <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
                 id="setup-name"
                 type="text"
                 required

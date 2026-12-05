@@ -10,6 +10,7 @@ import {
   type Rule,
   type Setup,
 } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { ConditionBuilder } from './ConditionBuilder';
 
 export interface RulesTabProps {
@@ -33,6 +34,7 @@ export function RulesTab(props: RulesTabProps) {
   const [enabled, setEnabled] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const modulesById = createMemo(() => new Map(props.modules.map((m) => [m.id, m.name])));
   const itemsById = createMemo(() => new Map(props.items.map((i) => [i.id, i.name])));
@@ -49,6 +51,7 @@ export function RulesTab(props: RulesTabProps) {
     setEnabled(true);
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const openEdit = (rule: Rule) => {
@@ -62,6 +65,7 @@ export function RulesTab(props: RulesTabProps) {
     setEnabled(rule.enabled);
     setError(null);
     setShowForm(true);
+    focusField(nameInput);
   };
 
   const handleSubmit = async (e: SubmitEvent) => {
@@ -188,6 +192,10 @@ export function RulesTab(props: RulesTabProps) {
             <div class="field">
               <label for="rule-name">Rule Label (optional)</label>
               <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
                 id="rule-name"
                 type="text"
                 placeholder="e.g. Long Trip Mail Hold"

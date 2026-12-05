@@ -8,6 +8,7 @@ import {
   type LocationTreeNode,
   type TripEntry,
 } from '@/engine';
+import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import { TripEntryRow } from './TripEntryRow';
 
@@ -250,6 +251,7 @@ export function PackingTab(props: PackingTabProps) {
             <div class="field">
               <label for="late-name">Item Name</label>
               <input
+                ref={(el) => focusField(el)}
                 id="late-name"
                 type="text"
                 required

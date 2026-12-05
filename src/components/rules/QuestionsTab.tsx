@@ -8,6 +8,7 @@ import {
   type QuestionOption,
   type QuestionType,
 } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { ConditionBuilder } from './ConditionBuilder';
 
 export interface QuestionsTabProps {
@@ -48,6 +49,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
   const [showWhen, setShowWhen] = createSignal<Condition | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let labelInput: HTMLInputElement | undefined;
 
   const openCreate = () => {
     setEditingId(null);
@@ -59,6 +61,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setShowWhen(null);
     setError(null);
     setShowForm(true);
+    focusField(labelInput);
   };
 
   const openEdit = (q: Question) => {
@@ -71,6 +74,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setShowWhen(q.show_when);
     setError(null);
     setShowForm(true);
+    focusField(labelInput);
   };
 
   const handleSubmit = async (e: SubmitEvent) => {
@@ -156,6 +160,10 @@ export function QuestionsTab(props: QuestionsTabProps) {
             <div class="field">
               <label for="q-label">Prompt Label</label>
               <input
+                ref={(el) => {
+                  labelInput = el;
+                  focusField(el);
+                }}
                 id="q-label"
                 type="text"
                 required

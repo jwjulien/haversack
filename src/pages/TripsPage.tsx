@@ -2,6 +2,7 @@ import { A, useNavigate } from '@solidjs/router';
 import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
 import { For, Show, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import type { TripStatus } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { fetchCatalogData } from '@/lib/pb-catalog';
 import {
   createTripWithEntries,
@@ -35,6 +36,7 @@ export function TripsPage() {
   const [notes, setNotes] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  let nameInput: HTMLInputElement | undefined;
 
   const openNewTrip = () => {
     const me = currentUser()?.id;
@@ -46,6 +48,7 @@ export function TripsPage() {
     setNotes('');
     setError(null);
     setShowNewForm(true);
+    focusField(nameInput);
   };
 
   const toggleMember = (userId: string) => {
@@ -184,6 +187,10 @@ export function TripsPage() {
               <div class="field">
                 <label for="trip-name">Trip Name</label>
                 <input
+                  ref={(el) => {
+                    nameInput = el;
+                    focusField(el);
+                  }}
                   id="trip-name"
                   type="text"
                   required

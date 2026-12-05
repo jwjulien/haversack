@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { computeProgress, groupPunchList, type TripEntry } from '@/engine';
+import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import { currentUser } from '@/lib/pocketbase';
 import { TripEntryRow } from './TripEntryRow';
@@ -160,6 +161,7 @@ export function PunchListTab(props: PunchListTabProps) {
             <div class="field">
               <label for="late-task-name">Task</label>
               <input
+                ref={(el) => focusField(el)}
                 id="late-task-name"
                 type="text"
                 required
