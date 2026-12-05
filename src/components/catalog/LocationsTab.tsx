@@ -1,4 +1,4 @@
-import { FolderPlus, Pencil, Plus, Trash2 } from 'lucide-solid';
+import { ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import type { Location } from '@/engine';
@@ -13,6 +13,8 @@ export interface LocationsTabProps {
 interface FlattenedLocation {
   location: Location;
   depth: number;
+  childCount: number;
+  descendantCount: number;
 }
 
 export function LocationsTab(props: LocationsTabProps) {
@@ -21,13 +23,14 @@ export function LocationsTab(props: LocationsTabProps) {
   const [name, setName] = createSignal('');
   const [parent, setParent] = createSignal<string | null>(null);
   const [sortOrder, setSortOrder] = createSignal(0);
+  const [collapsedIds, setCollapsedIds] = createSignal<Set<string>>(new Set());
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   let nameInput: HTMLInputElement | undefined;
 
   const byId = createMemo(() => new Map(props.locations.map((l) => [l.id, l])));
 
-  const flattened = createMemo<FlattenedLocation[]>(() => {
+  const treeData = createMemo(() => {
     const childrenMap = new Map<string | null, Location[]>();
     for (const loc of props.locations) {
       const key = loc.parent && byId().has(loc.parent) ? loc.parent : null;
@@ -40,23 +43,65 @@ export function LocationsTab(props: LocationsTabProps) {
       list.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
     }
 
+    const countDescendants = (id: string, seen: Set<string>): number => {
+      let total = 0;
+      for (const child of childrenMap.get(id) ?? []) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        total += 1 + countDescendants(child.id, seen);
+      }
+      return total;
+    };
+
+    const parentIds = new Set<string>();
     const result: FlattenedLocation[] = [];
     const visited = new Set<string>();
+    const collapsed = collapsedIds();
 
     const walk = (parentId: string | null, depth: number) => {
       for (const loc of childrenMap.get(parentId) ?? []) {
         if (visited.has(loc.id)) continue;
         visited.add(loc.id);
-        result.push({ location: loc, depth });
-        walk(loc.id, depth + 1);
+        const directChildren = childrenMap.get(loc.id) ?? [];
+        if (directChildren.length > 0) {
+          parentIds.add(loc.id);
+        }
+        result.push({
+          location: loc,
+          depth,
+          childCount: directChildren.length,
+          descendantCount: countDescendants(loc.id, new Set([loc.id])),
+        });
+        if (!collapsed.has(loc.id)) {
+          walk(loc.id, depth + 1);
+        }
       }
     };
 
     walk(null, 0);
-    return result;
+    return { rows: result, parentIds };
   });
 
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const expandAll = () => setCollapsedIds(new Set<string>());
+  const collapseAll = () => setCollapsedIds(new Set(treeData().parentIds));
+
   const openCreate = (parentId: string | null = null) => {
+    if (parentId && collapsedIds().has(parentId)) {
+      setCollapsedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(parentId);
+        return next;
+      });
+    }
     setEditingId(null);
     setName('');
     setParent(parentId);
@@ -134,10 +179,20 @@ export function LocationsTab(props: LocationsTabProps) {
         <p class="toolbar-hint">
           Organize physical storage areas as a tree (e.g. Truck › Back Seat, Trailer › Basement).
         </p>
-        <button type="button" class="btn btn-primary btn-sm" onClick={() => openCreate(null)}>
-          <Plus size={16} />
-          New Location
-        </button>
+        <div class="header-actions">
+          <Show when={treeData().parentIds.size > 0}>
+            <button type="button" class="btn btn-sm" onClick={expandAll}>
+              Expand All
+            </button>
+            <button type="button" class="btn btn-sm" onClick={collapseAll}>
+              Collapse All
+            </button>
+          </Show>
+          <button type="button" class="btn btn-primary btn-sm" onClick={() => openCreate(null)}>
+            <Plus size={16} />
+            New Location
+          </button>
+        </div>
       </div>
 
       <Show when={error()}>
@@ -208,7 +263,7 @@ export function LocationsTab(props: LocationsTabProps) {
       </Show>
 
       <Show
-        when={flattened().length > 0}
+        when={treeData().rows.length > 0}
         fallback={
           <div class="card empty-state">
             No locations yet. Add a root location like Truck or Trailer.
@@ -216,48 +271,81 @@ export function LocationsTab(props: LocationsTabProps) {
         }
       >
         <div class="list-stack">
-          <For each={flattened()}>
-            {({ location, depth }) => (
-              <div class="list-row" style={{ 'padding-left': `${16 + depth * 24}px` }}>
-                <div class="list-row-main">
-                  <div class="list-row-title">{location.name}</div>
-                  <div class="list-row-sub">
-                    {depth > 0 ? formatLocationPath(location.id, byId()) : 'Root'} · Order{' '}
-                    {location.sort_order}
+          <For each={treeData().rows}>
+            {({ location, depth, childCount, descendantCount }) => {
+              const isCollapsed = () => collapsedIds().has(location.id);
+              return (
+                <div class="list-row" style={{ 'padding-left': `${12 + depth * 24}px` }}>
+                  <div class="list-row-title-line" style={{ 'min-width': 0, flex: 1 }}>
+                    <Show
+                      when={childCount > 0}
+                      fallback={<span style={{ width: '36px', 'flex-shrink': 0 }} />}
+                    >
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        aria-label={
+                          isCollapsed()
+                            ? `Expand ${location.name}`
+                            : `Collapse ${location.name}`
+                        }
+                        aria-expanded={!isCollapsed()}
+                        onClick={() => toggleCollapse(location.id)}
+                      >
+                        <Show when={isCollapsed()} fallback={<ChevronDown size={16} />}>
+                          <ChevronRight size={16} />
+                        </Show>
+                      </button>
+                    </Show>
+
+                    <div class="list-row-main">
+                      <div class="list-row-title-line">
+                        <span class="list-row-title">{location.name}</span>
+                        <Show when={childCount > 0 && isCollapsed()}>
+                          <span class="pill">
+                            {descendantCount} nested
+                          </span>
+                        </Show>
+                      </div>
+                      <div class="list-row-sub">
+                        {depth > 0 ? formatLocationPath(location.id, byId()) : 'Root'} · Order{' '}
+                        {location.sort_order}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="list-row-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Add child location"
+                      aria-label={`Add child under ${location.name}`}
+                      onClick={() => openCreate(location.id)}
+                    >
+                      <FolderPlus size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Edit location"
+                      aria-label={`Edit ${location.name}`}
+                      onClick={() => openEdit(location)}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Delete location"
+                      aria-label={`Delete ${location.name}`}
+                      disabled={busy()}
+                      onClick={() => handleDelete(location)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
                   </div>
                 </div>
-                <div class="list-row-actions">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Add child location"
-                    aria-label={`Add child under ${location.name}`}
-                    onClick={() => openCreate(location.id)}
-                  >
-                    <FolderPlus size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Edit location"
-                    aria-label={`Edit ${location.name}`}
-                    onClick={() => openEdit(location)}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Delete location"
-                    aria-label={`Delete ${location.name}`}
-                    disabled={busy()}
-                    onClick={() => handleDelete(location)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            }}
           </For>
         </div>
       </Show>
