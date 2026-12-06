@@ -10,3 +10,4 @@ export * from './views';
 export * from './places';
 export * from './map';
 export * from './legacy-import';
+export * from './timeline';

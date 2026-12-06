@@ -1,0 +1,542 @@
+import { BedDouble, BookOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-solid';
+import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
+import { PhotoStrip } from '@/components/media/PhotoStrip';
+import {
+  buildTripTimeline,
+  type JournalEntry,
+  type Spot,
+  type TripPhoto,
+  type Visit,
+} from '@/engine';
+import { focusField } from '@/lib/focus';
+import type { HouseholdUser } from '@/lib/pb-catalog';
+import {
+  createJournalEntry,
+  deleteJournalEntry,
+  updateJournalEntry,
+} from '@/lib/pb-journal';
+import { updateVisit } from '@/lib/pb-places';
+import { updateTrip, type TripRecord } from '@/lib/pb-trips';
+
+export interface JournalTabProps {
+  trip: TripRecord;
+  visits: Visit[];
+  spots: Spot[];
+  journalEntries: JournalEntry[];
+  photos: TripPhoto[];
+  fileToken: string;
+  usersById: Map<string, HouseholdUser>;
+  onRefresh: () => Promise<void>;
+}
+
+export function JournalTab(props: JournalTabProps) {
+  const [editingTripNotes, setEditingTripNotes] = createSignal(false);
+  const [tripNotesDraft, setTripNotesDraft] = createSignal(props.trip.notes);
+
+  const [showNoteForm, setShowNoteForm] = createSignal(false);
+  const [editingEntryId, setEditingEntryId] = createSignal<string | null>(null);
+  const [noteDate, setNoteDate] = createSignal('');
+  const [noteTime, setNoteTime] = createSignal('');
+  const [noteTitle, setNoteTitle] = createSignal('');
+  const [noteBody, setNoteBody] = createSignal('');
+  let titleInput: HTMLInputElement | undefined;
+
+  const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
+  const [visitNotesDraft, setVisitNotesDraft] = createSignal('');
+
+  const [error, setError] = createSignal<string | null>(null);
+  const [busy, setBusy] = createSignal(false);
+
+  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+
+  const timelineDays = createMemo(() =>
+    buildTripTimeline(props.trip, props.visits, spotsById(), props.journalEntries),
+  );
+
+  const photosByVisit = createMemo(() => {
+    const map = new Map<string, TripPhoto[]>();
+    for (const p of props.photos) {
+      if (!p.visit) continue;
+      const arr = map.get(p.visit) ?? [];
+      arr.push(p);
+      map.set(p.visit, arr);
+    }
+    return map;
+  });
+
+  const photosByJournal = createMemo(() => {
+    const map = new Map<string, TripPhoto[]>();
+    for (const p of props.photos) {
+      if (!p.journal_entry) continue;
+      const arr = map.get(p.journal_entry) ?? [];
+      arr.push(p);
+      map.set(p.journal_entry, arr);
+    }
+    return map;
+  });
+
+  const tripLevelPhotos = createMemo(() =>
+    props.photos.filter((p) => !p.visit && !p.journal_entry),
+  );
+
+  const openNewNote = (defaultDate?: string | null) => {
+    setEditingEntryId(null);
+    setNoteDate(defaultDate || props.trip.start || new Date().toISOString().slice(0, 10));
+    setNoteTime('');
+    setNoteTitle('');
+    setNoteBody('');
+    setError(null);
+    setShowNoteForm(true);
+    focusField(titleInput);
+  };
+
+  const openEditNote = (entry: JournalEntry) => {
+    setEditingEntryId(entry.id);
+    setNoteDate(entry.date);
+    setNoteTime(entry.time ?? '');
+    setNoteTitle(entry.title);
+    setNoteBody(entry.body);
+    setError(null);
+    setShowNoteForm(true);
+    focusField(titleInput);
+  };
+
+  const handleSaveNote = async (e: SubmitEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const id = editingEntryId();
+      if (id) {
+        await updateJournalEntry(id, {
+          date: noteDate(),
+          time: noteTime().trim() || null,
+          title: noteTitle().trim(),
+          body: noteBody().trim(),
+        });
+      } else {
+        await createJournalEntry({
+          trip: props.trip.id,
+          date: noteDate(),
+          time: noteTime().trim() || null,
+          sort_order: props.journalEntries.length + 1,
+          title: noteTitle().trim(),
+          body: noteBody().trim(),
+        });
+      }
+      setShowNoteForm(false);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save journal entry.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteNote = async (entry: JournalEntry) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteJournalEntry(entry.id);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete journal entry.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveTripNotes = async (e: SubmitEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await updateTrip(props.trip.id, { notes: tripNotesDraft().trim() });
+      setEditingTripNotes(false);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save trip notes.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveVisitNotes = async (visit: Visit, e: SubmitEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await updateVisit(visit.id, { notes: visitNotesDraft().trim() });
+      setEditingVisitId(null);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save visit notes.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div class="tab-panel">
+      <div class="toolbar">
+        <p class="toolbar-hint">
+          Chronological trip story stitching together Visits, Journal notes, and private photos.
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" onClick={() => openNewNote()}>
+          <Plus size={15} />
+          Add Journal Note
+        </button>
+      </div>
+
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
+      </Show>
+
+      {/* Trip Overview Notes + Trip-Level Photos */}
+      <div class="card editor-card">
+        <div class="toolbar">
+          <h3 class="card-title" style={{ margin: 0 }}>
+            Trip Overview &amp; Highlights
+          </h3>
+          <button
+            type="button"
+            class="btn btn-sm"
+            onClick={() => {
+              setTripNotesDraft(props.trip.notes);
+              setEditingTripNotes((v) => !v);
+            }}
+          >
+            <Pencil size={14} />
+            {editingTripNotes() ? 'Close' : 'Edit Notes'}
+          </button>
+        </div>
+
+        <Show
+          when={editingTripNotes()}
+          fallback={
+            <Show
+              when={props.trip.notes.trim()}
+              fallback={
+                <p class="card-body">No trip overview notes yet. Click Edit Notes to add a recap.</p>
+              }
+            >
+              <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
+                {props.trip.notes}
+              </p>
+            </Show>
+          }
+        >
+          <form class="editor-card" onSubmit={handleSaveTripNotes}>
+            <textarea
+              class="textarea-input"
+              rows={4}
+              value={tripNotesDraft()}
+              onInput={(e) => setTripNotesDraft(e.currentTarget.value)}
+            />
+            <div class="editor-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => setEditingTripNotes(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                Save Notes
+              </button>
+            </div>
+          </form>
+        </Show>
+
+        <div class="editor-section">
+          <div class="section-label">Trip Photos ({tripLevelPhotos().length})</div>
+          <PhotoStrip
+            photos={tripLevelPhotos()}
+            fileToken={props.fileToken}
+            uploadTarget={{ tripId: props.trip.id }}
+            onChanged={props.onRefresh}
+          />
+        </div>
+      </div>
+
+      {/* Add / Edit Journal Entry Form */}
+      <Show when={showNoteForm()}>
+        <form class="card editor-card" onSubmit={handleSaveNote}>
+          <h3 class="card-title">
+            {editingEntryId() ? 'Edit Journal Note' : 'New Journal Note'}
+          </h3>
+          <div class="editor-grid">
+            <div class="field">
+              <label for="je-title">Headline (optional)</label>
+              <input
+                ref={(el) => {
+                  titleInput = el;
+                  focusField(el);
+                }}
+                id="je-title"
+                type="text"
+                placeholder="e.g. Driving through Glen Coe, Flat tire"
+                value={noteTitle()}
+                onInput={(e) => setNoteTitle(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="je-date">Date</label>
+              <input
+                id="je-date"
+                type="date"
+                required
+                value={noteDate()}
+                onInput={(e) => setNoteDate(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="je-time">Time (optional)</label>
+              <input
+                id="je-time"
+                type="text"
+                placeholder="e.g. 14:15"
+                value={noteTime()}
+                onInput={(e) => setNoteTime(e.currentTarget.value)}
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="je-body">Journal Entry</label>
+            <textarea
+              id="je-body"
+              class="textarea-input"
+              rows={4}
+              required
+              placeholder="Write what happened, weather, road stories, or reflections…"
+              value={noteBody()}
+              onInput={(e) => setNoteBody(e.currentTarget.value)}
+            />
+          </div>
+          <div class="editor-actions">
+            <button type="button" class="btn btn-sm" onClick={() => setShowNoteForm(false)}>
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+              {busy() ? 'Saving…' : 'Save Note'}
+            </button>
+          </div>
+        </form>
+      </Show>
+
+      {/* Day-by-day Timeline */}
+      <Show
+        when={timelineDays().length > 0}
+        fallback={
+          <div class="card empty-state">
+            No timeline entries yet. Set trip dates, add Visits in Places &amp; Visits, or click{' '}
+            <strong>Add Journal Note</strong>.
+          </div>
+        }
+      >
+        <div class="tree-stack">
+          <For each={timelineDays()}>
+            {(day) => (
+              <div class="card detail-panel">
+                <div class="toolbar">
+                  <div class="list-row-title-line">
+                    <h3 class="card-title" style={{ margin: 0 }}>
+                      {day.date
+                        ? `${day.dayNumber ? `Day ${day.dayNumber} · ` : ''}${day.date}`
+                        : 'Undated Visits'}
+                    </h3>
+                  </div>
+                  <Show when={day.date}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      onClick={() => openNewNote(day.date)}
+                    >
+                      <Plus size={14} />
+                      Add Note
+                    </button>
+                  </Show>
+                </div>
+
+                <Show when={day.stayingAt.length > 0}>
+                  <div class="chip-list">
+                    <For each={day.stayingAt}>
+                      {(stay) => (
+                        <span class="pill pill-warm">
+                          <BedDouble size={13} style={{ 'margin-right': '4px' }} />
+                          Staying at {stay.spot?.name ?? 'Lodging'}
+                        </span>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+
+                <Show
+                  when={day.items.length > 0}
+                  fallback={<p class="card-body">No visits or notes logged for this day.</p>}
+                >
+                  <div class="timeline-list">
+                    <For each={day.items}>
+                      {(item) => (
+                        <Switch>
+                          <Match when={item.kind === 'visit'}>
+                            {(() => {
+                              const vItem = item as Extract<typeof item, { kind: 'visit' }>;
+                              const visit = vItem.visit;
+                              const visitPhotos = () => photosByVisit().get(visit.id) ?? [];
+                              return (
+                                <article class="timeline-card">
+                                  <div class="toolbar">
+                                    <div class="list-row-title-line">
+                                      <MapPin size={15} class="kind-icon" aria-hidden="true" />
+                                      <strong>{vItem.spot?.name ?? 'Spot Visit'}</strong>
+                                      <Show when={visit.time}>
+                                        <span class="pill">{visit.time}</span>
+                                      </Show>
+                                      <span class="pill">{visit.status}</span>
+                                      <Show when={visit.verdict}>
+                                        <span class="pill pill-warm">{visit.verdict}</span>
+                                      </Show>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      class="icon-btn"
+                                      title="Edit visit notes"
+                                      onClick={() => {
+                                        if (editingVisitId() === visit.id) {
+                                          setEditingVisitId(null);
+                                        } else {
+                                          setEditingVisitId(visit.id);
+                                          setVisitNotesDraft(visit.notes);
+                                        }
+                                      }}
+                                    >
+                                      <Pencil size={14} />
+                                    </button>
+                                  </div>
+
+                                  <Show
+                                    when={editingVisitId() === visit.id}
+                                    fallback={
+                                      <Show when={visit.notes}>
+                                        <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
+                                          {visit.notes}
+                                        </p>
+                                      </Show>
+                                    }
+                                  >
+                                    <form
+                                      class="editor-card"
+                                      onSubmit={(e) => void handleSaveVisitNotes(visit, e)}
+                                    >
+                                      <textarea
+                                        class="textarea-input"
+                                        rows={3}
+                                        value={visitNotesDraft()}
+                                        onInput={(e) => setVisitNotesDraft(e.currentTarget.value)}
+                                      />
+                                      <div class="editor-actions">
+                                        <button
+                                          type="button"
+                                          class="btn btn-sm"
+                                          onClick={() => setEditingVisitId(null)}
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          type="submit"
+                                          class="btn btn-primary btn-sm"
+                                          disabled={busy()}
+                                        >
+                                          Save Visit Note
+                                        </button>
+                                      </div>
+                                    </form>
+                                  </Show>
+
+                                  <PhotoStrip
+                                    photos={visitPhotos()}
+                                    fileToken={props.fileToken}
+                                    uploadTarget={{ tripId: props.trip.id, visitId: visit.id }}
+                                    onChanged={props.onRefresh}
+                                  />
+                                </article>
+                              );
+                            })()}
+                          </Match>
+
+                          <Match when={item.kind === 'journal'}>
+                            {(() => {
+                              const jItem = item as Extract<typeof item, { kind: 'journal' }>;
+                              const entry = jItem.entry;
+                              const entryPhotos = () => photosByJournal().get(entry.id) ?? [];
+                              const authorName = () =>
+                                entry.author ? props.usersById.get(entry.author)?.name : null;
+                              return (
+                                <article class="timeline-card timeline-journal">
+                                  <div class="toolbar">
+                                    <div class="list-row-title-line">
+                                      <BookOpen size={15} class="kind-icon" aria-hidden="true" />
+                                      <strong>{entry.title || 'Journal Note'}</strong>
+                                      <Show when={entry.time}>
+                                        <span class="pill">{entry.time}</span>
+                                      </Show>
+                                      <Show when={authorName()}>
+                                        {(name) => <span class="pill">{name()}</span>}
+                                      </Show>
+                                    </div>
+                                    <div class="list-row-actions">
+                                      <button
+                                        type="button"
+                                        class="icon-btn"
+                                        title="Edit note"
+                                        onClick={() => openEditNote(entry)}
+                                      >
+                                        <Pencil size={14} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="icon-btn"
+                                        title="Delete note"
+                                        disabled={busy()}
+                                        onClick={() => void handleDeleteNote(entry)}
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
+                                    {entry.body}
+                                  </p>
+
+                                  <PhotoStrip
+                                    photos={entryPhotos()}
+                                    fileToken={props.fileToken}
+                                    uploadTarget={{
+                                      tripId: props.trip.id,
+                                      journalEntryId: entry.id,
+                                    }}
+                                    onChanged={props.onRefresh}
+                                  />
+                                </article>
+                              );
+                            })()}
+                          </Match>
+                        </Switch>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}

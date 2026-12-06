@@ -2,12 +2,14 @@ import { A, useNavigate } from '@solidjs/router';
 import { AlertTriangle, ArrowDown, ArrowUp, Calendar, MapPin, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
+import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   buildTripRouteStops,
   categorizeDestinationSpots,
   type Destination,
   type Spot,
   type SpotHistoryGroupKey,
+  type TripPhoto,
   type Visit,
   type VisitStatus,
   type VisitVerdict,
@@ -26,6 +28,8 @@ export interface PlacesTabProps {
   destinations: Destination[];
   spots: Spot[];
   allVisits: Visit[];
+  photos: TripPhoto[];
+  fileToken: string;
   onRefresh: () => Promise<void>;
 }
 
@@ -471,6 +475,15 @@ export function PlacesTab(props: PlacesTabProps) {
                             placeholder="What you did, ordered, or learned…"
                             value={visitNotes()}
                             onInput={(e) => setVisitNotes(e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="field">
+                          <label>Photos</label>
+                          <PhotoStrip
+                            photos={props.photos.filter((p) => p.visit === visit.id)}
+                            fileToken={props.fileToken}
+                            uploadTarget={{ tripId: props.trip.id, visitId: visit.id }}
+                            onChanged={props.onRefresh}
                           />
                         </div>
                         <div class="editor-actions">

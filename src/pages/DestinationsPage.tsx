@@ -26,6 +26,7 @@ import {
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationsMap } from '@/components/maps/DestinationsMap';
 import { DestinationSpotsMap } from '@/components/maps/DestinationSpotsMap';
+import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   buildDestinationMapPins,
   buildDestinationSpotPins,
@@ -38,6 +39,7 @@ import {
   type SpotStance,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { getProtectedFileToken, listTripPhotos } from '@/lib/pb-journal';
 import {
   createDestination,
   createSpot,
@@ -63,13 +65,15 @@ const CATEGORIES: SpotCategory[] = [
 ];
 
 async function fetchPlacesLibrary() {
-  const [destinations, spots, visits, trips] = await Promise.all([
+  const [destinations, spots, visits, trips, photos, fileToken] = await Promise.all([
     listDestinations(),
     listSpots(),
     listVisits(),
     listTrips(),
+    listTripPhotos().catch(() => []),
+    getProtectedFileToken().catch(() => ''),
   ]);
-  return { destinations, spots, visits, trips };
+  return { destinations, spots, visits, trips, photos, fileToken };
 }
 
 export function DestinationsPage() {
@@ -232,6 +236,12 @@ export function DestinationsPage() {
 
   const visitsForSpot = (spotId: string) =>
     (data()?.visits ?? []).filter((v) => v.spot === spotId);
+
+  const photosForSpot = (spotId: string) => {
+    const visitIds = new Set(visitsForSpot(spotId).map((v) => v.id));
+    if (visitIds.size === 0) return [];
+    return (data()?.photos ?? []).filter((p) => p.visit !== null && visitIds.has(p.visit));
+  };
 
   const openCreateDest = () => {
     setEditingDestId(null);
@@ -1062,6 +1072,15 @@ export function DestinationsPage() {
                                             </span>
                                           )}
                                         </For>
+                                      </div>
+                                    </Show>
+
+                                    <Show when={photosForSpot(spot.id).length > 0}>
+                                      <div style={{ 'margin-top': '8px' }}>
+                                        <PhotoStrip
+                                          photos={photosForSpot(spot.id)}
+                                          fileToken={loaded().fileToken}
+                                        />
                                       </div>
                                     </Show>
                                   </div>

@@ -17,3 +17,17 @@ onRecordUpdateRequest((e) => {
   }
   return e.next();
 }, 'trip_entries');
+
+onRecordCreateRequest((e) => {
+  if (e.auth && e.record && !e.record.getString('author')) {
+    e.record.set('author', e.auth.id);
+  }
+  return e.next();
+}, 'journal_entries');
+
+onRecordCreateRequest((e) => {
+  if (e.auth && e.record && !e.record.getString('uploaded_by')) {
+    e.record.set('uploaded_by', e.auth.id);
+  }
+  return e.next();
+}, 'trip_photos');

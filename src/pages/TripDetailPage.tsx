@@ -10,6 +10,7 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { JournalTab } from '@/components/trips/JournalTab';
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
@@ -17,6 +18,11 @@ import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
 import type { TripEntry } from '@/engine';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
+import {
+  getProtectedFileToken,
+  listJournalEntries,
+  listTripPhotos,
+} from '@/lib/pb-journal';
 import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
 import {
   addLateTripEntry,
@@ -28,25 +34,49 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-type TripWorkspaceTab = 'packing' | 'punch' | 'places' | 'regenerate' | 'review';
+type TripWorkspaceTab = 'places' | 'journal' | 'packing' | 'punch' | 'regenerate' | 'review';
 
 async function fetchTripWorkspace(tripId: string) {
-  const [trip, entries, catalogData, allTrips, destinations, spots, allVisits] =
-    await Promise.all([
-      getTrip(tripId),
-      listTripEntries(tripId),
-      fetchCatalogData(),
-      listTrips(),
-      listDestinations().catch(() => []),
-      listSpots().catch(() => []),
-      listVisits().catch(() => []),
-    ]);
-  return { trip, entries, ...catalogData, allTrips, destinations, spots, allVisits };
+  const [
+    trip,
+    entries,
+    catalogData,
+    allTrips,
+    destinations,
+    spots,
+    allVisits,
+    journalEntries,
+    tripPhotos,
+    fileToken,
+  ] = await Promise.all([
+    getTrip(tripId),
+    listTripEntries(tripId),
+    fetchCatalogData(),
+    listTrips(),
+    listDestinations().catch(() => []),
+    listSpots().catch(() => []),
+    listVisits().catch(() => []),
+    listJournalEntries(tripId).catch(() => []),
+    listTripPhotos(tripId).catch(() => []),
+    getProtectedFileToken().catch(() => ''),
+  ]);
+  return {
+    trip,
+    entries,
+    ...catalogData,
+    allTrips,
+    destinations,
+    spots,
+    allVisits,
+    journalEntries,
+    tripPhotos,
+    fileToken,
+  };
 }
 
 export function TripDetailPage() {
   const params = useParams<{ id: string }>();
-  const [activeTab, setActiveTab] = createSignal<TripWorkspaceTab>('packing');
+  const [activeTab, setActiveTab] = createSignal<TripWorkspaceTab>('places');
   const [actionError, setActionError] = createSignal<string | null>(null);
 
   const [data, { refetch, mutate }] = createResource(() => params.id, fetchTripWorkspace);
@@ -230,6 +260,32 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
+                aria-selected={activeTab() === 'places'}
+                classList={{ active: activeTab() === 'places' }}
+                onClick={() => setActiveTab('places')}
+              >
+                Places &amp; Visits
+                <span class="tab-count">
+                  {loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
+                aria-selected={activeTab() === 'journal'}
+                classList={{ active: activeTab() === 'journal' }}
+                onClick={() => setActiveTab('journal')}
+              >
+                Journal
+                <span class="tab-count">
+                  {loaded().journalEntries.length + loaded().tripPhotos.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
                 aria-selected={activeTab() === 'packing'}
                 classList={{ active: activeTab() === 'packing' }}
                 onClick={() => setActiveTab('packing')}
@@ -250,19 +306,6 @@ export function TripDetailPage() {
                 Punch List
                 <span class="tab-count">
                   {loaded().entries.filter((e) => e.kind === 'task').length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'places'}
-                classList={{ active: activeTab() === 'places' }}
-                onClick={() => setActiveTab('places')}
-              >
-                Places &amp; Visits
-                <span class="tab-count">
-                  {loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
                 </span>
               </button>
               <button
@@ -327,6 +370,23 @@ export function TripDetailPage() {
                   destinations={loaded().destinations}
                   spots={loaded().spots}
                   allVisits={loaded().allVisits}
+                  photos={loaded().tripPhotos}
+                  fileToken={loaded().fileToken}
+                  onRefresh={async () => {
+                    await refetch();
+                  }}
+                />
+              </Match>
+
+              <Match when={activeTab() === 'journal'}>
+                <JournalTab
+                  trip={loaded().trip}
+                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  spots={loaded().spots}
+                  journalEntries={loaded().journalEntries}
+                  photos={loaded().tripPhotos}
+                  fileToken={loaded().fileToken}
+                  usersById={usersById()}
                   onRefresh={async () => {
                     await refetch();
                   }}

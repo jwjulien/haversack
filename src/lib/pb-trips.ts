@@ -319,6 +319,23 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
     })
     .catch((err) => console.warn('Visits realtime subscribe failed:', err));
 
+  for (const colName of ['journal_entries', 'trip_photos'] as const) {
+    void pb
+      .collection(colName)
+      .subscribe('*', (event) => {
+        if (event.record?.trip === tripId) {
+          schedule();
+        }
+      })
+      .then((fn) => {
+        if (disposed) void fn();
+        else unsubs.push(fn);
+      })
+      .catch(() => {
+        // Ignore if migration hasn't been applied yet
+      });
+  }
+
   const onOnline = () => schedule();
   window.addEventListener('online', onOnline);
 
