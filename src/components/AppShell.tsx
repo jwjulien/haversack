@@ -8,6 +8,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   SlidersHorizontal,
 } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
@@ -78,6 +79,10 @@ export function AppShell(props: RouteSectionProps) {
               </A>
             }
           >
+            <A href="/settings" class="nav-link" activeClass="active" title="Settings">
+              <Settings size={18} aria-hidden="true" />
+              <span class="sidebar-footer-text">Settings</span>
+            </A>
             <button
               type="button"
               class="nav-link"
@@ -98,9 +103,16 @@ export function AppShell(props: RouteSectionProps) {
             <img src="/favicon.svg" alt="" class="brand-mark" />
             <span class="brand-name">Haversack</span>
           </A>
-          <div class="status-pill" aria-label={isOnline() ? 'Online' : 'Offline'}>
-            <span class="status-dot" classList={{ offline: !isOnline() }} aria-hidden="true" />
-            <span>{isOnline() ? 'Online' : 'Offline'}</span>
+          <div class="header-actions">
+            <div class="status-pill" aria-label={isOnline() ? 'Online' : 'Offline'}>
+              <span class="status-dot" classList={{ offline: !isOnline() }} aria-hidden="true" />
+              <span>{isOnline() ? 'Online' : 'Offline'}</span>
+            </div>
+            <Show when={isAuthenticated()}>
+              <A href="/settings" class="icon-btn" title="Settings" aria-label="Settings">
+                <Settings size={18} />
+              </A>
+            </Show>
           </div>
         </header>
 

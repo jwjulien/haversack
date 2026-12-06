@@ -8,7 +8,7 @@ depends_on:
 horizon: next
 id: b63cdbb5-39c7-48d3-acde-6b9e9db5293e
 modified_by: jared
-modified_on: "2026-12-04T16:38:00-05:00"
+modified_on: "2026-12-06T18:11:00-05:00"
 priority: low
 status: draft
 title: Legacy Places Import
@@ -27,10 +27,10 @@ Provides a one-time migration script/tool to import 15+ years of historical trip
 
 ## User Flow
 
-1. Operator runs the import script against a `Places` SQL dump (or SQLite copy) and its `data/uploads/photos/` directory in **dry-run** mode.
-2. The script produces a mapping report showing how legacy `places`, `visits`, `activities`, `trips`, and `images` will map into Haversack `Destinations`, `Spots` (including extracted campsite key-value `attributes` where present), `Trips`, `Visits`, and photo attachments.
-3. Operator reviews and adjusts an editable mapping file (e.g. grouping individual Au Sable campsites under one `Au Sable River` Destination rather than creating separate Destinations per site).
-4. Operator runs the import in **apply** mode against PocketBase; all imported Trips are marked `done` and private to configured members.
+1. Operator opens **Settings** (`/settings`, accessed via the subtle gear icon) and selects the phpMyAdmin JSON export (`tools_places.json`).
+2. Haversack runs an in-browser **dry-run** parser showing how legacy `places`, `visits`, `activities`, and `trips` map into Haversack `Destinations`, `Spots` (including extracted campsite key-value `attributes`), `Trips`, and `Visits`, along with toggleable options (skip `*Migrated*` rows, group `Au Sable Camping - <site>` under `Au Sable Camping`, import standalone visits as historical `done` Trips) and a household `members` selector.
+3. Operator clicks **Run Import** to execute the idempotent import against PocketBase; all imported Trips are marked `done` and scoped to the selected household members.
+4. Legacy photo files (`images` metadata) remain deferred until the Trip Photos feature is implemented.
 
 ## Behavior
 

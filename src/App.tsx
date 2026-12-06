@@ -7,6 +7,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { ModulesPage } from '@/pages/ModulesPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RulesPage } from '@/pages/RulesPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { TripDetailPage } from '@/pages/TripDetailPage';
 import { TripsPage } from '@/pages/TripsPage';
 
@@ -59,6 +60,14 @@ export function App() {
         component={() => (
           <RequireAuth>
             <RulesPage />
+          </RequireAuth>
+        )}
+      />
+      <Route
+        path="/settings"
+        component={() => (
+          <RequireAuth>
+            <SettingsPage />
           </RequireAuth>
         )}
       />

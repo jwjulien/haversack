@@ -1,6 +1,6 @@
 import { A, useNavigate } from '@solidjs/router';
 import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
-import { For, Show, createResource, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { fetchCatalogData } from '@/lib/pb-catalog';
@@ -32,6 +32,7 @@ export function TripsPage() {
     onCleanup(unsub);
   });
 
+  const [statusFilter, setStatusFilter] = createSignal<'upcoming' | 'idea' | 'done' | 'all'>('all');
   const [showNewForm, setShowNewForm] = createSignal(false);
   const [name, setName] = createSignal('');
   const [status, setStatus] = createSignal<TripStatus>('planning');
@@ -137,6 +138,14 @@ export function TripsPage() {
     if (!setupId) return null;
     return data()?.snapshot.setups.find((s) => s.id === setupId)?.name ?? null;
   };
+
+  const filteredTrips = createMemo(() => {
+    const trips = data()?.trips ?? [];
+    const f = statusFilter();
+    if (f === 'all') return trips;
+    if (f === 'upcoming') return trips.filter((t) => t.status === 'planning' || t.status === 'active');
+    return trips.filter((t) => t.status === f);
+  });
 
   return (
     <section>
@@ -326,8 +335,49 @@ export function TripsPage() {
               </div>
             }
           >
-            <div class="card-grid">
-              <For each={loaded().trips}>
+            <div class="filter-group" style={{ 'margin-bottom': '16px' }} role="group" aria-label="Filter trips by status">
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: statusFilter() === 'all' }}
+                onClick={() => setStatusFilter('all')}
+              >
+                All ({loaded().trips.length})
+              </button>
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: statusFilter() === 'upcoming' }}
+                onClick={() => setStatusFilter('upcoming')}
+              >
+                Planning &amp; Active (
+                {loaded().trips.filter((t) => t.status === 'planning' || t.status === 'active').length}
+                )
+              </button>
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: statusFilter() === 'idea' }}
+                onClick={() => setStatusFilter('idea')}
+              >
+                Ideas ({loaded().trips.filter((t) => t.status === 'idea').length})
+              </button>
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: statusFilter() === 'done' }}
+                onClick={() => setStatusFilter('done')}
+              >
+                Past / Done ({loaded().trips.filter((t) => t.status === 'done').length})
+              </button>
+            </div>
+
+            <Show
+              when={filteredTrips().length > 0}
+              fallback={<div class="card empty-state">No trips in this category.</div>}
+            >
+              <div class="card-grid">
+                <For each={filteredTrips()}>
                 {(trip) => (
                   <article class="card trip-card">
                     <div class="trip-card-top">
@@ -368,6 +418,7 @@ export function TripsPage() {
                 )}
               </For>
             </div>
+            </Show>
           </Show>
         )}
       </Show>
