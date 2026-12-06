@@ -1,8 +1,10 @@
-import { A } from '@solidjs/router';
+import { A, useSearchParams } from '@solidjs/router';
 import {
   AlertTriangle,
   Calendar,
   ExternalLink,
+  List,
+  Map as MapIcon,
   MapPin,
   Pencil,
   Plus,
@@ -11,8 +13,22 @@ import {
   Trash2,
   X,
 } from 'lucide-solid';
-import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  onCleanup,
+  onMount,
+} from 'solid-js';
+import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
+import { DestinationsMap } from '@/components/maps/DestinationsMap';
+import { DestinationSpotsMap } from '@/components/maps/DestinationSpotsMap';
+import {
+  buildDestinationMapPins,
+  buildDestinationSpotPins,
   parseCoordinatePair,
   suggestAttributeKeys,
   type Destination,
@@ -57,8 +73,11 @@ async function fetchPlacesLibrary() {
 }
 
 export function DestinationsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, { refetch }] = createResource(fetchPlacesLibrary);
+  const [viewMode, setViewMode] = createSignal<'list' | 'map'>('list');
   const [selectedDestId, setSelectedDestId] = createSignal<string | null>(null);
+  const [highlightedSpotId, setHighlightedSpotId] = createSignal<string | null>(null);
   const [destSearch, setDestSearch] = createSignal('');
 
   // Destination form
@@ -100,6 +119,48 @@ export function DestinationsPage() {
     onCleanup(unsub);
   });
 
+  // Support deep links: /destinations?dest=<id>&spot=<id>
+  createEffect(() => {
+    const destParam = typeof searchParams.dest === 'string' ? searchParams.dest : null;
+    const spotParam = typeof searchParams.spot === 'string' ? searchParams.spot : null;
+    if (destParam) {
+      setSelectedDestId(destParam);
+      setViewMode('list');
+    }
+    if (spotParam) {
+      setHighlightedSpotId(spotParam);
+      requestAnimationFrame(() => {
+        document
+          .getElementById(`spot-row-${spotParam}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  });
+
+  const focusSpot = (spotId: string) => {
+    setHighlightedSpotId(spotId);
+    const dest = selectedDestination();
+    if (dest) {
+      setSearchParams({ dest: dest.id, spot: spotId });
+    }
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`spot-row-${spotId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+
+  const globalPins = createMemo(() => {
+    const d = data();
+    if (!d) return [];
+    return buildDestinationMapPins(d.destinations, d.spots, d.trips);
+  });
+
+  const unpinnedDestinationsCount = createMemo(() => {
+    const total = data()?.destinations.length ?? 0;
+    return Math.max(0, total - globalPins().length);
+  });
+
   const filteredDestinations = createMemo(() => {
     const q = destSearch().trim().toLowerCase();
     return (data()?.destinations ?? []).filter(
@@ -112,6 +173,12 @@ export function DestinationsPage() {
     if (list.length === 0) return null;
     const id = selectedDestId();
     return list.find((d) => d.id === id) ?? list[0];
+  });
+
+  const selectedDestSpotPins = createMemo(() => {
+    const dest = selectedDestination();
+    if (!dest) return [];
+    return buildDestinationSpotPins(dest.id, data()?.spots ?? []);
   });
 
   const tripsById = createMemo(() => new Map((data()?.trips ?? []).map((t) => [t.id, t])));
@@ -360,6 +427,26 @@ export function DestinationsPage() {
           </p>
         </div>
         <div class="header-actions">
+          <div class="filter-group" role="group" aria-label="Places view mode">
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: viewMode() === 'list' }}
+              onClick={() => setViewMode('list')}
+            >
+              <List size={14} style={{ 'margin-right': '4px' }} />
+              List
+            </button>
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: viewMode() === 'map' }}
+              onClick={() => setViewMode('map')}
+            >
+              <MapIcon size={14} style={{ 'margin-right': '4px' }} />
+              Map
+            </button>
+          </div>
           <button
             type="button"
             class="btn btn-sm"
@@ -416,17 +503,13 @@ export function DestinationsPage() {
                 onInput={(e) => setDestName(e.currentTarget.value)}
               />
             </div>
-            <div class="field">
-              <label for="dest-coords">Coordinates (optional "lat, lng")</label>
-              <input
-                id="dest-coords"
-                type="text"
-                placeholder="e.g. 45.4744, -84.6669"
-                value={destCoordsText()}
-                onInput={(e) => setDestCoordsText(e.currentTarget.value)}
-              />
-            </div>
           </div>
+          <CoordinatePicker
+            id="dest-coords"
+            label='Destination Coordinates (optional "lat, lng")'
+            coordsText={destCoordsText()}
+            onChangeText={setDestCoordsText}
+          />
           <div class="field">
             <label for="dest-notes">Evergreen Notes</label>
             <textarea
@@ -464,7 +547,21 @@ export function DestinationsPage() {
               </div>
             }
           >
-            <div class="split-layout">
+            <Show
+              when={viewMode() === 'list'}
+              fallback={
+                <DestinationsMap
+                  pins={globalPins()}
+                  unpinnedCount={unpinnedDestinationsCount()}
+                  onSelectDestination={(destId) => {
+                    setSelectedDestId(destId);
+                    setSearchParams({ dest: destId, spot: undefined });
+                    setViewMode('list');
+                  }}
+                />
+              }
+            >
+              <div class="split-layout">
               <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
                 <div class="search-wrap">
                   <Search size={15} aria-hidden="true" />
@@ -563,6 +660,14 @@ export function DestinationsPage() {
                       </p>
                     </Show>
 
+                    <Show when={selectedDestSpotPins().length > 0}>
+                      <DestinationSpotsMap
+                        destination={dest()}
+                        spotPins={selectedDestSpotPins()}
+                        onSelectSpot={focusSpot}
+                      />
+                    </Show>
+
                     <Show when={showSpotForm()}>
                       <form class="card editor-card" onSubmit={handleSaveSpot}>
                         <h3 class="card-title">
@@ -641,17 +746,6 @@ export function DestinationsPage() {
                           </div>
 
                           <div class="field">
-                            <label for="spot-coords">Coordinates (optional "lat, lng")</label>
-                            <input
-                              id="spot-coords"
-                              type="text"
-                              placeholder="e.g. 55.6406, -6.1084"
-                              value={spotCoordsText()}
-                              onInput={(e) => setSpotCoordsText(e.currentTarget.value)}
-                            />
-                          </div>
-
-                          <div class="field">
                             <label for="spot-cost">Estimated Cost (USD, optional)</label>
                             <input
                               id="spot-cost"
@@ -691,6 +785,18 @@ export function DestinationsPage() {
                             onInput={(e) => setSpotAddress(e.currentTarget.value)}
                           />
                         </div>
+
+                        <CoordinatePicker
+                          id="spot-coords"
+                          label='Spot Coordinates (optional "lat, lng" — falls back to Destination)'
+                          coordsText={spotCoordsText()}
+                          initialCenter={
+                            dest().latitude !== null && dest().longitude !== null
+                              ? { latitude: dest().latitude!, longitude: dest().longitude! }
+                              : null
+                          }
+                          onChangeText={setSpotCoordsText}
+                        />
 
                         <div class="editor-section">
                           <div class="toolbar" style={{ 'margin-bottom': '8px' }}>
@@ -874,8 +980,12 @@ export function DestinationsPage() {
                               const history = () => visitsForSpot(spot.id);
                               return (
                                 <div
+                                  id={`spot-row-${spot.id}`}
                                   class="list-row"
-                                  classList={{ 'spot-avoid': spot.stance === 'avoid' }}
+                                  classList={{
+                                    'spot-avoid': spot.stance === 'avoid',
+                                    'spot-highlight': highlightedSpotId() === spot.id,
+                                  }}
                                 >
                                   <div class="list-row-main">
                                     <div class="list-row-title-line">
@@ -1019,6 +1129,7 @@ export function DestinationsPage() {
                 )}
               </Show>
             </div>
+            </Show>
           </Show>
         )}
       </Show>

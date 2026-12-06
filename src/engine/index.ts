@@ -8,3 +8,4 @@ export * from './diff';
 export * from './format';
 export * from './views';
 export * from './places';
+export * from './map';

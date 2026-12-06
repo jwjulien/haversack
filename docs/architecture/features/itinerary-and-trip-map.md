@@ -7,7 +7,7 @@ depends_on:
 horizon: next
 id: 385e4a78-3a76-49c6-84ef-b9f216ce681a
 modified_by: jared
-modified_on: "2026-12-04T16:38:00-05:00"
+modified_on: "2026-12-06T16:29:00-05:00"
 priority: medium
 status: draft
 title: Itinerary and Trip Map
@@ -33,7 +33,7 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 
 ## Behavior
 
-- Uses an open-source mapping library (such as Leaflet or MapLibre GL with OpenStreetMap tiles) to avoid proprietary map API billing.
+- Uses Leaflet with theme-matched Carto Voyager / Dark Matter tiles (plus an optional OpenStreetMap layer toggle) and numbered point-to-point polylines in V1 so routes work across roads, ferries, and flights without external routing APIs.
 - Multi-night Visits (`end_date` set, such as hotel or campsite stays) display as spanning lodging headers/badges across each covered day rather than duplicating a single-day activity row.
 - Visits without coordinates on either the Spot or its Destination are listed in a small "Not mapped" notice rather than failing silently.
 - Updating Visit dates or order updates the Trip Map immediately.
@@ -47,4 +47,4 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 
 ## Open Questions
 
-- Should the Trip Map draw simple point-to-point polylines between stops, or optionally query an open routing service (like OSRM) for driving routes?
+- None currently (point-to-point polylines chosen for V1; optional driving routes deferred).

@@ -1,7 +1,9 @@
-import { A } from '@solidjs/router';
-import { AlertTriangle, Calendar, MapPin, Plus, Trash2 } from 'lucide-solid';
+import { A, useNavigate } from '@solidjs/router';
+import { AlertTriangle, ArrowDown, ArrowUp, Calendar, MapPin, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import {
+  buildTripRouteStops,
   categorizeDestinationSpots,
   type Destination,
   type Spot,
@@ -35,6 +37,7 @@ const GROUP_META: Array<{ key: SpotHistoryGroupKey; label: string }> = [
 ];
 
 export function PlacesTab(props: PlacesTabProps) {
+  const navigate = useNavigate();
   const [newDestName, setNewDestName] = createSignal('');
   const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
   const [visitDate, setVisitDate] = createSignal('');
@@ -80,6 +83,33 @@ export function PlacesTab(props: PlacesTabProps) {
   const categorizedSpots = createMemo(() =>
     categorizeDestinationSpots(spotsForTripDestinations(), priorVisits()),
   );
+
+  const routeProjection = createMemo(() =>
+    buildTripRouteStops(tripVisits(), spotsById(), destsById()),
+  );
+
+  const moveVisit = async (index: number, delta: -1 | 1) => {
+    const list = tripVisits();
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+    const current = list[index];
+    const swap = list[targetIdx];
+    setError(null);
+    setBusy(true);
+    try {
+      const nextCurrentOrder = swap.sort_order === current.sort_order ? targetIdx + 1 : swap.sort_order;
+      const nextSwapOrder = swap.sort_order === current.sort_order ? index + 1 : current.sort_order;
+      await Promise.all([
+        updateVisit(current.id, { sort_order: nextCurrentOrder }),
+        updateVisit(swap.id, { sort_order: nextSwapOrder }),
+      ]);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reorder visits.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const toggleDestination = async (destId: string) => {
     setError(null);
@@ -266,6 +296,20 @@ export function PlacesTab(props: PlacesTabProps) {
         </div>
       </Show>
 
+      <Show when={tripVisits().length > 0}>
+        <div class="card editor-card">
+          <h3 class="card-title">Itinerary &amp; Route Map</h3>
+          <TripRouteMap
+            stops={routeProjection().mappedStops}
+            unmappedVisits={routeProjection().unmappedVisits}
+            spotsById={spotsById()}
+            onOpenSpot={(destId, spotId) =>
+              navigate(`/destinations?dest=${encodeURIComponent(destId)}&spot=${encodeURIComponent(spotId)}`)
+            }
+          />
+        </div>
+      </Show>
+
       <div class="card editor-card">
         <h3 class="card-title">Planned &amp; Logged Visits ({tripVisits().length})</h3>
         <Show
@@ -279,7 +323,7 @@ export function PlacesTab(props: PlacesTabProps) {
         >
           <div class="list-stack">
             <For each={tripVisits()}>
-              {(visit) => {
+              {(visit, idx) => {
                 const spot = () => spotsById().get(visit.spot);
                 const destName = () => {
                   const s = spot();
@@ -309,6 +353,26 @@ export function PlacesTab(props: PlacesTabProps) {
                     </div>
 
                     <div class="review-controls">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Move stop earlier"
+                        aria-label="Move stop earlier"
+                        disabled={busy() || idx() === 0}
+                        onClick={() => void moveVisit(idx(), -1)}
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Move stop later"
+                        aria-label="Move stop later"
+                        disabled={busy() || idx() === tripVisits().length - 1}
+                        onClick={() => void moveVisit(idx(), 1)}
+                      >
+                        <ArrowDown size={14} />
+                      </button>
                       <select
                         class="select-input compact-select"
                         aria-label={`Status for ${spot()?.name ?? 'visit'}`}
