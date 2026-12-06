@@ -4,6 +4,7 @@ import {
   Layers,
   LogIn,
   LogOut,
+  MapPin,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,6 +18,7 @@ import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
 
 const NAV_ITEMS = [
   { href: '/trips', label: 'Trips', icon: Compass },
+  { href: '/destinations', label: 'Places', icon: MapPin },
   { href: '/catalog', label: 'Catalog', icon: Package },
   { href: '/modules', label: 'Modules', icon: Layers },
   { href: '/rules', label: 'Rules', icon: SlidersHorizontal },

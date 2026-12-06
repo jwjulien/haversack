@@ -1,0 +1,528 @@
+import { A } from '@solidjs/router';
+import { AlertTriangle, Calendar, MapPin, Plus, Trash2 } from 'lucide-solid';
+import { For, Show, createMemo, createSignal } from 'solid-js';
+import {
+  categorizeDestinationSpots,
+  type Destination,
+  type Spot,
+  type SpotHistoryGroupKey,
+  type Visit,
+  type VisitStatus,
+  type VisitVerdict,
+} from '@/engine';
+import {
+  createDestination,
+  createVisit,
+  deleteVisit,
+  updateVisit,
+} from '@/lib/pb-places';
+import { updateTrip, type TripRecord } from '@/lib/pb-trips';
+
+export interface PlacesTabProps {
+  trip: TripRecord;
+  allTrips: TripRecord[];
+  destinations: Destination[];
+  spots: Spot[];
+  allVisits: Visit[];
+  onRefresh: () => Promise<void>;
+}
+
+const GROUP_META: Array<{ key: SpotHistoryGroupKey; label: string }> = [
+  { key: 'favorites', label: 'Favorites (Repeat)' },
+  { key: 'untried', label: 'Untried Spots' },
+  { key: 'done_once', label: 'Done Once' },
+  { key: 'warnings', label: 'Warnings (Avoid / Skip Next Time)' },
+];
+
+export function PlacesTab(props: PlacesTabProps) {
+  const [newDestName, setNewDestName] = createSignal('');
+  const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
+  const [visitDate, setVisitDate] = createSignal('');
+  const [visitEndDate, setVisitEndDate] = createSignal('');
+  const [visitTime, setVisitTime] = createSignal('');
+  const [visitNotes, setVisitNotes] = createSignal('');
+  const [error, setError] = createSignal<string | null>(null);
+  const [busy, setBusy] = createSignal(false);
+
+  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
+  const tripsById = createMemo(() => new Map(props.allTrips.map((t) => [t.id, t])));
+
+  const linkedDestSet = createMemo(() => new Set(props.trip.destinations));
+
+  const tripVisits = createMemo(() =>
+    props.allVisits
+      .filter((v) => v.trip === props.trip.id)
+      .sort(
+        (a, b) =>
+          (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.sort_order - b.sort_order,
+      ),
+  );
+
+  const priorVisits = createMemo(() =>
+    props.allVisits.filter((v) => v.trip !== props.trip.id),
+  );
+
+  const pastTripsToSameDestinations = createMemo(() => {
+    const destIds = linkedDestSet();
+    if (destIds.size === 0) return [];
+    return props.allTrips
+      .filter((t) => t.id !== props.trip.id && t.destinations.some((d) => destIds.has(d)))
+      .sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''));
+  });
+
+  const spotsForTripDestinations = createMemo(() => {
+    const destIds = linkedDestSet();
+    if (destIds.size === 0) return [];
+    return props.spots.filter((s) => destIds.has(s.destination));
+  });
+
+  const categorizedSpots = createMemo(() =>
+    categorizeDestinationSpots(spotsForTripDestinations(), priorVisits()),
+  );
+
+  const toggleDestination = async (destId: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const next = props.trip.destinations.includes(destId)
+        ? props.trip.destinations.filter((id) => id !== destId)
+        : [...props.trip.destinations, destId];
+      await updateTrip(props.trip.id, { destinations: next });
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update trip destinations.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickAddDest = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const trimmed = newDestName().trim();
+    if (!trimmed) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const created = await createDestination({
+        name: trimmed,
+        latitude: null,
+        longitude: null,
+        notes: '',
+      });
+      await updateTrip(props.trip.id, {
+        destinations: [...props.trip.destinations, created.id],
+      });
+      setNewDestName('');
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create destination.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddVisit = async (spot: Spot) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await createVisit({
+        trip: props.trip.id,
+        spot: spot.id,
+        status: 'planned',
+        date: null,
+        end_date: null,
+        time: null,
+        sort_order: tripVisits().length + 1,
+        verdict: null,
+        notes: '',
+      });
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add visit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePatchVisit = async (
+    visit: Visit,
+    patch: Partial<Omit<Visit, 'id' | 'trip' | 'spot'>>,
+  ) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await updateVisit(visit.id, patch);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update visit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveVisit = async (visit: Visit) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteVisit(visit.id);
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove visit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openVisitDetails = (v: Visit) => {
+    setEditingVisitId(v.id);
+    setVisitDate(v.date ?? '');
+    setVisitEndDate(v.end_date ?? '');
+    setVisitTime(v.time ?? '');
+    setVisitNotes(v.notes);
+  };
+
+  const saveVisitDetails = async (v: Visit, e: SubmitEvent) => {
+    e.preventDefault();
+    await handlePatchVisit(v, {
+      date: visitDate() || null,
+      end_date: visitEndDate() || null,
+      time: visitTime().trim() || null,
+      notes: visitNotes().trim(),
+    });
+    setEditingVisitId(null);
+  };
+
+  return (
+    <div class="tab-panel">
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
+      </Show>
+
+      <div class="card editor-card">
+        <h3 class="card-title">Linked Destinations</h3>
+        <div class="chip-list">
+          <For each={props.destinations}>
+            {(d) => (
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: linkedDestSet().has(d.id) }}
+                disabled={busy()}
+                onClick={() => void toggleDestination(d.id)}
+              >
+                <MapPin size={13} style={{ 'margin-right': '4px' }} />
+                {d.name}
+              </button>
+            )}
+          </For>
+        </div>
+
+        <form class="inline-form" onSubmit={handleQuickAddDest}>
+          <input
+            type="text"
+            class="text-input compact-input"
+            placeholder="Quick-create & link a new destination…"
+            value={newDestName()}
+            onInput={(e) => setNewDestName(e.currentTarget.value)}
+          />
+          <button type="submit" class="btn btn-sm" disabled={busy()}>
+            <Plus size={14} />
+            Add Destination
+          </button>
+        </form>
+      </div>
+
+      <Show when={pastTripsToSameDestinations().length > 0}>
+        <div class="card editor-card">
+          <h3 class="card-title">
+            Past Trips to These Destinations ({pastTripsToSameDestinations().length})
+          </h3>
+          <div class="list-stack">
+            <For each={pastTripsToSameDestinations()}>
+              {(past) => (
+                <A href={`/trips/${past.id}`} class="list-row selectable-row">
+                  <div class="list-row-main">
+                    <div class="list-row-title-line">
+                      <span class="list-row-title">{past.name}</span>
+                      <span class="pill">{past.status}</span>
+                    </div>
+                    <div class="list-row-sub">
+                      <Calendar size={12} style={{ 'margin-right': '4px' }} />
+                      {past.start
+                        ? `${past.start}${past.end ? ` → ${past.end}` : ''}`
+                        : 'Dates TBD'}
+                      {past.notes ? ` · ${past.notes.slice(0, 120)}` : ''}
+                    </div>
+                  </div>
+                </A>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <div class="card editor-card">
+        <h3 class="card-title">Planned &amp; Logged Visits ({tripVisits().length})</h3>
+        <Show
+          when={tripVisits().length > 0}
+          fallback={
+            <p class="card-body">
+              No visits added to this trip yet. Link a destination above and click{' '}
+              <strong>Add to Trip</strong> on any Spot below.
+            </p>
+          }
+        >
+          <div class="list-stack">
+            <For each={tripVisits()}>
+              {(visit) => {
+                const spot = () => spotsById().get(visit.spot);
+                const destName = () => {
+                  const s = spot();
+                  return s ? destsById().get(s.destination)?.name : null;
+                };
+                return (
+                  <div class="review-row">
+                    <div class="list-row-main" style={{ flex: 1 }}>
+                      <div class="list-row-title-line">
+                        <span class="list-row-title">{spot()?.name ?? 'Spot'}</span>
+                        <Show when={destName()}>
+                          {(dn) => <span class="pill">{dn()}</span>}
+                        </Show>
+                        <Show when={visit.date}>
+                          <span class="pill pill-warm">
+                            {visit.date}
+                            {visit.end_date ? ` → ${visit.end_date}` : ''}
+                            {visit.time ? ` · ${visit.time}` : ''}
+                          </span>
+                        </Show>
+                      </div>
+                      <Show when={visit.notes}>
+                        <div class="list-row-sub" style={{ 'white-space': 'pre-wrap' }}>
+                          {visit.notes}
+                        </div>
+                      </Show>
+                    </div>
+
+                    <div class="review-controls">
+                      <select
+                        class="select-input compact-select"
+                        aria-label={`Status for ${spot()?.name ?? 'visit'}`}
+                        value={visit.status}
+                        disabled={busy()}
+                        onChange={(e) =>
+                          void handlePatchVisit(visit, {
+                            status: e.currentTarget.value as VisitStatus,
+                          })
+                        }
+                      >
+                        <option value="planned">Planned</option>
+                        <option value="visited">Visited</option>
+                        <option value="skipped">Skipped</option>
+                      </select>
+
+                      <select
+                        class="select-input compact-select"
+                        aria-label={`Verdict for ${spot()?.name ?? 'visit'}`}
+                        value={visit.verdict ?? ''}
+                        disabled={busy()}
+                        onChange={(e) =>
+                          void handlePatchVisit(visit, {
+                            verdict: (e.currentTarget.value || null) as VisitVerdict | null,
+                          })
+                        }
+                      >
+                        <option value="">No verdict</option>
+                        <option value="repeat">Repeat (Favorite)</option>
+                        <option value="once">Once (Glad we did)</option>
+                        <option value="skip_next_time">Skip next time</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        onClick={() =>
+                          editingVisitId() === visit.id
+                            ? setEditingVisitId(null)
+                            : openVisitDetails(visit)
+                        }
+                      >
+                        Details
+                      </button>
+
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Remove visit"
+                        aria-label={`Remove ${spot()?.name ?? 'visit'}`}
+                        disabled={busy()}
+                        onClick={() => void handleRemoveVisit(visit)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+
+                    <Show when={editingVisitId() === visit.id}>
+                      <form
+                        class="editor-card"
+                        style={{ width: '100%', 'margin-top': '10px' }}
+                        onSubmit={(e) => void saveVisitDetails(visit, e)}
+                      >
+                        <div class="editor-grid">
+                          <div class="field">
+                            <label>Date</label>
+                            <input
+                              type="date"
+                              value={visitDate()}
+                              onInput={(e) => setVisitDate(e.currentTarget.value)}
+                            />
+                          </div>
+                          <div class="field">
+                            <label>End Date (multi-night stay)</label>
+                            <input
+                              type="date"
+                              value={visitEndDate()}
+                              onInput={(e) => setVisitEndDate(e.currentTarget.value)}
+                            />
+                          </div>
+                          <div class="field">
+                            <label>Time (optional)</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 10:30 or Evening"
+                              value={visitTime()}
+                              onInput={(e) => setVisitTime(e.currentTarget.value)}
+                            />
+                          </div>
+                        </div>
+                        <div class="field">
+                          <label>Visit Notes</label>
+                          <textarea
+                            class="textarea-input"
+                            rows={2}
+                            placeholder="What you did, ordered, or learned…"
+                            value={visitNotes()}
+                            onInput={(e) => setVisitNotes(e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="editor-actions">
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            onClick={() => setEditingVisitId(null)}
+                          >
+                            Cancel
+                          </button>
+                          <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                            Save Visit
+                          </button>
+                        </div>
+                      </form>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
+      </div>
+
+      <Show when={props.trip.destinations.length > 0}>
+        <div class="card editor-card">
+          <div class="toolbar">
+            <h3 class="card-title" style={{ margin: 0 }}>
+              Saved Spots for Linked Destinations ({spotsForTripDestinations().length})
+            </h3>
+            <A href="/destinations" class="btn btn-sm">
+              Manage Spots Library
+            </A>
+          </div>
+
+          <Show
+            when={spotsForTripDestinations().length > 0}
+            fallback={
+              <p class="card-body">
+                No spots saved yet for these destinations. Add spots in{' '}
+                <A href="/destinations" style={{ 'text-decoration': 'underline' }}>
+                  Places
+                </A>
+                .
+              </p>
+            }
+          >
+            <For each={GROUP_META}>
+              {(group) => {
+                const items = () => categorizedSpots()[group.key];
+                return (
+                  <Show when={items().length > 0}>
+                    <div class="editor-section">
+                      <div class="section-label">
+                        {group.label} ({items().length})
+                      </div>
+                      <div class="list-stack">
+                        <For each={items()}>
+                          {({ spot, priorVisits: history }) => (
+                            <div
+                              class="list-row"
+                              classList={{ 'spot-avoid': group.key === 'warnings' }}
+                            >
+                              <div class="list-row-main">
+                                <div class="list-row-title-line">
+                                  <Show when={group.key === 'warnings'}>
+                                    <AlertTriangle
+                                      size={15}
+                                      style={{ color: 'var(--danger)' }}
+                                      aria-hidden="true"
+                                    />
+                                  </Show>
+                                  <span class="list-row-title">{spot.name}</span>
+                                  <span class="pill">{spot.category}</span>
+                                  <Show when={spot.recommended_by}>
+                                    <span class="pill">By {spot.recommended_by}</span>
+                                  </Show>
+                                </div>
+                                <Show when={spot.notes}>
+                                  <div class="list-row-sub">{spot.notes}</div>
+                                </Show>
+                                <Show when={history.length > 0}>
+                                  <div class="chip-list" style={{ 'margin-top': '4px' }}>
+                                    <For each={history}>
+                                      {(hv) => (
+                                        <span class="pill pill-warm">
+                                          {tripsById().get(hv.trip)?.name ?? 'Past trip'}
+                                          {hv.verdict ? ` · ${hv.verdict}` : ''}
+                                          {hv.notes ? `: ${hv.notes.slice(0, 60)}` : ''}
+                                        </span>
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+                              </div>
+                              <button
+                                type="button"
+                                class="btn btn-sm"
+                                disabled={busy()}
+                                onClick={() => void handleAddVisit(spot)}
+                              >
+                                <Plus size={14} />
+                                Add to Trip
+                              </button>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
+                );
+              }}
+            </For>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+}

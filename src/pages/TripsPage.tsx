@@ -4,6 +4,7 @@ import { For, Show, createResource, createSignal, onCleanup, onMount } from 'sol
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { fetchCatalogData } from '@/lib/pb-catalog';
+import { listDestinations } from '@/lib/pb-places';
 import {
   createTripWithEntries,
   deleteTrip,
@@ -14,8 +15,12 @@ import {
 import { currentUser } from '@/lib/pocketbase';
 
 async function fetchTripsAndCatalog() {
-  const [trips, catalogData] = await Promise.all([listTrips(), fetchCatalogData()]);
-  return { trips, ...catalogData };
+  const [trips, catalogData, destinations] = await Promise.all([
+    listTrips(),
+    fetchCatalogData(),
+    listDestinations().catch(() => []),
+  ]);
+  return { trips, ...catalogData, destinations };
 }
 
 export function TripsPage() {
@@ -32,6 +37,7 @@ export function TripsPage() {
   const [status, setStatus] = createSignal<TripStatus>('planning');
   const [start, setStart] = createSignal('');
   const [end, setEnd] = createSignal('');
+  const [selectedDestinations, setSelectedDestinations] = createSignal<string[]>([]);
   const [members, setMembers] = createSignal<string[]>([]);
   const [notes, setNotes] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
@@ -44,11 +50,18 @@ export function TripsPage() {
     setStatus('planning');
     setStart('');
     setEnd('');
+    setSelectedDestinations([]);
     setMembers(me ? [me] : []);
     setNotes('');
     setError(null);
     setShowNewForm(true);
     focusField(nameInput);
+  };
+
+  const toggleDestination = (destId: string) => {
+    setSelectedDestinations((prev) =>
+      prev.includes(destId) ? prev.filter((id) => id !== destId) : [...prev, destId],
+    );
   };
 
   const toggleMember = (userId: string) => {
@@ -89,6 +102,7 @@ export function TripsPage() {
           name: name().trim(),
           start: start() || null,
           end: end() || null,
+          destinations: selectedDestinations(),
           members: memberIds,
           answers: {},
           setup: null,
@@ -235,6 +249,26 @@ export function TripsPage() {
                 />
               </div>
             </div>
+
+            <Show when={loaded().destinations.length > 0}>
+              <div class="editor-section">
+                <div class="section-label">Destinations (optional)</div>
+                <div class="chip-list">
+                  <For each={loaded().destinations}>
+                    {(d) => (
+                      <button
+                        type="button"
+                        class="chip"
+                        classList={{ active: selectedDestinations().includes(d.id) }}
+                        onClick={() => toggleDestination(d.id)}
+                      >
+                        {d.name}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
 
             <div class="editor-section">
               <div class="section-label">Trip Members</div>

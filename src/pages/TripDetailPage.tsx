@@ -11,29 +11,37 @@ import {
   onMount,
 } from 'solid-js';
 import { PackingTab } from '@/components/trips/PackingTab';
+import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
 import type { TripEntry } from '@/engine';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
+import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
 import {
   addLateTripEntry,
   getTrip,
   listTripEntries,
+  listTrips,
   subscribeToTripEntries,
   updateTripEntry,
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-type TripWorkspaceTab = 'packing' | 'punch' | 'regenerate' | 'review';
+type TripWorkspaceTab = 'packing' | 'punch' | 'places' | 'regenerate' | 'review';
 
 async function fetchTripWorkspace(tripId: string) {
-  const [trip, entries, catalogData] = await Promise.all([
-    getTrip(tripId),
-    listTripEntries(tripId),
-    fetchCatalogData(),
-  ]);
-  return { trip, entries, ...catalogData };
+  const [trip, entries, catalogData, allTrips, destinations, spots, allVisits] =
+    await Promise.all([
+      getTrip(tripId),
+      listTripEntries(tripId),
+      fetchCatalogData(),
+      listTrips(),
+      listDestinations().catch(() => []),
+      listSpots().catch(() => []),
+      listVisits().catch(() => []),
+    ]);
+  return { trip, entries, ...catalogData, allTrips, destinations, spots, allVisits };
 }
 
 export function TripDetailPage() {
@@ -248,6 +256,19 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
+                aria-selected={activeTab() === 'places'}
+                classList={{ active: activeTab() === 'places' }}
+                onClick={() => setActiveTab('places')}
+              >
+                Places &amp; Visits
+                <span class="tab-count">
+                  {loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
                 aria-selected={activeTab() === 'regenerate'}
                 classList={{ active: activeTab() === 'regenerate' }}
                 onClick={() => setActiveTab('regenerate')}
@@ -296,6 +317,19 @@ export function TripDetailPage() {
                   onRestore={handleRestore}
                   onReassign={handleReassign}
                   onAddLateTask={handleAddLateTask}
+                />
+              </Match>
+
+              <Match when={activeTab() === 'places'}>
+                <PlacesTab
+                  trip={loaded().trip}
+                  allTrips={loaded().allTrips}
+                  destinations={loaded().destinations}
+                  spots={loaded().spots}
+                  allVisits={loaded().allVisits}
+                  onRefresh={async () => {
+                    await refetch();
+                  }}
                 />
               </Match>
 

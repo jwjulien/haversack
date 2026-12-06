@@ -15,6 +15,7 @@ export interface TripRecord {
   name: string;
   start: string | null;
   end: string | null;
+  destinations: string[];
   members: string[];
   answers: AnswersMap;
   setup: string | null;
@@ -26,6 +27,7 @@ export interface CreateTripPayload {
   name: string;
   start: string | null;
   end: string | null;
+  destinations?: string[];
   members: string[];
   answers: AnswersMap;
   setup: string | null;
@@ -50,6 +52,7 @@ function mapTrip(rec: RecordModel): TripRecord {
     name: String(rec.name ?? ''),
     start: typeof rec.start === 'string' && rec.start ? rec.start : null,
     end: typeof rec.end === 'string' && rec.end ? rec.end : null,
+    destinations: Array.isArray(rec.destinations) ? rec.destinations.map(String) : [],
     members: Array.isArray(rec.members) ? rec.members.map(String) : [],
     answers:
       rec.answers && typeof rec.answers === 'object' ? (rec.answers as AnswersMap) : {},
@@ -108,6 +111,7 @@ export async function createTripWithEntries(
     name: payload.name.trim(),
     start: payload.start ?? '',
     end: payload.end ?? '',
+    destinations: payload.destinations ?? [],
     members: payload.members,
     answers: payload.answers,
     setup: payload.setup ?? '',
@@ -143,6 +147,7 @@ export async function updateTrip(
   if (patch.name !== undefined) body.name = patch.name.trim();
   if (patch.start !== undefined) body.start = patch.start ?? '';
   if (patch.end !== undefined) body.end = patch.end ?? '';
+  if (patch.destinations !== undefined) body.destinations = patch.destinations;
   if (patch.members !== undefined) body.members = patch.members;
   if (patch.answers !== undefined) body.answers = patch.answers;
   if (patch.setup !== undefined) body.setup = patch.setup ?? '';
@@ -300,6 +305,19 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
       else unsubs.push(fn);
     })
     .catch((err) => console.warn('Trip realtime subscribe failed:', err));
+
+  void pb
+    .collection('visits')
+    .subscribe('*', (event) => {
+      if (event.record?.trip === tripId) {
+        schedule();
+      }
+    })
+    .then((fn) => {
+      if (disposed) void fn();
+      else unsubs.push(fn);
+    })
+    .catch((err) => console.warn('Visits realtime subscribe failed:', err));
 
   const onOnline = () => schedule();
   window.addEventListener('online', onOnline);

@@ -1,0 +1,301 @@
+import type { RecordModel } from 'pocketbase';
+import {
+  validateCoordinates,
+  type Destination,
+  type EstimatedCostUnit,
+  type Spot,
+  type SpotCategory,
+  type SpotStance,
+  type Visit,
+  type VisitStatus,
+  type VisitVerdict,
+} from '@/engine';
+import { pb } from './pocketbase';
+
+function mapCoordPair(lat: unknown, lng: unknown): { latitude: number | null; longitude: number | null } {
+  const nLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : null;
+  const nLng = typeof lng === 'number' && Number.isFinite(lng) ? lng : null;
+  // PocketBase stores empty optional NumberFields as 0; treat (0, 0) as unset.
+  if (nLat === null || nLng === null || (nLat === 0 && nLng === 0)) {
+    return { latitude: null, longitude: null };
+  }
+  return { latitude: nLat, longitude: nLng };
+}
+
+function mapDestination(rec: RecordModel): Destination {
+  const coords = mapCoordPair(rec.latitude, rec.longitude);
+  return {
+    id: rec.id,
+    name: String(rec.name ?? ''),
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    notes: typeof rec.notes === 'string' ? rec.notes : '',
+  };
+}
+
+function mapSpot(rec: RecordModel): Spot {
+  const coords = mapCoordPair(rec.latitude, rec.longitude);
+  const rawAttrs =
+    rec.attributes && typeof rec.attributes === 'object' && !Array.isArray(rec.attributes)
+      ? (rec.attributes as Record<string, unknown>)
+      : {};
+  const attributes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawAttrs)) {
+    if (k.trim()) attributes[k.trim()] = String(v ?? '');
+  }
+
+  const rawCost =
+    typeof rec.estimated_cost === 'number' && Number.isFinite(rec.estimated_cost) && rec.estimated_cost > 0
+      ? rec.estimated_cost
+      : null;
+
+  return {
+    id: rec.id,
+    destination: String(rec.destination ?? ''),
+    name: String(rec.name ?? ''),
+    category: ([
+      'activity',
+      'restaurant',
+      'lodging',
+      'park',
+      'shop',
+      'tip',
+      'other',
+    ].includes(String(rec.category))
+      ? rec.category
+      : 'other') as SpotCategory,
+    stance: (['recommended', 'avoid', 'neutral'].includes(String(rec.stance))
+      ? rec.stance
+      : 'recommended') as SpotStance,
+    recommended_by: typeof rec.recommended_by === 'string' ? rec.recommended_by : '',
+    url: typeof rec.url === 'string' ? rec.url : '',
+    address: typeof rec.address === 'string' ? rec.address : '',
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    estimated_cost: rawCost,
+    estimated_cost_currency:
+      typeof rec.estimated_cost_currency === 'string' && rec.estimated_cost_currency
+        ? rec.estimated_cost_currency
+        : 'USD',
+    estimated_cost_unit: (['total', 'per_person', 'per_night'].includes(
+      String(rec.estimated_cost_unit),
+    )
+      ? rec.estimated_cost_unit
+      : null) as EstimatedCostUnit | null,
+    attributes,
+    notes: typeof rec.notes === 'string' ? rec.notes : '',
+  };
+}
+
+function mapVisit(rec: RecordModel): Visit {
+  return {
+    id: rec.id,
+    trip: String(rec.trip ?? ''),
+    spot: String(rec.spot ?? ''),
+    status: (['planned', 'visited', 'skipped'].includes(String(rec.status))
+      ? rec.status
+      : 'planned') as VisitStatus,
+    date: typeof rec.date === 'string' && rec.date ? rec.date : null,
+    end_date: typeof rec.end_date === 'string' && rec.end_date ? rec.end_date : null,
+    time: typeof rec.time === 'string' && rec.time ? rec.time : null,
+    sort_order: typeof rec.sort_order === 'number' ? rec.sort_order : 0,
+    verdict: (['repeat', 'once', 'skip_next_time'].includes(String(rec.verdict))
+      ? rec.verdict
+      : null) as VisitVerdict | null,
+    notes: typeof rec.notes === 'string' ? rec.notes : '',
+  };
+}
+
+export async function listDestinations(): Promise<Destination[]> {
+  const recs = await pb.collection('destinations').getFullList({ sort: 'name' });
+  return recs.map(mapDestination);
+}
+
+export async function listSpots(): Promise<Spot[]> {
+  const recs = await pb.collection('spots').getFullList({ sort: 'name' });
+  return recs.map(mapSpot);
+}
+
+export async function listVisits(): Promise<Visit[]> {
+  const recs = await pb.collection('visits').getFullList({ sort: 'date,sort_order,created' });
+  return recs.map(mapVisit);
+}
+
+export async function createDestination(payload: Omit<Destination, 'id'>): Promise<Destination> {
+  const name = payload.name.trim();
+  if (!name) throw new Error('Destination name is required.');
+  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
+  if (coordErr) throw new Error(coordErr);
+
+  const rec = await pb.collection('destinations').create({
+    name,
+    latitude: payload.latitude ?? null,
+    longitude: payload.longitude ?? null,
+    notes: payload.notes.trim(),
+  });
+  return mapDestination(rec);
+}
+
+export async function updateDestination(payload: Destination): Promise<Destination> {
+  const name = payload.name.trim();
+  if (!name) throw new Error('Destination name is required.');
+  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
+  if (coordErr) throw new Error(coordErr);
+
+  const rec = await pb.collection('destinations').update(payload.id, {
+    name,
+    latitude: payload.latitude ?? null,
+    longitude: payload.longitude ?? null,
+    notes: payload.notes.trim(),
+  });
+  return mapDestination(rec);
+}
+
+export async function deleteDestination(
+  id: string,
+  spotCount: number,
+  tripCount: number,
+): Promise<void> {
+  if (spotCount > 0 || tripCount > 0) {
+    throw new Error(
+      `Cannot delete destination while ${spotCount} spot(s) and ${tripCount} trip(s) reference it.`,
+    );
+  }
+  await pb.collection('destinations').delete(id);
+}
+
+export async function createSpot(payload: Omit<Spot, 'id'>): Promise<Spot> {
+  const name = payload.name.trim();
+  if (!name) throw new Error('Spot name is required.');
+  if (!payload.destination) throw new Error('A destination is required.');
+  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
+  if (coordErr) throw new Error(coordErr);
+
+  const rec = await pb.collection('spots').create({
+    destination: payload.destination,
+    name,
+    category: payload.category,
+    stance: payload.stance,
+    recommended_by: payload.recommended_by.trim(),
+    url: payload.url.trim(),
+    address: payload.address.trim(),
+    latitude: payload.latitude ?? null,
+    longitude: payload.longitude ?? null,
+    estimated_cost: payload.estimated_cost ?? null,
+    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
+    estimated_cost_unit: payload.estimated_cost_unit ?? '',
+    attributes: payload.attributes,
+    notes: payload.notes.trim(),
+  });
+  return mapSpot(rec);
+}
+
+export async function updateSpot(payload: Spot): Promise<Spot> {
+  const name = payload.name.trim();
+  if (!name) throw new Error('Spot name is required.');
+  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
+  if (coordErr) throw new Error(coordErr);
+
+  const rec = await pb.collection('spots').update(payload.id, {
+    destination: payload.destination,
+    name,
+    category: payload.category,
+    stance: payload.stance,
+    recommended_by: payload.recommended_by.trim(),
+    url: payload.url.trim(),
+    address: payload.address.trim(),
+    latitude: payload.latitude ?? null,
+    longitude: payload.longitude ?? null,
+    estimated_cost: payload.estimated_cost ?? null,
+    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
+    estimated_cost_unit: payload.estimated_cost_unit ?? '',
+    attributes: payload.attributes,
+    notes: payload.notes.trim(),
+  });
+  return mapSpot(rec);
+}
+
+export async function deleteSpot(id: string, visitCount: number): Promise<void> {
+  if (visitCount > 0) {
+    throw new Error(
+      `Cannot delete spot because ${visitCount} trip visit(s) reference it.`,
+    );
+  }
+  await pb.collection('spots').delete(id);
+}
+
+export async function createVisit(payload: Omit<Visit, 'id'>): Promise<Visit> {
+  if (payload.date && payload.end_date && payload.end_date < payload.date) {
+    throw new Error('Visit end date must be on or after start date.');
+  }
+  const rec = await pb.collection('visits').create({
+    trip: payload.trip,
+    spot: payload.spot,
+    status: payload.status,
+    date: payload.date ?? '',
+    end_date: payload.end_date ?? '',
+    time: payload.time ?? '',
+    sort_order: payload.sort_order,
+    verdict: payload.verdict ?? '',
+    notes: payload.notes.trim(),
+  });
+  return mapVisit(rec);
+}
+
+export async function updateVisit(
+  id: string,
+  patch: Partial<Omit<Visit, 'id' | 'trip' | 'spot'>>,
+): Promise<Visit> {
+  if (patch.date && patch.end_date && patch.end_date < patch.date) {
+    throw new Error('Visit end date must be on or after start date.');
+  }
+  const body: Record<string, unknown> = {};
+  if (patch.status !== undefined) body.status = patch.status;
+  if (patch.date !== undefined) body.date = patch.date ?? '';
+  if (patch.end_date !== undefined) body.end_date = patch.end_date ?? '';
+  if (patch.time !== undefined) body.time = patch.time ?? '';
+  if (patch.sort_order !== undefined) body.sort_order = patch.sort_order;
+  if (patch.verdict !== undefined) body.verdict = patch.verdict ?? '';
+  if (patch.notes !== undefined) body.notes = patch.notes;
+
+  const rec = await pb.collection('visits').update(id, body);
+  return mapVisit(rec);
+}
+
+export async function deleteVisit(id: string): Promise<void> {
+  await pb.collection('visits').delete(id);
+}
+
+export function subscribeToPlaces(onChange: () => void): () => void {
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const unsubs: Array<() => Promise<void>> = [];
+
+  const schedule = () => {
+    if (disposed) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!disposed) onChange();
+    }, 150);
+  };
+
+  for (const name of ['destinations', 'spots', 'visits', 'trips']) {
+    void pb
+      .collection(name)
+      .subscribe('*', () => schedule())
+      .then((fn) => {
+        if (disposed) void fn();
+        else unsubs.push(fn);
+      })
+      .catch((err) => console.warn(`Realtime subscribe failed for "${name}":`, err));
+  }
+
+  return () => {
+    disposed = true;
+    if (timer !== null) clearTimeout(timer);
+    for (const fn of unsubs) {
+      void fn().catch(() => {});
+    }
+  };
+}

@@ -269,7 +269,7 @@ input:focus-visible {
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--mobile-tabbar-height) + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--bg-surface);
@@ -719,6 +719,16 @@ input:focus-visible {
 .pill-warm {
   background: var(--accent-warm-soft);
   color: var(--accent-warm);
+}
+
+.pill-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.spot-avoid {
+  border-left: 3px solid var(--danger);
+  background: rgba(224, 109, 109, 0.06);
 }
 
 .empty-state {
