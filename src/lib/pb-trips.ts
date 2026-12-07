@@ -6,8 +6,10 @@ import type {
   RegenerateDiff,
   TripEntry,
   TripEntryState,
+  TripExchangeRates,
   TripStatus,
 } from '@/engine';
+import { DEFAULT_HOME_CURRENCY } from '@/engine';
 import { pb } from './pocketbase';
 
 export interface TripRecord {
@@ -20,6 +22,8 @@ export interface TripRecord {
   answers: AnswersMap;
   setup: string | null;
   status: TripStatus;
+  home_currency: string;
+  exchange_rates: TripExchangeRates;
   notes: string;
 }
 
@@ -32,6 +36,8 @@ export interface CreateTripPayload {
   answers: AnswersMap;
   setup: string | null;
   status: TripStatus;
+  home_currency?: string;
+  exchange_rates?: TripExchangeRates;
   notes?: string;
 }
 
@@ -60,8 +66,26 @@ function mapTrip(rec: RecordModel): TripRecord {
     status: (['idea', 'planning', 'active', 'done'].includes(String(rec.status))
       ? rec.status
       : 'planning') as TripStatus,
+    home_currency:
+      typeof rec.home_currency === 'string' && rec.home_currency.trim()
+        ? rec.home_currency.trim().toUpperCase()
+        : DEFAULT_HOME_CURRENCY,
+    exchange_rates: parseExchangeRates(rec.exchange_rates),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
   };
+}
+
+function parseExchangeRates(raw: unknown): TripExchangeRates {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: TripExchangeRates = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const code = key.trim().toUpperCase();
+    const num = typeof val === 'number' ? val : Number(val);
+    if (code && Number.isFinite(num) && num > 0) {
+      result[code] = num;
+    }
+  }
+  return result;
 }
 
 function mapTripEntry(rec: RecordModel): TripEntry {
@@ -116,6 +140,8 @@ export async function createTripWithEntries(
     answers: payload.answers,
     setup: payload.setup ?? '',
     status: payload.status,
+    home_currency: payload.home_currency?.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
+    exchange_rates: payload.exchange_rates ?? {},
     notes: payload.notes?.trim() ?? '',
   });
 
@@ -152,6 +178,10 @@ export async function updateTrip(
   if (patch.answers !== undefined) body.answers = patch.answers;
   if (patch.setup !== undefined) body.setup = patch.setup ?? '';
   if (patch.status !== undefined) body.status = patch.status;
+  if (patch.home_currency !== undefined) {
+    body.home_currency = patch.home_currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY;
+  }
+  if (patch.exchange_rates !== undefined) body.exchange_rates = patch.exchange_rates;
   if (patch.notes !== undefined) body.notes = patch.notes;
 
   const rec = await pb.collection('trips').update(tripId, body);
@@ -319,7 +349,12 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
     })
     .catch((err) => console.warn('Visits realtime subscribe failed:', err));
 
-  for (const colName of ['journal_entries', 'trip_photos'] as const) {
+  for (const colName of [
+    'journal_entries',
+    'trip_photos',
+    'budget_categories',
+    'expenses',
+  ] as const) {
     void pb
       .collection(colName)
       .subscribe('*', (event) => {

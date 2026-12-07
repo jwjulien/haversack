@@ -11,14 +11,28 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { BudgetTab } from '@/components/trips/BudgetTab';
 import { JournalTab } from '@/components/trips/JournalTab';
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
-import type { TripEntry, TripStatus } from '@/engine';
+import {
+  buildSpotExpenseDraft,
+  computeDerivedVariables,
+  type Spot,
+  type TripEntry,
+  type TripStatus,
+  type Visit,
+} from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createExpense,
+  listBudgetCategories,
+  listExpenses,
+  seedDefaultBudgetCategories,
+} from '@/lib/pb-budget';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
 import {
   getProtectedFileToken,
@@ -37,7 +51,14 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-type TripWorkspaceTab = 'places' | 'journal' | 'packing' | 'punch' | 'regenerate' | 'review';
+type TripWorkspaceTab =
+  | 'places'
+  | 'journal'
+  | 'budget'
+  | 'packing'
+  | 'punch'
+  | 'regenerate'
+  | 'review';
 
 async function fetchTripWorkspace(tripId: string) {
   const [
@@ -50,6 +71,8 @@ async function fetchTripWorkspace(tripId: string) {
     allVisits,
     journalEntries,
     tripPhotos,
+    allBudgetCategories,
+    allExpenses,
     fileToken,
   ] = await Promise.all([
     getTrip(tripId),
@@ -61,6 +84,8 @@ async function fetchTripWorkspace(tripId: string) {
     listVisits().catch(() => []),
     listJournalEntries(tripId).catch(() => []),
     listTripPhotos(tripId).catch(() => []),
+    listBudgetCategories().catch(() => []),
+    listExpenses().catch(() => []),
     getProtectedFileToken().catch(() => ''),
   ]);
   return {
@@ -73,6 +98,8 @@ async function fetchTripWorkspace(tripId: string) {
     allVisits,
     journalEntries,
     tripPhotos,
+    allBudgetCategories,
+    allExpenses,
     fileToken,
   };
 }
@@ -196,6 +223,42 @@ export function TripDetailPage() {
     } finally {
       setSavingDetails(false);
     }
+  };
+
+  const handlePromoteVisitToBudget = async (visit: Visit, spot: Spot) => {
+    const loaded = data();
+    if (!loaded) return;
+    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+    if (categories.length === 0) {
+      categories = await seedDefaultBudgetCategories(loaded.trip.id);
+    }
+    const derived = computeDerivedVariables(
+      { start: loaded.trip.start, end: loaded.trip.end, members: loaded.trip.members },
+      loaded.trip.answers,
+    );
+    const draft = buildSpotExpenseDraft(
+      spot,
+      visit,
+      categories,
+      derived,
+      loaded.trip.home_currency,
+    );
+    if (!draft || !draft.categoryId) {
+      throw new Error('This spot does not have a valid estimated cost.');
+    }
+    await createExpense({
+      trip: loaded.trip.id,
+      category: draft.categoryId,
+      visit: draft.visit,
+      title: draft.title,
+      status: draft.status,
+      amount: draft.amount,
+      currency: draft.currency,
+      home_amount: null,
+      date: draft.date,
+      notes: draft.notes,
+    });
+    await refetch();
   };
 
   const handleToggleDone = (entry: TripEntry) => {
@@ -470,6 +533,19 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
+                aria-selected={activeTab() === 'budget'}
+                classList={{ active: activeTab() === 'budget' }}
+                onClick={() => setActiveTab('budget')}
+              >
+                Budget
+                <span class="tab-count">
+                  {loaded().allExpenses.filter((e) => e.trip === loaded().trip.id).length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
                 aria-selected={activeTab() === 'packing'}
                 classList={{ active: activeTab() === 'packing' }}
                 onClick={() => setActiveTab('packing')}
@@ -555,7 +631,10 @@ export function TripDetailPage() {
                   spots={loaded().spots}
                   allVisits={loaded().allVisits}
                   photos={loaded().tripPhotos}
+                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   fileToken={loaded().fileToken}
+                  onPromoteVisitToBudget={handlePromoteVisitToBudget}
+                  onOpenBudget={() => setActiveTab('budget')}
                   onRefresh={async () => {
                     await refetch();
                   }}
@@ -571,6 +650,25 @@ export function TripDetailPage() {
                   photos={loaded().tripPhotos}
                   fileToken={loaded().fileToken}
                   usersById={usersById()}
+                  onRefresh={async () => {
+                    await refetch();
+                  }}
+                />
+              </Match>
+
+              <Match when={activeTab() === 'budget'}>
+                <BudgetTab
+                  trip={loaded().trip}
+                  allTrips={loaded().allTrips}
+                  categories={loaded().allBudgetCategories.filter(
+                    (c) => c.trip === loaded().trip.id,
+                  )}
+                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                  allCategories={loaded().allBudgetCategories}
+                  allExpenses={loaded().allExpenses}
+                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  spots={loaded().spots}
+                  fileToken={loaded().fileToken}
                   onRefresh={async () => {
                     await refetch();
                   }}

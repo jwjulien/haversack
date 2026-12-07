@@ -1,12 +1,22 @@
 import { A, useNavigate } from '@solidjs/router';
-import { AlertTriangle, ArrowDown, ArrowUp, Calendar, Plus, Trash2 } from 'lucide-solid';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  DollarSign,
+  Plus,
+  Trash2,
+} from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import {
   categorizeDestinationSpots,
+  formatCurrency,
   type Destination,
+  type Expense,
   type Spot,
   type SpotHistoryGroupKey,
   type TripPhoto,
@@ -30,7 +40,10 @@ export interface PlacesTabProps {
   spots: Spot[];
   allVisits: Visit[];
   photos: TripPhoto[];
+  expenses: Expense[];
   fileToken: string;
+  onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
+  onOpenBudget: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -54,6 +67,32 @@ export function PlacesTab(props: PlacesTabProps) {
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
   const tripsById = createMemo(() => new Map(props.allTrips.map((t) => [t.id, t])));
+  const budgetedVisitIds = createMemo(
+    () => new Set(props.expenses.map((e) => e.visit).filter((v): v is string => Boolean(v))),
+  );
+
+  const formatSpotCost = (spot: Spot | undefined): string | null => {
+    if (!spot || spot.estimated_cost === null || spot.estimated_cost <= 0) return null;
+    const base = formatCurrency(
+      spot.estimated_cost,
+      spot.estimated_cost_currency || props.trip.home_currency || 'USD',
+    );
+    if (spot.estimated_cost_unit === 'per_person') return `~${base}/person`;
+    if (spot.estimated_cost_unit === 'per_night') return `~${base}/night`;
+    return `~${base}`;
+  };
+
+  const handlePromoteToBudget = async (visit: Visit, spot: Spot) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await props.onPromoteVisitToBudget(visit, spot);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add spot cost to budget.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const linkedDestSet = createMemo(() => new Set(props.trip.destinations));
 
@@ -342,6 +381,20 @@ export function PlacesTab(props: PlacesTabProps) {
                             {visit.time ? ` · ${visit.time}` : ''}
                           </span>
                         </Show>
+                        <Show when={formatSpotCost(spot())}>
+                          {(costLabel) => <span class="pill">{costLabel()}</span>}
+                        </Show>
+                        <Show when={budgetedVisitIds().has(visit.id)}>
+                          <button
+                            type="button"
+                            class="pill budget-pill-spent"
+                            style={{ cursor: 'pointer', border: 'none' }}
+                            onClick={() => props.onOpenBudget()}
+                            title="View in Budget tab"
+                          >
+                            In Budget
+                          </button>
+                        </Show>
                       </div>
                       <Show when={visit.notes}>
                         <div class="list-row-sub" style={{ 'white-space': 'pre-wrap' }}>
@@ -403,6 +456,26 @@ export function PlacesTab(props: PlacesTabProps) {
                         <option value="once">Once (Glad we did)</option>
                         <option value="skip_next_time">Skip next time</option>
                       </select>
+
+                      <Show
+                        when={
+                          spot() &&
+                          spot()!.estimated_cost !== null &&
+                          spot()!.estimated_cost! > 0 &&
+                          !budgetedVisitIds().has(visit.id)
+                        }
+                      >
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          title="Add spot estimated cost to Trip Budget"
+                          disabled={busy()}
+                          onClick={() => void handlePromoteToBudget(visit, spot()!)}
+                        >
+                          <DollarSign size={13} />
+                          Add to Budget
+                        </button>
+                      </Show>
 
                       <button
                         type="button"
@@ -552,6 +625,9 @@ export function PlacesTab(props: PlacesTabProps) {
                                   </Show>
                                   <span class="list-row-title">{spot.name}</span>
                                   <span class="pill">{spot.category}</span>
+                                  <Show when={formatSpotCost(spot)}>
+                                    {(costLabel) => <span class="pill">{costLabel()}</span>}
+                                  </Show>
                                   <Show when={spot.recommended_by}>
                                     <span class="pill">By {spot.recommended_by}</span>
                                   </Show>

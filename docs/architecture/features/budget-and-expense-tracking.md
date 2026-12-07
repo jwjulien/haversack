@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 81997e3c-6317-4b0e-afd9-1ea29619d287
 modified_by: jared
-modified_on: "2026-12-04T17:44:00-05:00"
+modified_on: "2026-12-06T22:57:00-05:00"
 priority: medium
-status: draft
+status: active
 title: Budget and Expense Tracking
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190
@@ -40,18 +40,19 @@ Replaces ad-hoc vacation spreadsheets with a lightweight, trip-centric budget an
 - **Summary header** displays: *Projected Total*, *Booked + Spent*, *Remaining to Pay*, and—when `trip.start` is in the future—an optional monthly savings pace (*Remaining ÷ months until departure*).
 - **Category breakdown** shows budgeted target vs. booked vs. spent with a clean progress bar and over-budget highlight.
 - **Multi-currency:** Users can log expenses directly in `USD` without conversion, or in a foreign currency (`GBP`, `EUR`, `CAD`, etc.) with an optional manual `home_amount` override or a simple per-trip fallback exchange rate.
-- **Spot integration:** Adding a `Visit` whose `Spot` has an `estimated_cost` offers a quick *"Add to Trip Budget"* action (scaling `per_person` by `people` or `per_night` by Visit nights when available).
+- **Spot integration:** Adding a `Visit` whose `Spot` has an `estimated_cost` offers a quick *"Add to Budget"* action (scaling `per_person` by `people` or `per_night` by Visit nights when available).
+- **CSV export:** Users can export a Trip's expense ledger (including currency, exchange rate / resolved home amount, status, and linked visit) to CSV for personal accounting review.
 - All receipt files are stored privately in PocketBase and protected behind authentication.
 
 ## Acceptance Criteria
 
-- [ ] Users can configure per-trip Budget Categories with flat or derived (`per_day`, `per_night`, `per_person_day`) allowances.
-- [ ] Users can create Expenses and transition them through `estimated` → `booked` → `spent` without duplicating records.
-- [ ] Expenses support both direct home-currency entry (`USD`) and foreign-currency entry with manual `home_amount` override or per-trip default exchange rate.
-- [ ] Users can attach and view private receipt photos/PDFs on any Expense.
-- [ ] Planning a Trip to a previously visited Destination displays historical category spend and supports seeding allowances from a past trip.
-- [ ] Spots with `estimated_cost` can be promoted into a linked `estimated` Expense with one click.
+- [x] Users can configure per-trip Budget Categories with flat or derived (`per_day`, `per_night`, `per_person_day`) allowances.
+- [x] Users can create Expenses and transition them through `estimated` → `booked` → `spent` without duplicating records.
+- [x] Expenses support both direct home-currency entry (`USD`) and foreign-currency entry with manual `home_amount` override or per-trip default exchange rate.
+- [x] Users can attach and view private receipt photos/PDFs on any Expense.
+- [x] Planning a Trip to a previously visited Destination displays historical category spend and supports seeding allowances from a past trip.
+- [x] Spots with `estimated_cost` can be promoted into a linked `estimated` Expense with one click.
 
 ## Open Questions
 
-- Should we also support exporting a Trip's expense ledger to CSV for easy personal accounting review?
+- *(Resolved)* CSV export of a Trip's expense ledger is supported directly from the Budget tab toolbar.

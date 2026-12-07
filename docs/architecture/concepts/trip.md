@@ -7,7 +7,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 5d40e491-1480-40c8-878a-07071727c1ab
 modified_by: jared
-modified_on: "2026-12-04T15:46:00-05:00"
+modified_on: "2026-12-06T22:57:00-05:00"
 status: draft
 title: Trip
 ---
@@ -31,6 +31,8 @@ A **Trip** is the central planning and historical record for a single vacation, 
 | `answers` | JSON | Map of `question.key` → selected answer |
 | `setup` | ref(Setup) \| null | Resolved travel setup used for location lookup |
 | `status` | enum | `idea`, `planning`, `active`, or `done` |
+| `home_currency` | string | Optional ISO 4217 home currency code for the trip budget (defaults to `USD`) |
+| `exchange_rates` | JSON (`Record<string, number>`) | Optional per-trip fallback exchange rates (`1 foreign unit = X home currency`, e.g. `{ "GBP": 1.28 }`) |
 | `notes` | string | Freeform Markdown prose editable at any stage (brainstorming, logistics, recap) |
 
 ## Behavior and Invariants
