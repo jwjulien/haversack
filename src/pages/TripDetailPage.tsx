@@ -1,6 +1,7 @@
 import { A, useParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, RefreshCw } from 'lucide-solid';
+import { ArrowLeft, Calendar, Pencil, RefreshCw } from 'lucide-solid';
 import {
+  For,
   Match,
   Show,
   Switch,
@@ -16,7 +17,8 @@ import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
-import type { TripEntry } from '@/engine';
+import type { TripEntry, TripStatus } from '@/engine';
+import { focusField } from '@/lib/focus';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
 import {
   getProtectedFileToken,
@@ -30,6 +32,7 @@ import {
   listTripEntries,
   listTrips,
   subscribeToTripEntries,
+  updateTrip,
   updateTripEntry,
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
@@ -79,6 +82,16 @@ export function TripDetailPage() {
   const [activeTab, setActiveTab] = createSignal<TripWorkspaceTab>('places');
   const [actionError, setActionError] = createSignal<string | null>(null);
 
+  const [editingDetails, setEditingDetails] = createSignal(false);
+  const [editName, setEditName] = createSignal('');
+  const [editStatus, setEditStatus] = createSignal<TripStatus>('planning');
+  const [editStart, setEditStart] = createSignal('');
+  const [editEnd, setEditEnd] = createSignal('');
+  const [editMembers, setEditMembers] = createSignal<string[]>([]);
+  const [editNotes, setEditNotes] = createSignal('');
+  const [savingDetails, setSavingDetails] = createSignal(false);
+  let editNameInput: HTMLInputElement | undefined;
+
   const [data, { refetch, mutate }] = createResource(() => params.id, fetchTripWorkspace);
 
   onMount(() => {
@@ -127,6 +140,61 @@ export function TripDetailPage() {
       // Roll back optimistic change on server write failure
       mutate(prev);
       setActionError(err instanceof Error ? err.message : 'Failed to update entry.');
+    }
+  };
+
+  const openEditDetails = () => {
+    const trip = data()?.trip;
+    if (!trip) return;
+    setEditName(trip.name);
+    setEditStatus(trip.status);
+    setEditStart(trip.start ?? '');
+    setEditEnd(trip.end ?? '');
+    setEditMembers([...trip.members]);
+    setEditNotes(trip.notes);
+    setActionError(null);
+    setEditingDetails(true);
+    focusField(editNameInput);
+  };
+
+  const toggleEditMember = (userId: string) => {
+    const me = currentUser()?.id;
+    setEditMembers((prev) => {
+      if (prev.includes(userId)) {
+        if (userId === me) return prev;
+        return prev.filter((id) => id !== userId);
+      }
+      return [...prev, userId];
+    });
+  };
+
+  const handleSaveDetails = async (e: SubmitEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    if (!editName().trim()) {
+      setActionError('Trip name is required.');
+      return;
+    }
+    if (editStart() && editEnd() && editEnd() < editStart()) {
+      setActionError('Return date must be on or after departure date.');
+      return;
+    }
+    setSavingDetails(true);
+    try {
+      await updateTrip(params.id, {
+        name: editName().trim(),
+        status: editStatus(),
+        start: editStart() || null,
+        end: editEnd() || null,
+        members: editMembers(),
+        notes: editNotes().trim(),
+      });
+      setEditingDetails(false);
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save trip details.');
+    } finally {
+      setSavingDetails(false);
     }
   };
 
@@ -236,15 +304,27 @@ export function TripDetailPage() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                class="btn btn-sm"
-                disabled={data.loading}
-                onClick={() => void refetch()}
-              >
-                <RefreshCw size={15} />
-                Sync
-              </button>
+              <div class="header-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={data.loading}
+                  onClick={() => void refetch()}
+                >
+                  <RefreshCw size={15} />
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() =>
+                    editingDetails() ? setEditingDetails(false) : openEditDetails()
+                  }
+                >
+                  <Pencil size={15} />
+                  {editingDetails() ? 'Close' : 'Edit'}
+                </button>
+              </div>
             </header>
 
             <Show when={actionError()}>
@@ -253,6 +333,110 @@ export function TripDetailPage() {
                   {msg()}
                 </div>
               )}
+            </Show>
+
+            <Show when={editingDetails()}>
+              <form
+                class="card editor-card"
+                style={{ 'margin-bottom': '16px' }}
+                onSubmit={handleSaveDetails}
+              >
+                <h3 class="card-title">Edit Trip Details</h3>
+                <div class="editor-grid">
+                  <div class="field">
+                    <label for="hdr-trip-name">Trip Name</label>
+                    <input
+                      ref={(el) => {
+                        editNameInput = el;
+                        focusField(el);
+                      }}
+                      id="hdr-trip-name"
+                      type="text"
+                      required
+                      value={editName()}
+                      onInput={(e) => setEditName(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="hdr-trip-status">Status</label>
+                    <select
+                      id="hdr-trip-status"
+                      class="select-input"
+                      value={editStatus()}
+                      onChange={(e) => setEditStatus(e.currentTarget.value as TripStatus)}
+                    >
+                      <option value="idea">Idea</option>
+                      <option value="planning">Planning</option>
+                      <option value="active">Active</option>
+                      <option value="done">Done</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="hdr-trip-start">Departure Date</label>
+                    <input
+                      id="hdr-trip-start"
+                      type="date"
+                      value={editStart()}
+                      onInput={(e) => setEditStart(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="hdr-trip-end">Return Date</label>
+                    <input
+                      id="hdr-trip-end"
+                      type="date"
+                      value={editEnd()}
+                      onInput={(e) => setEditEnd(e.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+
+                <div class="editor-section">
+                  <div class="section-label">Trip Members</div>
+                  <div class="chip-list">
+                    <For each={loaded().users}>
+                      {(u) => (
+                        <button
+                          type="button"
+                          class="chip"
+                          classList={{ active: editMembers().includes(u.id) }}
+                          onClick={() => toggleEditMember(u.id)}
+                        >
+                          {u.name}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="hdr-trip-notes">Notes</label>
+                  <textarea
+                    id="hdr-trip-notes"
+                    class="textarea-input"
+                    rows={3}
+                    value={editNotes()}
+                    onInput={(e) => setEditNotes(e.currentTarget.value)}
+                  />
+                </div>
+
+                <div class="editor-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => setEditingDetails(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    class="btn btn-primary btn-sm"
+                    disabled={savingDetails()}
+                  >
+                    {savingDetails() ? 'Saving…' : 'Save Details'}
+                  </button>
+                </div>
+              </form>
             </Show>
 
             <div class="tabs" role="tablist" aria-label="Trip workspace tabs">
