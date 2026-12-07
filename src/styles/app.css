@@ -1766,12 +1766,25 @@ input:focus-visible {
   color: var(--accent-primary);
 }
 
+.budget-amt-estimated {
+  color: var(--text-secondary);
+}
+
+.budget-amt-booked {
+  color: var(--accent-warm);
+}
+
+.budget-amt-spent {
+  color: var(--accent-primary);
+}
+
 .budget-expense-amount {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   min-width: 82px;
   font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .receipt-chip {
@@ -1819,4 +1832,62 @@ input:focus-visible {
   max-height: 75dvh;
   object-fit: contain;
   border-radius: var(--radius-md);
+}
+
+.currency-input-group {
+  display: flex;
+  align-items: stretch;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.currency-input-group:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary-soft);
+}
+
+.currency-prefix-select,
+.currency-prefix-static {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  border: none;
+  border-right: 1px solid var(--border-strong);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.currency-prefix-select {
+  cursor: pointer;
+  padding-right: 6px;
+}
+
+.currency-prefix-select:focus {
+  outline: none;
+}
+
+.currency-input-group input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 42px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 12px;
+  color: var(--text-primary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.currency-input-group input:focus {
+  outline: none;
+  box-shadow: none;
 }

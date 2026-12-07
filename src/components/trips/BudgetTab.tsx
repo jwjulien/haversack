@@ -20,8 +20,11 @@ import {
   computePastDestinationSpend,
   exportExpensesToCsv,
   formatCurrency,
+  formatMoneyInput,
+  getCurrencySymbol,
   nextExpenseStatus,
   normalizeCurrency,
+  parseMoneyInput,
   resolveExpenseHomeAmount,
   type AllowanceMode,
   type BudgetCategory,
@@ -186,10 +189,27 @@ export function BudgetTab(props: BudgetTabProps) {
     () => normalizeCurrency(expCurrency(), summary().homeCurrency) !== summary().homeCurrency,
   );
 
+  const currencyChoices = createMemo(() => {
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    const add = (code: string) => {
+      const norm = normalizeCurrency(code, '');
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        ordered.push(norm);
+      }
+    };
+    add(summary().homeCurrency);
+    for (const code of Object.keys(props.trip.exchange_rates)) add(code);
+    add(expCurrency());
+    for (const code of COMMON_CURRENCIES) add(code);
+    return ordered;
+  });
+
   const draftRatePreview = createMemo(() => {
-    const amt = Number(expAmount());
+    const amt = parseMoneyInput(expAmount());
     if (!Number.isFinite(amt) || amt <= 0) return null;
-    const manualHome = Number(expHomeAmount());
+    const manualHome = parseMoneyInput(expHomeAmount());
     return resolveExpenseHomeAmount(
       {
         amount: amt,
@@ -311,7 +331,7 @@ export function BudgetTab(props: BudgetTabProps) {
     setEditingCatId(cat.id);
     setCatName(cat.name);
     setCatMode(cat.allowance_mode);
-    setCatAmount(cat.allowance_amount !== null ? String(cat.allowance_amount) : '');
+    setCatAmount(cat.allowance_amount !== null ? cat.allowance_amount.toFixed(2) : '');
     focusField(catNameInput);
   };
 
@@ -322,7 +342,7 @@ export function BudgetTab(props: BudgetTabProps) {
     setError(null);
     setBusy(true);
     try {
-      const amountNum = catMode() === 'none' ? null : Number(catAmount() || '0');
+      const amountNum = catMode() === 'none' ? null : parseMoneyInput(catAmount() || '0');
       if (catMode() !== 'none' && (!Number.isFinite(amountNum) || (amountNum ?? 0) < 0)) {
         setError('Allowance amount must be zero or positive.');
         return;
@@ -397,9 +417,9 @@ export function BudgetTab(props: BudgetTabProps) {
     setExpTitle(exp.title);
     setExpCategory(exp.category);
     setExpStatus(exp.status);
-    setExpAmount(String(exp.amount));
+    setExpAmount(exp.amount.toFixed(2));
     setExpCurrency(exp.currency || summary().homeCurrency);
-    setExpHomeAmount(exp.home_amount !== null ? String(exp.home_amount) : '');
+    setExpHomeAmount(exp.home_amount !== null ? exp.home_amount.toFixed(2) : '');
     setExpDate(exp.date ?? '');
     setExpVisit(exp.visit ?? '');
     setExpNotes(exp.notes);
@@ -412,12 +432,12 @@ export function BudgetTab(props: BudgetTabProps) {
     const id = editingExpId();
     if (!id) return;
     setError(null);
-    const amountNum = Number(expAmount());
+    const amountNum = parseMoneyInput(expAmount());
     if (!Number.isFinite(amountNum) || amountNum < 0) {
       setError('Enter a valid amount.');
       return;
     }
-    const homeNum = expHomeAmount().trim() ? Number(expHomeAmount()) : null;
+    const homeNum = expHomeAmount().trim() ? parseMoneyInput(expHomeAmount()) : null;
     if (homeNum !== null && (!Number.isFinite(homeNum) || homeNum < 0)) {
       setError('Manual home amount must be zero or positive.');
       return;
@@ -551,8 +571,13 @@ export function BudgetTab(props: BudgetTabProps) {
             {formatCurrency(summary().bookedAndSpent, summary().homeCurrency)}
           </div>
           <div class="budget-stat-sub">
-            {formatCurrency(summary().bookedTotal, summary().homeCurrency)} booked ·{' '}
-            {formatCurrency(summary().spentTotal, summary().homeCurrency)} spent
+            <span class="budget-amt-booked">
+              {formatCurrency(summary().bookedTotal, summary().homeCurrency)} booked
+            </span>{' '}
+            ·{' '}
+            <span class="budget-amt-spent">
+              {formatCurrency(summary().spentTotal, summary().homeCurrency)} spent
+            </span>
           </div>
         </div>
 
@@ -809,14 +834,19 @@ export function BudgetTab(props: BudgetTabProps) {
               <Show when={catMode() !== 'none'}>
                 <div class="field">
                   <label>Amount ({summary().homeCurrency})</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="e.g. 120"
-                    value={catAmount()}
-                    onInput={(e) => setCatAmount(e.currentTarget.value)}
-                  />
+                  <div class="currency-input-group">
+                    <span class="currency-prefix-static" aria-hidden="true">
+                      {getCurrencySymbol(summary().homeCurrency)}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={catAmount()}
+                      onInput={(e) => setCatAmount(e.currentTarget.value)}
+                      onBlur={() => setCatAmount(formatMoneyInput(catAmount()))}
+                    />
+                  </div>
                 </div>
               </Show>
             </div>
@@ -902,9 +932,17 @@ export function BudgetTab(props: BudgetTabProps) {
                   </div>
                   <div class="budget-cat-sub">
                     <span>
-                      Est: {formatCurrency(row.estimated, summary().homeCurrency)} · Booked:{' '}
-                      {formatCurrency(row.booked, summary().homeCurrency)} · Spent:{' '}
-                      {formatCurrency(row.spent, summary().homeCurrency)}
+                      <span class="budget-amt-estimated">
+                        Est: {formatCurrency(row.estimated, summary().homeCurrency)}
+                      </span>
+                      {' · '}
+                      <span class="budget-amt-booked">
+                        Booked: {formatCurrency(row.booked, summary().homeCurrency)}
+                      </span>
+                      {' · '}
+                      <span class="budget-amt-spent">
+                        Spent: {formatCurrency(row.spent, summary().homeCurrency)}
+                      </span>
                     </span>
                     <span classList={{ 'budget-over-text': row.overBudget }}>
                       {row.remaining >= 0
@@ -1011,39 +1049,50 @@ export function BudgetTab(props: BudgetTabProps) {
               </div>
               <div class="field">
                 <label>Amount</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  placeholder="0.00"
-                  value={expAmount()}
-                  onInput={(e) => setExpAmount(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label>Currency</label>
-                <input
-                  type="text"
-                  maxLength={8}
-                  list="haversack-currency-codes"
-                  value={expCurrency()}
-                  onInput={(e) => setExpCurrency(e.currentTarget.value.toUpperCase())}
-                />
+                <div class="currency-input-group">
+                  <select
+                    class="currency-prefix-select"
+                    aria-label="Currency"
+                    value={normalizeCurrency(expCurrency(), summary().homeCurrency)}
+                    onChange={(e) => setExpCurrency(e.currentTarget.value)}
+                  >
+                    <For each={currencyChoices()}>
+                      {(code) => (
+                        <option value={code}>
+                          {getCurrencySymbol(code)} {code}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    placeholder="0.00"
+                    value={expAmount()}
+                    onInput={(e) => setExpAmount(e.currentTarget.value)}
+                    onBlur={() => setExpAmount(formatMoneyInput(expAmount()))}
+                  />
+                </div>
               </div>
               <Show when={isForeignDraft()}>
                 <div class="field">
                   <label>
                     Manual {summary().homeCurrency} Amount (optional)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="Leave blank to use trip rate"
-                    value={expHomeAmount()}
-                    onInput={(e) => setExpHomeAmount(e.currentTarget.value)}
-                  />
+                  <div class="currency-input-group">
+                    <span class="currency-prefix-static" aria-hidden="true">
+                      {getCurrencySymbol(summary().homeCurrency)}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Leave blank to use trip rate"
+                      value={expHomeAmount()}
+                      onInput={(e) => setExpHomeAmount(e.currentTarget.value)}
+                      onBlur={() => setExpHomeAmount(formatMoneyInput(expHomeAmount()))}
+                    />
+                  </div>
                   <Show when={draftRatePreview()}>
                     {(prev) => (
                       <span class="list-row-sub">
@@ -1278,7 +1327,13 @@ export function BudgetTab(props: BudgetTabProps) {
 
                     <div class="review-controls">
                       <div class="budget-expense-amount">
-                        <strong>
+                        <strong
+                          classList={{
+                            'budget-amt-estimated': exp.status === 'estimated',
+                            'budget-amt-booked': exp.status === 'booked',
+                            'budget-amt-spent': exp.status === 'spent',
+                          }}
+                        >
                           {resolved().amount !== null
                             ? formatCurrency(resolved().amount!, summary().homeCurrency)
                             : 'Rate needed'}

@@ -154,6 +154,50 @@ export function formatCurrency(amount: number, currency = DEFAULT_HOME_CURRENCY)
   }
 }
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  GBP: '£',
+  EUR: '€',
+  CAD: 'CA$',
+  MXN: 'MX$',
+  JPY: '¥',
+  AUD: 'A$',
+  NZD: 'NZ$',
+  CHF: 'CHF',
+  ISK: 'kr',
+};
+
+export function getCurrencySymbol(currency = DEFAULT_HOME_CURRENCY): string {
+  const code = normalizeCurrency(currency);
+  if (CURRENCY_SYMBOLS[code]) return CURRENCY_SYMBOLS[code];
+  try {
+    const part = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+      currencyDisplay: 'narrowSymbol',
+    })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency');
+    return part?.value || code;
+  } catch {
+    return code;
+  }
+}
+
+export function formatMoneyInput(raw: string): string {
+  const cleaned = raw.replace(/[,\s]/g, '').trim();
+  if (!cleaned) return '';
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num < 0) return raw;
+  return roundCents(num).toFixed(2);
+}
+
+export function parseMoneyInput(raw: string): number {
+  const cleaned = raw.replace(/[,\s]/g, '').trim();
+  if (!cleaned) return Number.NaN;
+  return Number(cleaned);
+}
+
 export function nextExpenseStatus(status: ExpenseStatus): ExpenseStatus {
   if (status === 'estimated') return 'booked';
   if (status === 'booked') return 'spent';
