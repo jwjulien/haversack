@@ -1,6 +1,7 @@
 import { A, useNavigate } from '@solidjs/router';
 import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
+import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { fetchCatalogData } from '@/lib/pb-catalog';
@@ -59,10 +60,12 @@ export function TripsPage() {
     focusField(nameInput);
   };
 
-  const toggleDestination = (destId: string) => {
-    setSelectedDestinations((prev) =>
-      prev.includes(destId) ? prev.filter((id) => id !== destId) : [...prev, destId],
-    );
+  const addDestinationId = (destId: string) => {
+    setSelectedDestinations((prev) => (prev.includes(destId) ? prev : [...prev, destId]));
+  };
+
+  const removeDestinationId = (destId: string) => {
+    setSelectedDestinations((prev) => prev.filter((id) => id !== destId));
   };
 
   const toggleMember = (userId: string) => {
@@ -262,20 +265,13 @@ export function TripsPage() {
             <Show when={loaded().destinations.length > 0}>
               <div class="editor-section">
                 <div class="section-label">Destinations (optional)</div>
-                <div class="chip-list">
-                  <For each={loaded().destinations}>
-                    {(d) => (
-                      <button
-                        type="button"
-                        class="chip"
-                        classList={{ active: selectedDestinations().includes(d.id) }}
-                        onClick={() => toggleDestination(d.id)}
-                      >
-                        {d.name}
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <DestinationPicker
+                  allDestinations={loaded().destinations}
+                  selectedIds={selectedDestinations()}
+                  disabled={busy()}
+                  onAdd={addDestinationId}
+                  onRemove={removeDestinationId}
+                />
               </div>
             </Show>
 

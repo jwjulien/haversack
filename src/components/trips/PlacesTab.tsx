@@ -1,8 +1,9 @@
 import { A, useNavigate } from '@solidjs/router';
-import { AlertTriangle, ArrowDown, ArrowUp, Calendar, MapPin, Plus, Trash2 } from 'lucide-solid';
+import { AlertTriangle, ArrowDown, ArrowUp, Calendar, Plus, Trash2 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import {
   buildTripRouteStops,
   categorizeDestinationSpots,
@@ -42,7 +43,6 @@ const GROUP_META: Array<{ key: SpotHistoryGroupKey; label: string }> = [
 
 export function PlacesTab(props: PlacesTabProps) {
   const navigate = useNavigate();
-  const [newDestName, setNewDestName] = createSignal('');
   const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
   const [visitDate, setVisitDate] = createSignal('');
   const [visitEndDate, setVisitEndDate] = createSignal('');
@@ -115,25 +115,39 @@ export function PlacesTab(props: PlacesTabProps) {
     }
   };
 
-  const toggleDestination = async (destId: string) => {
+  const handleAddDestId = async (destId: string) => {
+    if (props.trip.destinations.includes(destId)) return;
     setError(null);
     setBusy(true);
     try {
-      const next = props.trip.destinations.includes(destId)
-        ? props.trip.destinations.filter((id) => id !== destId)
-        : [...props.trip.destinations, destId];
-      await updateTrip(props.trip.id, { destinations: next });
+      await updateTrip(props.trip.id, {
+        destinations: [...props.trip.destinations, destId],
+      });
       await props.onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update trip destinations.');
+      setError(err instanceof Error ? err.message : 'Failed to link destination.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleQuickAddDest = async (e: SubmitEvent) => {
-    e.preventDefault();
-    const trimmed = newDestName().trim();
+  const handleRemoveDestId = async (destId: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await updateTrip(props.trip.id, {
+        destinations: props.trip.destinations.filter((id) => id !== destId),
+      });
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to unlink destination.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickAddDest = async (name: string) => {
+    const trimmed = name.trim();
     if (!trimmed) return;
     setError(null);
     setBusy(true);
@@ -147,7 +161,6 @@ export function PlacesTab(props: PlacesTabProps) {
       await updateTrip(props.trip.id, {
         destinations: [...props.trip.destinations, created.id],
       });
-      setNewDestName('');
       await props.onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create destination.');
@@ -238,37 +251,17 @@ export function PlacesTab(props: PlacesTabProps) {
       </Show>
 
       <div class="card editor-card">
-        <h3 class="card-title">Linked Destinations</h3>
-        <div class="chip-list">
-          <For each={props.destinations}>
-            {(d) => (
-              <button
-                type="button"
-                class="chip"
-                classList={{ active: linkedDestSet().has(d.id) }}
-                disabled={busy()}
-                onClick={() => void toggleDestination(d.id)}
-              >
-                <MapPin size={13} style={{ 'margin-right': '4px' }} />
-                {d.name}
-              </button>
-            )}
-          </For>
-        </div>
-
-        <form class="inline-form" onSubmit={handleQuickAddDest}>
-          <input
-            type="text"
-            class="text-input compact-input"
-            placeholder="Quick-create & link a new destination…"
-            value={newDestName()}
-            onInput={(e) => setNewDestName(e.currentTarget.value)}
-          />
-          <button type="submit" class="btn btn-sm" disabled={busy()}>
-            <Plus size={14} />
-            Add Destination
-          </button>
-        </form>
+        <h3 class="card-title">
+          Linked Destinations ({props.trip.destinations.length})
+        </h3>
+        <DestinationPicker
+          allDestinations={props.destinations}
+          selectedIds={props.trip.destinations}
+          disabled={busy()}
+          onAdd={handleAddDestId}
+          onRemove={handleRemoveDestId}
+          onQuickCreate={handleQuickAddDest}
+        />
       </div>
 
       <Show when={pastTripsToSameDestinations().length > 0}>
