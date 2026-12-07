@@ -301,7 +301,9 @@ export function PlacesTab(props: PlacesTabProps) {
             unmappedVisits={routeProjection().unmappedVisits}
             spotsById={spotsById()}
             onOpenSpot={(destId, spotId) =>
-              navigate(`/destinations?dest=${encodeURIComponent(destId)}&spot=${encodeURIComponent(spotId)}`)
+              navigate(
+                `/destinations/${encodeURIComponent(destId)}?spot=${encodeURIComponent(spotId)}`,
+              )
             }
           />
         </div>

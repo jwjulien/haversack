@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: 12a5c232-0115-4c5c-a5ae-8f2631421724
 modified_by: jared
-modified_on: "2026-12-06T16:29:00-05:00"
+modified_on: "2026-12-06T19:08:00-05:00"
 priority: high
 status: draft
 title: Destinations and Spots Library
@@ -34,7 +34,7 @@ Provides a persistent, browseable library of **Destinations** and **Spots** so u
 - Destinations and Spots are shared across authenticated users (same sharing model as the packing catalog).
 - Optional coordinate input provides an interactive pin-drop map widget (click/drag pin + explicit place-name search) kept in sync with a `"lat, lng"` text field; for Spots, the map pre-centers on the parent Destination's coordinates when available.
 - Global Destinations Map uses numbered marker clustering (`leaflet.markercluster`) and distinguishes visited Destinations from wishlist/unvisited ones.
-- Deep links (`/destinations?dest=<id>&spot=<id>`) select the target Destination and scroll to/highlight the target Spot.
+- Deep links (`/destinations/:id` and `/destinations/:id?spot=<spotId>`) open the dedicated Destination detail page with full browser Back/Forward history and automatically scroll to/highlight the target Spot.
 - Adding key-value `attributes` on a Spot auto-suggests existing keys from other Spots (prioritizing keys used in the same `category`) to encourage reuse without requiring a rigid schema.
 - Users can filter Spots by attribute key/value (e.g. `Hammocks = Yes`) in addition to category and stance.
 - Spots marked `avoid` are clearly visually distinguished as warnings so they stand out during future planning.
