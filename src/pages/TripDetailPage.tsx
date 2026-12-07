@@ -1,4 +1,4 @@
-import { A, useParams } from '@solidjs/router';
+import { A, useParams, useSearchParams } from '@solidjs/router';
 import { ArrowLeft, Calendar, Pencil, RefreshCw } from 'lucide-solid';
 import {
   For,
@@ -51,14 +51,24 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-type TripWorkspaceTab =
-  | 'places'
-  | 'journal'
-  | 'budget'
-  | 'packing'
-  | 'punch'
-  | 'regenerate'
-  | 'review';
+const TRIP_WORKSPACE_TABS = [
+  'places',
+  'journal',
+  'budget',
+  'packing',
+  'punch',
+  'regenerate',
+  'review',
+] as const;
+
+type TripWorkspaceTab = (typeof TRIP_WORKSPACE_TABS)[number];
+
+function parseTripWorkspaceTab(raw: string | string[] | undefined): TripWorkspaceTab {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  return (TRIP_WORKSPACE_TABS as readonly string[]).includes(val ?? '')
+    ? (val as TripWorkspaceTab)
+    : 'places';
+}
 
 async function fetchTripWorkspace(tripId: string) {
   const [
@@ -106,7 +116,12 @@ async function fetchTripWorkspace(tripId: string) {
 
 export function TripDetailPage() {
   const params = useParams<{ id: string }>();
-  const [activeTab, setActiveTab] = createSignal<TripWorkspaceTab>('places');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
+  const setActiveTab = (next: TripWorkspaceTab) => {
+    if (activeTab() === next) return;
+    setSearchParams({ tab: next === 'places' ? undefined : next });
+  };
   const [actionError, setActionError] = createSignal<string | null>(null);
 
   const [editingDetails, setEditingDetails] = createSignal(false);
