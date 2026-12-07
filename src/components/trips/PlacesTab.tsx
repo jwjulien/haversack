@@ -5,7 +5,6 @@ import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import {
-  buildTripRouteStops,
   categorizeDestinationSpots,
   type Destination,
   type Spot,
@@ -15,6 +14,7 @@ import {
   type VisitStatus,
   type VisitVerdict,
 } from '@/engine';
+import { buildTripDayRoutes } from '@/engine/map';
 import {
   createDestination,
   createVisit,
@@ -88,8 +88,8 @@ export function PlacesTab(props: PlacesTabProps) {
     categorizeDestinationSpots(spotsForTripDestinations(), priorVisits()),
   );
 
-  const routeProjection = createMemo(() =>
-    buildTripRouteStops(tripVisits(), spotsById(), destsById()),
+  const dayRoutesProjection = createMemo(() =>
+    buildTripDayRoutes(tripVisits(), spotsById(), destsById()),
   );
 
   const moveVisit = async (index: number, delta: -1 | 1) => {
@@ -297,8 +297,7 @@ export function PlacesTab(props: PlacesTabProps) {
         <div class="card editor-card">
           <h3 class="card-title">Itinerary &amp; Route Map</h3>
           <TripRouteMap
-            stops={routeProjection().mappedStops}
-            unmappedVisits={routeProjection().unmappedVisits}
+            routes={dayRoutesProjection()}
             spotsById={spotsById()}
             onOpenSpot={(destId, spotId) =>
               navigate(

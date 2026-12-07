@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDestinationMapPins,
   buildDestinationSpotPins,
+  buildTripDayRoutes,
   buildTripRouteStops,
   resolveSpotCoordinates,
 } from './map';
@@ -165,5 +166,128 @@ describe('map projection helpers', () => {
 
     const spotPins = buildDestinationSpotPins('d_islay', spots);
     expect(spotPins.map((p) => p.spot.id)).toEqual(['s_ardbeg']);
+  });
+
+  it('builds per-day home-base loops, respects check-in time, and handles transfer days', () => {
+    const extraSpots: Spot[] = [
+      ...spots,
+      makeSpot({
+        id: 's_hotel_a',
+        name: 'Hotel A',
+        destination: 'd_islay',
+        category: 'lodging',
+        latitude: 55.7,
+        longitude: -6.2,
+      }),
+      makeSpot({
+        id: 's_hotel_b',
+        name: 'Hotel B',
+        destination: 'd_burt',
+        category: 'lodging',
+        latitude: 45.5,
+        longitude: -84.7,
+      }),
+      makeSpot({
+        id: 's_pub',
+        name: 'Evening Pub',
+        destination: 'd_islay',
+        latitude: 55.71,
+        longitude: -6.21,
+      }),
+    ];
+    const sMap = new Map(extraSpots.map((s) => [s.id, s]));
+
+    const visits: Visit[] = [
+      // Stay at Hotel A from Sep 20 to Sep 22 (check-in at 15:00)
+      {
+        id: 'v_ha',
+        trip: 't1',
+        spot: 's_hotel_a',
+        status: 'visited',
+        date: '2026-09-20',
+        end_date: '2026-09-22',
+        time: '15:00',
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      // Day 1 morning stop BEFORE check-in (11:00)
+      {
+        id: 'v_d1_am',
+        trip: 't1',
+        spot: 's_ardbeg',
+        status: 'visited',
+        date: '2026-09-20',
+        end_date: null,
+        time: '11:00',
+        sort_order: 2,
+        verdict: null,
+        notes: '',
+      },
+      // Day 1 evening stop AFTER check-in (19:00)
+      {
+        id: 'v_d1_pm',
+        trip: 't1',
+        spot: 's_pub',
+        status: 'visited',
+        date: '2026-09-20',
+        end_date: null,
+        time: '19:00',
+        sort_order: 3,
+        verdict: null,
+        notes: '',
+      },
+      // Day 2 stay-in-place stop
+      {
+        id: 'v_d2',
+        trip: 't1',
+        spot: 's_bowmore',
+        status: 'visited',
+        date: '2026-09-21',
+        end_date: null,
+        time: '10:00',
+        sort_order: 4,
+        verdict: null,
+        notes: '',
+      },
+      // Day 3 transfer to Hotel B (Sep 22 to Sep 24, no time -> check-in first)
+      {
+        id: 'v_hb',
+        trip: 't1',
+        spot: 's_hotel_b',
+        status: 'planned',
+        date: '2026-09-22',
+        end_date: '2026-09-24',
+        time: null,
+        sort_order: 5,
+        verdict: null,
+        notes: '',
+      },
+    ];
+
+    const routes = buildTripDayRoutes(visits, sMap, destsById);
+    expect(routes.bases.map((b) => b.spot.id)).toEqual(['s_hotel_a', 's_hotel_b']);
+    expect(routes.days).toHaveLength(3);
+
+    // Day 1: Ardbeg (11:00) -> Hotel A (15:00) -> Pub (19:00) -> Hotel A (return)
+    expect(routes.days[0].polyline).toEqual([
+      [55.6406, -6.1084],
+      [55.7, -6.2],
+      [55.71, -6.21],
+      [55.7, -6.2],
+    ]);
+
+    // Day 2: Hotel A -> Bowmore -> Hotel A (clean loop)
+    expect(routes.days[1].polyline).toEqual([
+      [55.7, -6.2],
+      [55.7558, -6.2872],
+      [55.7, -6.2],
+    ]);
+
+    // Day 3 transfer: Hotel A -> Hotel B
+    expect(routes.days[2].polyline).toEqual([
+      [55.7, -6.2],
+      [45.5, -84.7],
+    ]);
   });
 });

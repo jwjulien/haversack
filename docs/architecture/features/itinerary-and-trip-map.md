@@ -7,7 +7,7 @@ depends_on:
 horizon: next
 id: 385e4a78-3a76-49c6-84ef-b9f216ce681a
 modified_by: jared
-modified_on: "2026-12-06T16:29:00-05:00"
+modified_on: "2026-12-06T20:07:00-05:00"
 priority: medium
 status: draft
 title: Itinerary and Trip Map
@@ -33,7 +33,7 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 
 ## Behavior
 
-- Uses Leaflet with theme-matched Carto Voyager / Dark Matter tiles (plus an optional OpenStreetMap layer toggle) and numbered point-to-point polylines in V1 so routes work across roads, ferries, and flights without external routing APIs.
+- Uses Leaflet with keyless OpenStreetMap tiles (plus dark-mode filter toggle) and per-day color-coded **home-base loops** anchored to active multi-night or `lodging` stays (respecting explicit check-in `time`, defaulting to check-in first when unset) alongside a Day Filter bar (`All Days`, `Bases Only`, `Day 1..N`).
 - Multi-night Visits (`end_date` set, such as hotel or campsite stays) display as spanning lodging headers/badges across each covered day rather than duplicating a single-day activity row.
 - Visits without coordinates on either the Spot or its Destination are listed in a small "Not mapped" notice rather than failing silently.
 - Updating Visit dates or order updates the Trip Map immediately.

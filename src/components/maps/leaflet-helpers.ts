@@ -59,14 +59,29 @@ export function createSpotPinIcon(stance: SpotStance): L.DivIcon {
   });
 }
 
-export function createRouteStopIcon(stopNumber: number, isVisited: boolean): L.DivIcon {
+export function createRouteStopIcon(
+  stopNumber: number,
+  isVisited: boolean,
+  color?: string,
+): L.DivIcon {
   const cls = isVisited ? 'hs-stop-pin hs-stop-visited' : 'hs-stop-pin hs-stop-planned';
+  const styleAttr = color ? ` style="background:${color}"` : '';
   return L.divIcon({
     className: 'hs-pin-wrapper',
-    html: `<span class="${cls}">${stopNumber}</span>`,
+    html: `<span class="${cls}"${styleAttr}>${stopNumber}</span>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
     popupAnchor: [0, -14],
+  });
+}
+
+export function createBasePinIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'hs-pin-wrapper',
+    html: '<span class="hs-base-pin" title="Home Base">⌂</span>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15],
   });
 }
 
