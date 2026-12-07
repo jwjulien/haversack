@@ -430,6 +430,36 @@ input:focus-visible {
   color: var(--text-primary);
 }
 
+.field input[type='file'] {
+  min-height: 44px;
+  padding: 6px 10px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.field input[type='file']::file-selector-button {
+  height: 30px;
+  margin-right: 12px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.field input[type='file']::file-selector-button:hover {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+}
+
 .form-error {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
