@@ -1,4 +1,5 @@
 import type { LegacyImportPlan } from '@/engine';
+import { listTripPhotos, uploadTripPhoto } from './pb-journal';
 import {
   createDestination,
   createSpot,
@@ -8,11 +9,19 @@ import {
   listVisits,
 } from './pb-places';
 import { createTripWithEntries, listTrips } from './pb-trips';
+import { pb } from './pocketbase';
 
 export interface ImportProgress {
   step: string;
   done: number;
   total: number;
+}
+
+export interface ExecuteLegacyImportOptions {
+  /** Local File objects keyed by lowercase basename (e.g. `20250103_215902482210.jpeg`). */
+  photoFiles?: Map<string, File>;
+  /** Resize & EXIF-orient photos to max 2048px JPEG via `preparePhotoForUpload`. Default: true. */
+  resizePhotos?: boolean;
 }
 
 export interface LegacyImportResult {
@@ -21,48 +30,93 @@ export interface LegacyImportResult {
     spots: number;
     trips: number;
     visits: number;
+    photos: number;
   };
   skippedExisting: {
     destinations: number;
     spots: number;
     trips: number;
     visits: number;
+    photos: number;
   };
+  missingPhotoFiles: number;
+  failedPhotos: Array<{ filename: string; error: string }>;
+}
+
+function stripExtension(filename: string): string {
+  return filename.replace(/\.[^.]+$/, '').toLowerCase();
+}
+
+function photoMatchesStem(storedFilename: string, legacyStem: string): boolean {
+  const lower = storedFilename.toLowerCase();
+  return lower.startsWith(`${legacyStem}_`) || lower.startsWith(`${legacyStem}.`);
+}
+
+async function uploadRawTripPhoto(payload: {
+  trip: string;
+  visit: string;
+  file: File;
+  caption: string;
+}): Promise<void> {
+  const form = new FormData();
+  form.append('trip', payload.trip);
+  form.append('visit', payload.visit);
+  form.append('file', payload.file);
+  form.append('caption', payload.caption.trim());
+  await pb.collection('trip_photos').create(form, { requestKey: null });
 }
 
 /**
  * Executes a LegacyImportPlan idempotently against PocketBase.
- * Reuses existing records matched by normalized name / trip+start / trip+spot+date.
+ * Reuses existing records matched by normalized name / trip+start / trip+spot+date / photo stem.
  */
 export async function executeLegacyImport(
   plan: LegacyImportPlan,
   memberIds: string[],
   onProgress?: (progress: ImportProgress) => void,
+  importOpts?: ExecuteLegacyImportOptions,
 ): Promise<LegacyImportResult> {
   if (memberIds.length === 0) {
     throw new Error('Select at least one household member for imported trips.');
   }
 
+  const photoFiles = importOpts?.photoFiles;
+  const resizePhotos = importOpts?.resizePhotos ?? true;
+  const hasPhotoFolder = Boolean(photoFiles && photoFiles.size > 0);
+  const photoWorkCount = hasPhotoFolder ? plan.photos.length : 0;
+
   const totalOps =
-    plan.destinations.length + plan.spots.length + plan.trips.length + plan.visits.length;
+    plan.destinations.length +
+    plan.spots.length +
+    plan.trips.length +
+    plan.visits.length +
+    photoWorkCount;
   let doneOps = 0;
   const tick = (step: string) => {
     doneOps++;
     onProgress?.({ step, done: doneOps, total: Math.max(1, totalOps) });
   };
 
-  onProgress?.({ step: 'Checking existing PocketBase records…', done: 0, total: Math.max(1, totalOps) });
+  onProgress?.({
+    step: 'Checking existing PocketBase records…',
+    done: 0,
+    total: Math.max(1, totalOps),
+  });
 
-  const [existingDests, existingSpots, existingTrips, existingVisits] = await Promise.all([
-    listDestinations(),
-    listSpots(),
-    listTrips(),
-    listVisits(),
-  ]);
+  const [existingDests, existingSpots, existingTrips, existingVisits, existingPhotos] =
+    await Promise.all([
+      listDestinations(),
+      listSpots(),
+      listTrips(),
+      listVisits(),
+      hasPhotoFolder ? listTripPhotos() : Promise.resolve([]),
+    ]);
 
   const result: LegacyImportResult = {
-    created: { destinations: 0, spots: 0, trips: 0, visits: 0 },
-    skippedExisting: { destinations: 0, spots: 0, trips: 0, visits: 0 },
+    created: { destinations: 0, spots: 0, trips: 0, visits: 0, photos: 0 },
+    skippedExisting: { destinations: 0, spots: 0, trips: 0, visits: 0, photos: 0 },
+    missingPhotoFiles: 0,
+    failedPhotos: [],
   };
 
   // 1. Destinations
@@ -170,8 +224,9 @@ export async function executeLegacyImport(
   }
 
   // 4. Visits
-  const existingVisitKeys = new Set(
-    existingVisits.map((v) => `${v.trip}::${v.spot}::${v.date ?? ''}::${v.sort_order}`),
+  const visitIdByKey = new Map<string, string>();
+  const existingVisitIdByDedupe = new Map(
+    existingVisits.map((v) => [`${v.trip}::${v.spot}::${v.date ?? ''}::${v.sort_order}`, v.id]),
   );
 
   for (const v of plan.visits) {
@@ -183,10 +238,12 @@ export async function executeLegacyImport(
     }
 
     const dedupeKey = `${tripId}::${spotId}::${v.date ?? ''}::${v.sort_order}`;
-    if (existingVisitKeys.has(dedupeKey)) {
+    const existingId = existingVisitIdByDedupe.get(dedupeKey);
+    if (existingId) {
+      visitIdByKey.set(v.key, existingId);
       result.skippedExisting.visits++;
     } else {
-      await createVisit({
+      const created = await createVisit({
         trip: tripId,
         spot: spotId,
         status: 'visited',
@@ -197,10 +254,90 @@ export async function executeLegacyImport(
         verdict: null,
         notes: v.notes,
       });
-      existingVisitKeys.add(dedupeKey);
+      visitIdByKey.set(v.key, created.id);
+      existingVisitIdByDedupe.set(dedupeKey, created.id);
       result.created.visits++;
     }
     tick('Visits');
+  }
+
+  // 5. Photos (optional, when a local folder was selected)
+  if (hasPhotoFolder && photoFiles) {
+    // Group existing stored filenames by `${tripId}::${visitId}`
+    const existingPhotoFilesByTarget = new Map<string, string[]>();
+    for (const p of existingPhotos) {
+      const targetKey = `${p.trip}::${p.visit ?? ''}`;
+      const list = existingPhotoFilesByTarget.get(targetKey) ?? [];
+      list.push(p.file);
+      existingPhotoFilesByTarget.set(targetKey, list);
+    }
+
+    const queue = [...plan.photos];
+    let cursor = 0;
+    const CONCURRENCY = 3;
+
+    const worker = async () => {
+      while (true) {
+        const idx = cursor++;
+        if (idx >= queue.length) break;
+        const p = queue[idx];
+
+        const tripId = tripIdByKey.get(p.tripKey);
+        const visitId = visitIdByKey.get(p.visitKey);
+        const file = photoFiles.get(p.filename.toLowerCase());
+
+        if (!tripId || !visitId) {
+          tick(`Photos (${p.filename})`);
+          continue;
+        }
+        if (!file) {
+          result.missingPhotoFiles++;
+          tick(`Photos (${p.filename})`);
+          continue;
+        }
+
+        const targetKey = `${tripId}::${visitId}`;
+        const stem = stripExtension(p.filename);
+        const existingList = existingPhotoFilesByTarget.get(targetKey) ?? [];
+
+        if (existingList.some((stored) => photoMatchesStem(stored, stem))) {
+          result.skippedExisting.photos++;
+          tick(`Photos (${p.filename})`);
+          continue;
+        }
+
+        try {
+          if (resizePhotos) {
+            await uploadTripPhoto({
+              trip: tripId,
+              visit: visitId,
+              file,
+              caption: p.caption,
+            });
+          } else {
+            await uploadRawTripPhoto({
+              trip: tripId,
+              visit: visitId,
+              file,
+              caption: p.caption,
+            });
+          }
+          existingList.push(`${stem}_uploaded.jpg`);
+          existingPhotoFilesByTarget.set(targetKey, existingList);
+          result.created.photos++;
+        } catch (err) {
+          result.failedPhotos.push({
+            filename: p.filename,
+            error: err instanceof Error ? err.message : 'Upload failed',
+          });
+        }
+        tick(`Photos (${p.filename})`);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, queue.length) }, () => worker()),
+    );
   }
 
   return result;

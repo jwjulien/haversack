@@ -180,7 +180,7 @@ export async function uploadTripPhoto(payload: {
   form.append('file', prepared);
   form.append('caption', payload.caption?.trim() ?? '');
 
-  const rec = await pb.collection('trip_photos').create(form);
+  const rec = await pb.collection('trip_photos').create(form, { requestKey: null });
   return mapTripPhoto(rec);
 }
 
