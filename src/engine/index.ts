@@ -11,3 +11,4 @@ export * from './places';
 export * from './map';
 export * from './legacy-import';
 export * from './timeline';
+export * from './gallery';

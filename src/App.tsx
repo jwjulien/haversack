@@ -4,6 +4,8 @@ import { RequireAuth } from '@/components/RequireAuth';
 import { CatalogPage } from '@/pages/CatalogPage';
 import { DestinationDetailPage } from '@/pages/DestinationDetailPage';
 import { DestinationsPage } from '@/pages/DestinationsPage';
+import { GalleryPage } from '@/pages/GalleryPage';
+import { ListsLayout } from '@/pages/ListsLayout';
 import { LoginPage } from '@/pages/LoginPage';
 import { ModulesPage } from '@/pages/ModulesPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -49,29 +51,23 @@ export function App() {
         )}
       />
       <Route
-        path="/catalog"
+        path="/gallery"
         component={() => (
           <RequireAuth>
-            <CatalogPage />
+            <GalleryPage />
           </RequireAuth>
         )}
       />
-      <Route
-        path="/modules"
-        component={() => (
-          <RequireAuth>
-            <ModulesPage />
-          </RequireAuth>
-        )}
-      />
-      <Route
-        path="/rules"
-        component={() => (
-          <RequireAuth>
-            <RulesPage />
-          </RequireAuth>
-        )}
-      />
+      <Route path="/lists" component={ListsLayout}>
+        <Route path="/" component={() => <Navigate href="/lists/catalog" />} />
+        <Route path="/catalog" component={CatalogPage} />
+        <Route path="/modules" component={ModulesPage} />
+        <Route path="/rules" component={RulesPage} />
+      </Route>
+      {/* Legacy top-level redirects */}
+      <Route path="/catalog" component={() => <Navigate href="/lists/catalog" />} />
+      <Route path="/modules" component={() => <Navigate href="/lists/modules" />} />
+      <Route path="/rules" component={() => <Navigate href="/lists/rules" />} />
       <Route
         path="/settings"
         component={() => (

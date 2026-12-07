@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: 4180fc5c-5902-4942-b72f-06ea43c4cc26
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-06T22:48:00-05:00"
 priority: medium
 status: draft
 title: PWA Shell and Install
@@ -28,7 +28,7 @@ Packages the Vite + SolidJS + TSX frontend as an installable Progressive Web App
 
 - Web app manifest (`manifest.webmanifest`) defines app name, icons (192px, 512px, maskable), `display: "standalone"`, and dark-mode-friendly theme colors.
 - Service worker caches static app-shell assets (HTML, JS, CSS, icons) only; API calls to PocketBase go directly to the network and display a clear offline banner if unreachable.
-- Mobile-first layout uses bottom tab navigation on narrow screens and a collapsible sidebar on desktop.
+- Mobile-first layout uses bottom tab navigation on narrow screens and a collapsible sidebar on desktop, with four top-level sections: **Trips** (`/trips`), **Places** (`/destinations`), **Gallery** (`/gallery`), and **Lists** (`/lists/*`, housing Catalog, Modules, and Rules & Order Form), plus a subtle **Settings** link.
 
 ## Acceptance Criteria
 

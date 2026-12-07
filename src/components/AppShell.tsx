@@ -1,15 +1,14 @@
 import { A, type RouteSectionProps } from '@solidjs/router';
 import {
+  ClipboardList,
   Compass,
-  Layers,
+  Images,
   LogIn,
   LogOut,
   MapPin,
-  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
-  SlidersHorizontal,
 } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
 import { createOnlineStatus } from '@/lib/network';
@@ -20,9 +19,8 @@ import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
 const NAV_ITEMS = [
   { href: '/trips', label: 'Trips', icon: Compass },
   { href: '/destinations', label: 'Places', icon: MapPin },
-  { href: '/catalog', label: 'Catalog', icon: Package },
-  { href: '/modules', label: 'Modules', icon: Layers },
-  { href: '/rules', label: 'Rules', icon: SlidersHorizontal },
+  { href: '/gallery', label: 'Gallery', icon: Images },
+  { href: '/lists', label: 'Lists', icon: ClipboardList },
 ] as const;
 
 export function AppShell(props: RouteSectionProps) {

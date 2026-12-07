@@ -1,0 +1,210 @@
+import { A } from '@solidjs/router';
+import { Calendar, ChevronLeft, ChevronRight, Compass, MapPin, Trash2, X } from 'lucide-solid';
+import { Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import type { EnrichedGalleryPhoto } from '@/engine';
+import { deleteTripPhoto, getPhotoUrl, updatePhotoCaption } from '@/lib/pb-journal';
+
+export interface GalleryLightboxProps {
+  photos: EnrichedGalleryPhoto[];
+  activeIndex: number | null;
+  fileToken: string;
+  onIndexChange: (index: number | null) => void;
+  onChanged?: () => Promise<void>;
+}
+
+export function GalleryLightbox(props: GalleryLightboxProps) {
+  const [editingCaption, setEditingCaption] = createSignal('');
+  const [saving, setSaving] = createSignal(false);
+
+  const activeItem = () => {
+    const idx = props.activeIndex;
+    if (idx === null) return null;
+    return props.photos[idx] ?? null;
+  };
+
+  createEffect(() => {
+    const item = activeItem();
+    setEditingCaption(item?.photo.caption ?? '');
+  });
+
+  const close = () => props.onIndexChange(null);
+
+  const step = (delta: -1 | 1) => {
+    const idx = props.activeIndex;
+    if (idx === null || props.photos.length === 0) return;
+    const next = (idx + delta + props.photos.length) % props.photos.length;
+    props.onIndexChange(next);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (props.activeIndex === null) return;
+    // Ignore arrow keys while typing in the caption input
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (e.key === 'Escape') close();
+      return;
+    }
+    if (e.key === 'Escape') close();
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleKeyDown);
+    onCleanup(() => window.removeEventListener('keydown', handleKeyDown));
+  }
+
+  const handleSaveCaption = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const item = activeItem();
+    if (!item) return;
+    setSaving(true);
+    try {
+      await updatePhotoCaption(item.photo.id, editingCaption());
+      await props.onChanged?.();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    const item = activeItem();
+    if (!item) return;
+    if (!window.confirm('Delete this photo permanently?')) return;
+    setSaving(true);
+    try {
+      await deleteTripPhoto(item.photo.id);
+      close();
+      await props.onChanged?.();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Show when={activeItem()}>
+      {(item) => {
+        const placeHref = () => {
+          const destId = item().destinationId;
+          if (!destId) return null;
+          const spotId = item().spotId;
+          return spotId ? `/destinations/${destId}?spot=${spotId}` : `/destinations/${destId}`;
+        };
+
+        const placeLabel = () => {
+          const s = item().spotName;
+          const d = item().destinationName;
+          if (s && d && s !== d) return `${s} (${d})`;
+          return d ?? s ?? null;
+        };
+
+        return (
+          <div class="lightbox-backdrop" role="dialog" aria-modal="true" onClick={close}>
+            <div class="lightbox-panel" onClick={(e) => e.stopPropagation()}>
+              <div class="lightbox-topbar">
+                <div class="chip-list" style={{ 'align-items': 'center' }}>
+                  <span class="list-row-sub">
+                    {(props.activeIndex ?? 0) + 1} / {props.photos.length}
+                  </span>
+                  <A
+                    href={`/trips/${item().tripId}`}
+                    class="pill"
+                    style={{ 'text-decoration': 'none' }}
+                    onClick={close}
+                  >
+                    <Compass size={13} />
+                    {item().tripName}
+                  </A>
+                  <Show when={placeHref() && placeLabel()}>
+                    <A
+                      href={placeHref()!}
+                      class="pill"
+                      style={{ 'text-decoration': 'none' }}
+                      onClick={close}
+                    >
+                      <MapPin size={13} />
+                      {placeLabel()}
+                    </A>
+                  </Show>
+                  <Show when={item().date}>
+                    {(d) => (
+                      <span class="pill">
+                        <Calendar size={13} />
+                        {d()}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+
+                <div class="header-actions">
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    title="Delete photo"
+                    aria-label="Delete photo"
+                    disabled={saving()}
+                    onClick={() => void handleDelete()}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    title="Close"
+                    aria-label="Close lightbox"
+                    onClick={close}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div class="lightbox-stage">
+                <Show when={props.photos.length > 1}>
+                  <button
+                    type="button"
+                    class="icon-btn lightbox-nav"
+                    aria-label="Previous photo"
+                    onClick={() => step(-1)}
+                  >
+                    <ChevronLeft size={22} />
+                  </button>
+                </Show>
+
+                <img
+                  src={getPhotoUrl(item().photo, props.fileToken, '1200x0')}
+                  alt={item().photo.caption || item().spotName || item().tripName}
+                  class="lightbox-img"
+                />
+
+                <Show when={props.photos.length > 1}>
+                  <button
+                    type="button"
+                    class="icon-btn lightbox-nav"
+                    aria-label="Next photo"
+                    onClick={() => step(1)}
+                  >
+                    <ChevronRight size={22} />
+                  </button>
+                </Show>
+              </div>
+
+              <form class="inline-form" onSubmit={handleSaveCaption}>
+                <input
+                  type="text"
+                  class="text-input compact-input"
+                  placeholder="Add a caption…"
+                  value={editingCaption()}
+                  onInput={(e) => setEditingCaption(e.currentTarget.value)}
+                />
+                <button type="submit" class="btn btn-primary btn-sm" disabled={saving()}>
+                  {saving() ? 'Saving…' : 'Save Caption'}
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }}
+    </Show>
+  );
+}
