@@ -960,6 +960,16 @@ input:focus-visible {
   margin-top: 2px;
 }
 
+.spot-picker-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
 .trip-card {
   display: flex;
   flex-direction: column;
@@ -1123,6 +1133,33 @@ input:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.visit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.visit-row:last-child {
+  border-bottom: none;
+}
+
+.visit-row-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.visit-row-notes {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
 }
 
 /* Interactive Maps & Coordinate Picker */

@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 0baba242-3211-43e9-a99f-1bb79b0f89e2
 modified_by: jared
-modified_on: "2026-12-07T19:12:00-05:00"
+modified_on: "2026-12-07T22:02:00-05:00"
 priority: high
 status: draft
 title: Trip Notes and Visit History
@@ -29,10 +29,11 @@ Gives every Trip a rich Markdown **Notes** workspace across all lifecycle stages
 
 1. User creates an undated `idea` Trip (e.g. `Hawaii`) or a dated `planning` Trip (e.g. `2026 Burt Lake Camping`) and attaches one or more **Destinations**.
 2. On the trip's **Overview / Notes** tab, the user writes and previews Markdown prose at any stage.
-3. On the trip's **Places / Visits** tab, Haversack displays:
-   - **Past Visits to these Destinations:** quick links to earlier Trips and their notes.
-   - **Destination Spots:** saved recommendations grouped by *Untried*, *Favorites (`repeat`)*, *Done Once*, and *Warnings (`avoid`)*, with prior Visit verdicts/notes visible inline.
-4. User clicks **Add to Trip** on any Spot to create a `planned` **Visit** (or creates a new Spot and Visit in one step).
+3. On the trip's **Places & Visits** tab, Haversack follows a streamlined trip-planning flow:
+   - **Destinations:** link one or more Destinations to the Trip (clicking any Destination chip opens its full details and complete trip history under **Places**).
+   - **Visits:** manage the Trip's planned and logged Visits (reorder, set dates/times, mark `visited`/`skipped`, record `verdict`, add notes and photos), with an on-demand **Add Spots** browser right in the Visits header that surfaces saved Spots from linked Destinations grouped by *Favorites (`repeat`)*, *Untried*, *Done Once*, and *Warnings (`avoid`)* (clearly marking Spots already on the Trip).
+   - **Itinerary & Route Map:** collapsible route visualization for mapped Visits.
+4. User clicks **Add** on any Spot in the Add Spots browser to create a `planned` **Visit**.
 5. During or after the trip, the user marks each Visit as `visited` or `skipped`, picks a `verdict` (`repeat` | `once` | `skip_next_time`), and logs Visit notes.
 
 ## Behavior
@@ -46,7 +47,7 @@ Gives every Trip a rich Markdown **Notes** workspace across all lifecycle stages
 ## Acceptance Criteria
 
 - [ ] Users can create undated `idea` Trips, edit Markdown `Trip.notes` in any status, and later promote an `idea` Trip to `planning` by adding dates.
-- [ ] Linking a Destination to a Trip displays previous Trips to that Destination and surfaces all saved Spots with their prior Visit verdicts and notes.
+- [ ] Linking a Destination to a Trip lets the user open that Destination's full details/trip history in one click and browse its saved Spots (with prior Visit verdicts and notes) via the Add Spots picker.
 - [ ] Users can add Spots to a Trip as `planned` Visits, then mark them `visited` or `skipped` with a `verdict` and Markdown notes.
 - [ ] Multiple Trips visiting the same Destination preserve independent Visit notes per trip while displaying combined visit history on the Spot.
 - [ ] Spot titles and Destination badges in the Trip view navigate directly to the corresponding Destination or highlighted Spot under Places.
