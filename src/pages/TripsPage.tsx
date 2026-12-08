@@ -1,5 +1,5 @@
 import { A, useNavigate } from '@solidjs/router';
-import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
+import { Calendar, ChevronRight, Plus, RefreshCw, Search, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
@@ -9,7 +9,6 @@ import { fetchCatalogData } from '@/lib/pb-catalog';
 import { listDestinations } from '@/lib/pb-places';
 import {
   createTripWithEntries,
-  deleteTrip,
   listTrips,
   subscribeToTrips,
   type TripRecord,
@@ -35,6 +34,7 @@ export function TripsPage() {
   });
 
   const [statusFilter, setStatusFilter] = createSignal<'upcoming' | 'idea' | 'done' | 'all'>('all');
+  const [tripSearch, setTripSearch] = createSignal('');
   const [showNewForm, setShowNewForm] = createSignal(false);
   const [name, setName] = createSignal('');
   const [status, setStatus] = createSignal<TripStatus>('planning');
@@ -125,19 +125,6 @@ export function TripsPage() {
     }
   };
 
-  const handleDeleteTrip = async (trip: TripRecord) => {
-    setError(null);
-    setBusy(true);
-    try {
-      await deleteTrip(trip.id);
-      await refetch();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete trip.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const setupNameFor = (setupId: string | null) => {
     if (!setupId) return null;
     return data()?.snapshot.setups.find((s) => s.id === setupId)?.name ?? null;
@@ -146,9 +133,27 @@ export function TripsPage() {
   const filteredTrips = createMemo(() => {
     const trips = data()?.trips ?? [];
     const f = statusFilter();
-    if (f === 'all') return trips;
-    if (f === 'upcoming') return trips.filter((t) => t.status === 'planning' || t.status === 'active');
-    return trips.filter((t) => t.status === f);
+    const q = tripSearch().trim().toLowerCase();
+    return trips.filter((t) => {
+      if (f === 'upcoming' && t.status !== 'planning' && t.status !== 'active') return false;
+      if (f !== 'all' && f !== 'upcoming' && t.status !== f) return false;
+      if (q && !t.name.toLowerCase().includes(q) && !t.notes.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  });
+
+  const groupedTrips = createMemo(() => {
+    const groups = new Map<string, TripRecord[]>();
+    for (const trip of filteredTrips()) {
+      const yearMatch = /^(\d{4})/.exec(trip.start ?? '');
+      const label = yearMatch ? yearMatch[1] : 'Undated / Ideas';
+      const arr = groups.get(label) ?? [];
+      arr.push(trip);
+      groups.set(label, arr);
+    }
+    return Array.from(groups.entries()).map(([label, trips]) => ({ label, trips }));
   });
 
   return (
@@ -332,90 +337,114 @@ export function TripsPage() {
               </div>
             }
           >
-            <div class="filter-group" style={{ 'margin-bottom': '16px' }} role="group" aria-label="Filter trips by status">
-              <button
-                type="button"
-                class="chip"
-                classList={{ active: statusFilter() === 'all' }}
-                onClick={() => setStatusFilter('all')}
-              >
-                All ({loaded().trips.length})
-              </button>
-              <button
-                type="button"
-                class="chip"
-                classList={{ active: statusFilter() === 'upcoming' }}
-                onClick={() => setStatusFilter('upcoming')}
-              >
-                Planning &amp; Active (
-                {loaded().trips.filter((t) => t.status === 'planning' || t.status === 'active').length}
-                )
-              </button>
-              <button
-                type="button"
-                class="chip"
-                classList={{ active: statusFilter() === 'idea' }}
-                onClick={() => setStatusFilter('idea')}
-              >
-                Ideas ({loaded().trips.filter((t) => t.status === 'idea').length})
-              </button>
-              <button
-                type="button"
-                class="chip"
-                classList={{ active: statusFilter() === 'done' }}
-                onClick={() => setStatusFilter('done')}
-              >
-                Past / Done ({loaded().trips.filter((t) => t.status === 'done').length})
-              </button>
+            <div class="toolbar" style={{ 'margin-bottom': '16px' }}>
+              <div class="search-wrap">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  class="search-input"
+                  placeholder={`Search ${loaded().trips.length} trips…`}
+                  value={tripSearch()}
+                  onInput={(e) => setTripSearch(e.currentTarget.value)}
+                />
+              </div>
+              <div class="filter-group" role="group" aria-label="Filter trips by status">
+                <button
+                  type="button"
+                  class="chip"
+                  classList={{ active: statusFilter() === 'all' }}
+                  onClick={() => setStatusFilter('all')}
+                >
+                  All ({loaded().trips.length})
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  classList={{ active: statusFilter() === 'upcoming' }}
+                  onClick={() => setStatusFilter('upcoming')}
+                >
+                  Planning &amp; Active (
+                  {loaded().trips.filter((t) => t.status === 'planning' || t.status === 'active').length}
+                  )
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  classList={{ active: statusFilter() === 'idea' }}
+                  onClick={() => setStatusFilter('idea')}
+                >
+                  Ideas ({loaded().trips.filter((t) => t.status === 'idea').length})
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  classList={{ active: statusFilter() === 'done' }}
+                  onClick={() => setStatusFilter('done')}
+                >
+                  Past / Done ({loaded().trips.filter((t) => t.status === 'done').length})
+                </button>
+              </div>
             </div>
 
             <Show
               when={filteredTrips().length > 0}
-              fallback={<div class="card empty-state">No trips in this category.</div>}
+              fallback={<div class="card empty-state">No trips match your current filter.</div>}
             >
-              <div class="card-grid">
-                <For each={filteredTrips()}>
-                {(trip) => (
-                  <article class="card trip-card">
-                    <div class="trip-card-top">
-                      <span class="badge" style={{ 'margin-bottom': 0 }}>
-                        {trip.status}
-                      </span>
-                      <button
-                        type="button"
-                        class="icon-btn"
-                        title="Delete trip"
-                        aria-label={`Delete ${trip.name}`}
-                        disabled={busy()}
-                        onClick={() => void handleDeleteTrip(trip)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-
-                    <A href={`/trips/${trip.id}`} class="trip-card-link">
-                      <h2 class="card-title">{trip.name}</h2>
-                      <div class="trip-meta">
-                        <span class="trip-meta-item">
-                          <Calendar size={14} aria-hidden="true" />
-                          {trip.start
-                            ? `${trip.start}${trip.end ? ` → ${trip.end}` : ''}`
-                            : 'Dates TBD'}
-                          <TimeAgoBadge date={trip.start} endDate={trip.end} />
-                        </span>
-                        <span class="trip-meta-item">
-                          <Users size={14} aria-hidden="true" />
-                          {trip.members.length} member{trip.members.length === 1 ? '' : 's'}
-                        </span>
+              <div class="trip-year-stack">
+                <For each={groupedTrips()}>
+                  {(group) => (
+                    <section class="trip-year-group">
+                      <div class="section-label">
+                        {group.label} ({group.trips.length})
                       </div>
-                      <Show when={setupNameFor(trip.setup)}>
-                        {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
-                      </Show>
-                    </A>
-                  </article>
-                )}
-              </For>
-            </div>
+                      <div class="list-stack">
+                        <For each={group.trips}>
+                          {(trip) => (
+                            <A href={`/trips/${trip.id}`} class="list-row selectable-row">
+                              <div class="list-row-main">
+                                <div class="list-row-title-line">
+                                  <span class="list-row-title">{trip.name}</span>
+                                  <span
+                                    class="pill"
+                                    classList={{
+                                      'pill-accent':
+                                        trip.status === 'planning' || trip.status === 'active',
+                                      'pill-warm': trip.status === 'idea',
+                                    }}
+                                  >
+                                    {trip.status}
+                                  </span>
+                                  <Show when={setupNameFor(trip.setup)}>
+                                    {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
+                                  </Show>
+                                </div>
+                                <div class="list-row-sub trip-row-meta">
+                                  <span class="trip-meta-item">
+                                    <Calendar size={13} aria-hidden="true" />
+                                    {trip.start
+                                      ? `${trip.start}${trip.end ? ` → ${trip.end}` : ''}`
+                                      : 'Dates TBD'}
+                                  </span>
+                                  <TimeAgoBadge date={trip.start} endDate={trip.end} />
+                                  <span class="trip-meta-item">
+                                    <Users size={13} aria-hidden="true" />
+                                    {trip.members.length} member{trip.members.length === 1 ? '' : 's'}
+                                  </span>
+                                </div>
+                              </div>
+                              <ChevronRight
+                                size={16}
+                                style={{ color: 'var(--text-muted)', 'flex-shrink': 0 }}
+                                aria-hidden="true"
+                              />
+                            </A>
+                          )}
+                        </For>
+                      </div>
+                    </section>
+                  )}
+                </For>
+              </div>
             </Show>
           </Show>
         )}

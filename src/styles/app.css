@@ -761,6 +761,11 @@ input:focus-visible {
   color: var(--accent-warm);
 }
 
+.pill-accent {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
 .pill-danger {
   background: var(--danger-soft);
   color: var(--danger);
@@ -922,6 +927,37 @@ input:focus-visible {
 
 .back-link:hover {
   color: var(--text-primary);
+}
+
+.btn-danger {
+  color: var(--danger);
+  border-color: var(--danger-soft);
+  background: transparent;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.trip-year-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.trip-year-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trip-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
 }
 
 .trip-card {

@@ -1,5 +1,5 @@
-import { A, useParams, useSearchParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, Pencil, RefreshCw } from 'lucide-solid';
+import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
+import { ArrowLeft, Calendar, Pencil, RefreshCw, Trash2 } from 'lucide-solid';
 import {
   For,
   Match,
@@ -43,6 +43,7 @@ import {
 import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
 import {
   addLateTripEntry,
+  deleteTrip,
   getTrip,
   listTripEntries,
   listTrips,
@@ -117,6 +118,7 @@ async function fetchTripWorkspace(tripId: string) {
 
 export function TripDetailPage() {
   const params = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
   const setActiveTab = (next: TripWorkspaceTab) => {
@@ -133,6 +135,7 @@ export function TripDetailPage() {
   const [editMembers, setEditMembers] = createSignal<string[]>([]);
   const [editNotes, setEditNotes] = createSignal('');
   const [savingDetails, setSavingDetails] = createSignal(false);
+  const [deletingTrip, setDeletingTrip] = createSignal(false);
   let editNameInput: HTMLInputElement | undefined;
 
   const [data, { refetch, mutate }] = createResource(() => params.id, fetchTripWorkspace);
@@ -238,6 +241,24 @@ export function TripDetailPage() {
       setActionError(err instanceof Error ? err.message : 'Failed to save trip details.');
     } finally {
       setSavingDetails(false);
+    }
+  };
+
+  const handleDeleteTrip = async () => {
+    const trip = data()?.trip;
+    if (!trip) return;
+    const confirmed = window.confirm(
+      `Delete trip "${trip.name}"? This will permanently remove its packing list, visits, journal entries, and budget.`,
+    );
+    if (!confirmed) return;
+    setActionError(null);
+    setDeletingTrip(true);
+    try {
+      await deleteTrip(trip.id);
+      navigate('/trips', { replace: true });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete trip.');
+      setDeletingTrip(false);
     }
   };
 
@@ -500,21 +521,33 @@ export function TripDetailPage() {
                   />
                 </div>
 
-                <div class="editor-actions">
+                <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
                   <button
                     type="button"
-                    class="btn btn-sm"
-                    onClick={() => setEditingDetails(false)}
+                    class="btn btn-sm btn-danger"
+                    disabled={savingDetails() || deletingTrip()}
+                    onClick={() => void handleDeleteTrip()}
                   >
-                    Cancel
+                    <Trash2 size={14} />
+                    {deletingTrip() ? 'Deleting…' : 'Delete Trip'}
                   </button>
-                  <button
-                    type="submit"
-                    class="btn btn-primary btn-sm"
-                    disabled={savingDetails()}
-                  >
-                    {savingDetails() ? 'Saving…' : 'Save Details'}
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      disabled={savingDetails() || deletingTrip()}
+                      onClick={() => setEditingDetails(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      class="btn btn-primary btn-sm"
+                      disabled={savingDetails() || deletingTrip()}
+                    >
+                      {savingDetails() ? 'Saving…' : 'Save Details'}
+                    </button>
+                  </div>
                 </div>
               </form>
             </Show>
