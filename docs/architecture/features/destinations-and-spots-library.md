@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: 12a5c232-0115-4c5c-a5ae-8f2631421724
 modified_by: jared
-modified_on: "2026-12-07T20:52:00-05:00"
+modified_on: "2026-12-07T20:56:00-05:00"
 priority: high
 status: draft
 title: Destinations and Spots Library
@@ -34,7 +34,7 @@ Provides a persistent, browseable library of **Destinations** and **Spots** so u
 - Destinations and Spots are shared across authenticated users (same sharing model as the packing catalog).
 - Optional coordinate input provides an interactive pin-drop map widget (click/drag pin + explicit place-name search) kept in sync with a `"lat, lng"` text field; for Spots, the map pre-centers on the parent Destination's coordinates when available.
 - Global Destinations Map uses numbered marker clustering (`leaflet.markercluster`) and distinguishes visited Destinations from wishlist/unvisited ones.
-- Destinations List displays a **Last visited** time-ago badge (derived from the most recent `visited` Visit or `done`/`active` Trip) on each Destination, or **Not visited** for unvisited Destinations.
+- Destinations List displays a **Last visited** time-ago badge (derived from the most recent `visited` Visit or `done`/`active` Trip) on each Destination, or **Not visited** for unvisited Destinations, and supports sorting alphabetically (`A–Z`), by **Last Visited** (most recent first), and by **First Visited** (chronological order visited).
 - Deep links (`/destinations/:id` and `/destinations/:id?spot=<spotId>`) open the dedicated Destination detail page with full browser Back/Forward history and automatically scroll to/highlight the target Spot.
 - Adding key-value `attributes` on a Spot auto-suggests existing keys from other Spots (prioritizing keys used in the same `category`) to encourage reuse without requiring a rigid schema.
 - Users can filter Spots by attribute key/value (e.g. `Hammocks = Yes`) in addition to category and stance.
@@ -51,6 +51,7 @@ Provides a persistent, browseable library of **Destinations** and **Spots** so u
 - [ ] Destination detail view plots Spots with distinct coordinates on an interactive map with clickable links that highlight/scroll to each Spot.
 - [ ] Opening a Destination lists all linked Trips in chronological order alongside its Spots.
 - [ ] The Destinations list displays a "Last visited" time-ago badge on visited Destinations and "Not visited" on Destinations without visits.
+- [ ] Users can sort the Destinations list alphabetically, by last visit date (most recent first), and by first visit date (chronological order visited).
 
 ## Open Questions
 

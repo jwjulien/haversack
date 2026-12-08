@@ -4,6 +4,7 @@ import {
   computeDestinationLastVisited,
   destinationHref,
   parseCoordinatePair,
+  sortDestinations,
   spotHref,
   suggestAttributeKeys,
   validateCoordinates,
@@ -182,22 +183,62 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
     ];
 
     const lastVisited = computeDestinationLastVisited(destinations, spots, visits, trips);
-    expect(lastVisited.get('d_unvisited')).toEqual({ visited: false, startDate: null, endDate: null });
-    expect(lastVisited.get('d_planned')).toEqual({ visited: false, startDate: null, endDate: null });
+    expect(lastVisited.get('d_unvisited')).toEqual({
+      visited: false,
+      startDate: null,
+      endDate: null,
+      firstStartDate: null,
+      firstEndDate: null,
+    });
+    expect(lastVisited.get('d_planned')).toEqual({
+      visited: false,
+      startDate: null,
+      endDate: null,
+      firstStartDate: null,
+      firstEndDate: null,
+    });
     expect(lastVisited.get('d_trip_only')).toEqual({
       visited: true,
       startDate: '2024-09-19',
       endDate: '2024-09-26',
+      firstStartDate: '2022-09-01',
+      firstEndDate: '2022-09-05',
     });
     expect(lastVisited.get('d_visit_newer')).toEqual({
       visited: true,
       startDate: '2026-07-10',
       endDate: '2026-07-14',
+      firstStartDate: '2023-07-01',
+      firstEndDate: '2023-07-04',
     });
     expect(lastVisited.get('d_undated_done')).toEqual({
       visited: true,
       startDate: null,
       endDate: null,
+      firstStartDate: null,
+      firstEndDate: null,
     });
+
+    expect(sortDestinations(destinations, lastVisited, 'name').map((d) => d.id)).toEqual([
+      'd_visit_newer', // Burt Lake
+      'd_unvisited', // Iceland
+      'd_trip_only', // Islay
+      'd_planned', // Japan
+      'd_undated_done', // Key West
+    ]);
+    expect(sortDestinations(destinations, lastVisited, 'last_visited').map((d) => d.id)).toEqual([
+      'd_visit_newer', // 2026-07-14
+      'd_trip_only', // 2024-09-26
+      'd_undated_done', // undated visited
+      'd_unvisited', // Iceland (not visited)
+      'd_planned', // Japan (not visited)
+    ]);
+    expect(sortDestinations(destinations, lastVisited, 'first_visited').map((d) => d.id)).toEqual([
+      'd_trip_only', // 2022-09-01
+      'd_visit_newer', // 2023-07-01
+      'd_undated_done', // undated visited
+      'd_unvisited', // Iceland (not visited)
+      'd_planned', // Japan (not visited)
+    ]);
   });
 });

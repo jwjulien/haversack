@@ -204,7 +204,11 @@ export interface DestinationLastVisited {
   visited: boolean;
   startDate: string | null;
   endDate: string | null;
+  firstStartDate: string | null;
+  firstEndDate: string | null;
 }
+
+export type DestinationSortMode = 'name' | 'last_visited' | 'first_visited';
 
 export interface TripForLastVisited {
   id: string;
@@ -215,7 +219,7 @@ export interface TripForLastVisited {
 }
 
 /**
- * Computes the most recent visited date (or range) for each Destination from:
+ * Computes the most recent and earliest visited dates (or ranges) for each Destination from:
  * - `visited` Visits on any Spot belonging to that Destination
  * - `done` or `active` Trips linked to that Destination
  *
@@ -229,7 +233,13 @@ export function computeDestinationLastVisited(
 ): Map<string, DestinationLastVisited> {
   const result = new Map<string, DestinationLastVisited>();
   for (const d of destinations) {
-    result.set(d.id, { visited: false, startDate: null, endDate: null });
+    result.set(d.id, {
+      visited: false,
+      startDate: null,
+      endDate: null,
+      firstStartDate: null,
+      firstEndDate: null,
+    });
   }
 
   const spotDestById = new Map<string, string>();
@@ -250,17 +260,46 @@ export function computeDestinationLastVisited(
     const current = result.get(destId);
     if (!current) return;
 
-    const candidateKey = endDate ?? startDate;
-    const currentKey = current.endDate ?? current.startDate;
+    const latestCandidateKey = endDate ?? startDate;
+    const latestCurrentKey = current.endDate ?? current.startDate;
+    const earliestCandidateKey = startDate ?? endDate;
+    const earliestCurrentKey = current.firstStartDate ?? current.firstEndDate;
 
     if (!current.visited) {
-      result.set(destId, { visited: true, startDate, endDate });
+      result.set(destId, {
+        visited: true,
+        startDate,
+        endDate,
+        firstStartDate: startDate,
+        firstEndDate: endDate,
+      });
       return;
     }
 
-    if (candidateKey && (!currentKey || candidateKey > currentKey)) {
-      result.set(destId, { visited: true, startDate, endDate });
+    let nextStart = current.startDate;
+    let nextEnd = current.endDate;
+    if (latestCandidateKey && (!latestCurrentKey || latestCandidateKey > latestCurrentKey)) {
+      nextStart = startDate;
+      nextEnd = endDate;
     }
+
+    let nextFirstStart = current.firstStartDate;
+    let nextFirstEnd = current.firstEndDate;
+    if (
+      earliestCandidateKey &&
+      (!earliestCurrentKey || earliestCandidateKey < earliestCurrentKey)
+    ) {
+      nextFirstStart = startDate;
+      nextFirstEnd = endDate;
+    }
+
+    result.set(destId, {
+      visited: true,
+      startDate: nextStart,
+      endDate: nextEnd,
+      firstStartDate: nextFirstStart,
+      firstEndDate: nextFirstEnd,
+    });
   };
 
   for (const trip of trips) {
@@ -281,4 +320,41 @@ export function computeDestinationLastVisited(
   }
 
   return result;
+}
+
+/**
+ * Sorts destinations alphabetically (`name`), by most recent visit (`last_visited`, descending),
+ * or by earliest visit (`first_visited`, ascending). Undated visited destinations sort after
+ * dated ones, and unvisited destinations sort last (alphabetically within each tier).
+ */
+export function sortDestinations(
+  destinations: Destination[],
+  visitSummaryById: Map<string, DestinationLastVisited>,
+  mode: DestinationSortMode,
+): Destination[] {
+  const copy = [...destinations];
+  if (mode === 'name') {
+    return copy.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const tierAndKey = (d: Destination): [number, string] => {
+    const info = visitSummaryById.get(d.id);
+    if (!info?.visited) return [2, ''];
+    const key =
+      mode === 'last_visited'
+        ? (info.endDate ?? info.startDate)
+        : (info.firstStartDate ?? info.firstEndDate);
+    if (!key) return [1, ''];
+    return [0, key];
+  };
+
+  return copy.sort((a, b) => {
+    const [tierA, keyA] = tierAndKey(a);
+    const [tierB, keyB] = tierAndKey(b);
+    if (tierA !== tierB) return tierA - tierB;
+    if (tierA === 0 && keyA !== keyB) {
+      return mode === 'last_visited' ? keyB.localeCompare(keyA) : keyA.localeCompare(keyB);
+    }
+    return a.name.localeCompare(b.name);
+  });
 }

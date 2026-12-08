@@ -16,6 +16,8 @@ import {
   computeDestinationLastVisited,
   formatRelativeDate,
   parseCoordinatePair,
+  sortDestinations,
+  type DestinationSortMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import {
@@ -62,23 +64,34 @@ export function DestinationsPage() {
     setSearchParams({ view: mode === 'map' ? 'map' : undefined });
   };
 
+  const sortMode = (): DestinationSortMode => {
+    if (searchParams.sort === 'last_visited' || searchParams.sort === 'first_visited') {
+      return searchParams.sort;
+    }
+    return 'name';
+  };
+  const setSortMode = (mode: DestinationSortMode) => {
+    setSearchParams({ sort: mode === 'name' ? undefined : mode });
+  };
+
+  const lastVisitedByDestId = createMemo(() => {
+    const d = data();
+    if (!d) return new Map();
+    return computeDestinationLastVisited(d.destinations, d.spots, d.visits, d.trips);
+  });
+
   const filteredDestinations = createMemo(() => {
     const q = destSearch().trim().toLowerCase();
-    return (data()?.destinations ?? []).filter(
+    const matched = (data()?.destinations ?? []).filter(
       (d) => !q || d.name.toLowerCase().includes(q) || d.notes.toLowerCase().includes(q),
     );
+    return sortDestinations(matched, lastVisitedByDestId(), sortMode());
   });
 
   const globalPins = createMemo(() => {
     const d = data();
     if (!d) return [];
     return buildDestinationMapPins(d.destinations, d.spots, d.trips);
-  });
-
-  const lastVisitedByDestId = createMemo(() => {
-    const d = data();
-    if (!d) return new Map();
-    return computeDestinationLastVisited(d.destinations, d.spots, d.visits, d.trips);
   });
 
   const unpinnedDestinationsCount = createMemo(() => {
@@ -267,15 +280,43 @@ export function DestinationsPage() {
               }
             >
               <div class="tab-panel">
-                <div class="search-wrap">
-                  <Search size={15} aria-hidden="true" />
-                  <input
-                    type="search"
-                    class="search-input"
-                    placeholder={`Search ${loaded().destinations.length} destinations…`}
-                    value={destSearch()}
-                    onInput={(e) => setDestSearch(e.currentTarget.value)}
-                  />
+                <div class="toolbar">
+                  <div class="search-wrap">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      type="search"
+                      class="search-input"
+                      placeholder={`Search ${loaded().destinations.length} destinations…`}
+                      value={destSearch()}
+                      onInput={(e) => setDestSearch(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="filter-group" role="group" aria-label="Sort destinations">
+                    <button
+                      type="button"
+                      class="chip"
+                      classList={{ active: sortMode() === 'name' }}
+                      onClick={() => setSortMode('name')}
+                    >
+                      A–Z
+                    </button>
+                    <button
+                      type="button"
+                      class="chip"
+                      classList={{ active: sortMode() === 'last_visited' }}
+                      onClick={() => setSortMode('last_visited')}
+                    >
+                      Last Visited
+                    </button>
+                    <button
+                      type="button"
+                      class="chip"
+                      classList={{ active: sortMode() === 'first_visited' }}
+                      onClick={() => setSortMode('first_visited')}
+                    >
+                      First Visited
+                    </button>
+                  </div>
                 </div>
 
                 <Show
@@ -292,17 +333,27 @@ export function DestinationsPage() {
                         const tripCount = () =>
                           loaded().trips.filter((t) => t.destinations.includes(dest.id)).length;
                         const lastVisited = () => lastVisitedByDestId().get(dest.id);
-                        const lastVisitedRel = () => {
+                        const isFirstMode = () => sortMode() === 'first_visited';
+                        const activeVisitStart = () => {
                           const lv = lastVisited();
-                          if (!lv?.visited || !lv.startDate) return null;
-                          return formatRelativeDate(lv.startDate, lv.endDate);
+                          if (!lv?.visited) return null;
+                          return isFirstMode() ? lv.firstStartDate : lv.startDate;
                         };
-                        const lastVisitedTitle = () => {
+                        const activeVisitEnd = () => {
                           const lv = lastVisited();
-                          if (!lv?.startDate) return undefined;
-                          return lv.endDate && lv.endDate !== lv.startDate
-                            ? `${lv.startDate} → ${lv.endDate}`
-                            : lv.startDate;
+                          if (!lv?.visited) return null;
+                          return isFirstMode() ? lv.firstEndDate : lv.endDate;
+                        };
+                        const visitRel = () => {
+                          const start = activeVisitStart();
+                          if (!start) return null;
+                          return formatRelativeDate(start, activeVisitEnd());
+                        };
+                        const visitTitle = () => {
+                          const start = activeVisitStart();
+                          const end = activeVisitEnd();
+                          if (!start) return undefined;
+                          return end && end !== start ? `${start} → ${end}` : start;
                         };
                         return (
                           <A
@@ -319,10 +370,10 @@ export function DestinationsPage() {
                                 >
                                   <span
                                     class="pill pill-timeago"
-                                    title={lastVisitedTitle()}
+                                    title={visitTitle()}
                                   >
-                                    {lastVisitedRel()
-                                      ? `Last visited: ${lastVisitedRel()}`
+                                    {visitRel()
+                                      ? `${isFirstMode() ? 'First' : 'Last'} visited: ${visitRel()}`
                                       : 'Visited'}
                                   </span>
                                 </Show>
