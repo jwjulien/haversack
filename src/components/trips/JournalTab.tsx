@@ -1,8 +1,10 @@
+import { A } from '@solidjs/router';
 import { BedDouble, BookOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   buildTripTimeline,
+  spotHref,
   type JournalEntry,
   type Spot,
   type TripPhoto,
@@ -366,10 +368,26 @@ export function JournalTab(props: JournalTabProps) {
                   <div class="chip-list">
                     <For each={day.stayingAt}>
                       {(stay) => (
-                        <span class="pill pill-warm">
-                          <BedDouble size={13} style={{ 'margin-right': '4px' }} />
-                          Staying at {stay.spot?.name ?? 'Lodging'}
-                        </span>
+                        <Show
+                          when={stay.spot}
+                          fallback={
+                            <span class="pill pill-warm">
+                              <BedDouble size={13} style={{ 'margin-right': '4px' }} />
+                              Staying at Lodging
+                            </span>
+                          }
+                        >
+                          {(s) => (
+                            <A
+                              href={spotHref(s().destination, s().id)}
+                              class="pill pill-warm pill-link"
+                              title={`Open ${s().name} in Places`}
+                            >
+                              <BedDouble size={13} style={{ 'margin-right': '4px' }} />
+                              Staying at {s().name}
+                            </A>
+                          )}
+                        </Show>
                       )}
                     </For>
                   </div>
@@ -393,7 +411,21 @@ export function JournalTab(props: JournalTabProps) {
                                   <div class="toolbar">
                                     <div class="list-row-title-line">
                                       <MapPin size={15} class="kind-icon" aria-hidden="true" />
-                                      <strong>{vItem.spot?.name ?? 'Spot Visit'}</strong>
+                                      <Show
+                                        when={vItem.spot}
+                                        fallback={<strong>Spot Visit</strong>}
+                                      >
+                                        {(s) => (
+                                          <A
+                                            href={spotHref(s().destination, s().id)}
+                                            class="inline-place-link"
+                                            style={{ 'font-weight': 700 }}
+                                            title={`Open ${s().name} in Places`}
+                                          >
+                                            {s().name}
+                                          </A>
+                                        )}
+                                      </Show>
                                       <Show when={visit.time}>
                                         <span class="pill">{visit.time}</span>
                                       </Show>

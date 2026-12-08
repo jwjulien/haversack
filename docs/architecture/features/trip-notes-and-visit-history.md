@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 0baba242-3211-43e9-a99f-1bb79b0f89e2
 modified_by: jared
-modified_on: "2026-12-04T15:46:00-05:00"
+modified_on: "2026-12-07T18:35:00-05:00"
 priority: high
 status: draft
 title: Trip Notes and Visit History
@@ -40,6 +40,7 @@ Gives every Trip a rich Markdown **Notes** workspace across all lifecycle stages
 - Changing a Trip from `idea` to `planning` prompts for `start` and `end` dates (if not already set) and unlocks full date-derived rule evaluation and punch-list due dates.
 - Marking a Visit's `verdict` updates how that Spot is categorized on future Trips without overwriting earlier Visits' own notes or verdicts.
 - Both `Trip.notes` and `Visit.notes` render safe, sanitized Markdown (headings, lists, links, checklists).
+- Spot titles and Destination badges/tags shown while browsing a Trip (in **Places & Visits**, **Journal**, and **Budget**) link directly to their corresponding Destination (`/destinations/:id`) or deep-linked Spot (`/destinations/:id?spot=<spotId>`) under **Places** for quick access to full details.
 
 ## Acceptance Criteria
 
@@ -47,6 +48,7 @@ Gives every Trip a rich Markdown **Notes** workspace across all lifecycle stages
 - [ ] Linking a Destination to a Trip displays previous Trips to that Destination and surfaces all saved Spots with their prior Visit verdicts and notes.
 - [ ] Users can add Spots to a Trip as `planned` Visits, then mark them `visited` or `skipped` with a `verdict` and Markdown notes.
 - [ ] Multiple Trips visiting the same Destination preserve independent Visit notes per trip while displaying combined visit history on the Spot.
+- [ ] Spot titles and Destination badges in the Trip view navigate directly to the corresponding Destination or highlighted Spot under Places.
 
 ## Open Questions
 

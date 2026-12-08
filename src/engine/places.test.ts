@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   categorizeDestinationSpots,
+  destinationHref,
   parseCoordinatePair,
+  spotHref,
   suggestAttributeKeys,
   validateCoordinates,
   type Spot,
@@ -122,5 +124,12 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
     expect(grouped.done_once.map((x) => x.spot.id)).toEqual(['s_once']);
     expect(grouped.untried.map((x) => x.spot.id)).toEqual(['s_untried']);
     expect(grouped.warnings.map((x) => x.spot.id)).toEqual(['s_skip', 's_avoid']);
+  });
+
+  it('builds encoded in-app links for destinations and deep-linked spots', () => {
+    expect(destinationHref('dest_1')).toBe('/destinations/dest_1');
+    expect(destinationHref('dest/with spaces')).toBe('/destinations/dest%2Fwith%20spaces');
+    expect(spotHref('dest_1', 'spot_42')).toBe('/destinations/dest_1?spot=spot_42');
+    expect(spotHref('dest 1', 'spot&42')).toBe('/destinations/dest%201?spot=spot%2642');
   });
 });

@@ -1,11 +1,13 @@
+import { A } from '@solidjs/router';
 import { MapPin, Plus, Search, X } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { Destination } from '@/engine';
+import { destinationHref, type Destination } from '@/engine';
 
 export interface DestinationPickerProps {
   allDestinations: Destination[];
   selectedIds: string[];
   disabled?: boolean;
+  linkDestinations?: boolean;
   onAdd: (destId: string) => void | Promise<void>;
   onRemove: (destId: string) => void | Promise<void>;
   onQuickCreate?: (name: string) => void | Promise<void>;
@@ -64,8 +66,24 @@ export function DestinationPicker(props: DestinationPickerProps) {
           <For each={selectedDestinations()}>
             {(dest) => (
               <span class="chip active dest-tag">
-                <MapPin size={13} aria-hidden="true" />
-                <span>{dest.name}</span>
+                <Show
+                  when={props.linkDestinations}
+                  fallback={
+                    <>
+                      <MapPin size={13} aria-hidden="true" />
+                      <span>{dest.name}</span>
+                    </>
+                  }
+                >
+                  <A
+                    href={destinationHref(dest.id)}
+                    class="dest-tag-link"
+                    title={`Open ${dest.name} in Places`}
+                  >
+                    <MapPin size={13} aria-hidden="true" />
+                    <span>{dest.name}</span>
+                  </A>
+                </Show>
                 <button
                   type="button"
                   class="dest-tag-remove"

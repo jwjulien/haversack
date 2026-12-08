@@ -119,13 +119,16 @@ export function DestinationDetailPage() {
   // Highlight and scroll to ?spot=<id> when deep-linked
   createEffect(() => {
     const spotParam = typeof searchParams.spot === 'string' ? searchParams.spot : null;
+    const loaded = data();
     if (spotParam) {
       setHighlightedSpotId(spotParam);
-      requestAnimationFrame(() => {
-        document
-          .getElementById(`spot-row-${spotParam}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
+      if (loaded) {
+        requestAnimationFrame(() => {
+          document
+            .getElementById(`spot-row-${spotParam}`)
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      }
     }
   });
 

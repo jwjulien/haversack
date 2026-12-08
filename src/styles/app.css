@@ -723,6 +723,16 @@ input:focus-visible {
   font-size: 0.95rem;
 }
 
+.inline-place-link {
+  transition: color 120ms ease;
+}
+
+.inline-place-link:hover {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .list-row-sub {
   font-size: 0.82rem;
   color: var(--text-secondary);
@@ -754,6 +764,21 @@ input:focus-visible {
 .pill-danger {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.pill-link {
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.pill-link:hover {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .spot-avoid {
@@ -1400,6 +1425,18 @@ input:focus-visible {
   align-items: center;
   gap: 6px;
   cursor: default;
+}
+
+.dest-tag-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+}
+
+.dest-tag-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .dest-tag-remove {

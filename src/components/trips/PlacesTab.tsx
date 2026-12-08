@@ -14,7 +14,9 @@ import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import {
   categorizeDestinationSpots,
+  destinationHref,
   formatCurrency,
+  spotHref,
   type Destination,
   type Expense,
   type Spot,
@@ -297,6 +299,7 @@ export function PlacesTab(props: PlacesTabProps) {
           allDestinations={props.destinations}
           selectedIds={props.trip.destinations}
           disabled={busy()}
+          linkDestinations
           onAdd={handleAddDestId}
           onRemove={handleRemoveDestId}
           onQuickCreate={handleQuickAddDest}
@@ -338,11 +341,7 @@ export function PlacesTab(props: PlacesTabProps) {
           <TripRouteMap
             routes={dayRoutesProjection()}
             spotsById={spotsById()}
-            onOpenSpot={(destId, spotId) =>
-              navigate(
-                `/destinations/${encodeURIComponent(destId)}?spot=${encodeURIComponent(spotId)}`,
-              )
-            }
+            onOpenSpot={(destId, spotId) => navigate(spotHref(destId, spotId))}
           />
         </div>
       </Show>
@@ -362,17 +361,38 @@ export function PlacesTab(props: PlacesTabProps) {
             <For each={tripVisits()}>
               {(visit, idx) => {
                 const spot = () => spotsById().get(visit.spot);
-                const destName = () => {
+                const dest = () => {
                   const s = spot();
-                  return s ? destsById().get(s.destination)?.name : null;
+                  return s ? destsById().get(s.destination) : undefined;
                 };
                 return (
                   <div class="review-row">
                     <div class="list-row-main" style={{ flex: 1 }}>
                       <div class="list-row-title-line">
-                        <span class="list-row-title">{spot()?.name ?? 'Spot'}</span>
-                        <Show when={destName()}>
-                          {(dn) => <span class="pill">{dn()}</span>}
+                        <Show
+                          when={spot()}
+                          fallback={<span class="list-row-title">Spot</span>}
+                        >
+                          {(s) => (
+                            <A
+                              href={spotHref(s().destination, s().id)}
+                              class="list-row-title inline-place-link"
+                              title={`Open ${s().name} in Places`}
+                            >
+                              {s().name}
+                            </A>
+                          )}
+                        </Show>
+                        <Show when={dest()}>
+                          {(d) => (
+                            <A
+                              href={destinationHref(d().id)}
+                              class="pill pill-link"
+                              title={`Open ${d().name} in Places`}
+                            >
+                              {d().name}
+                            </A>
+                          )}
                         </Show>
                         <Show when={visit.date}>
                           <span class="pill pill-warm">
@@ -623,7 +643,13 @@ export function PlacesTab(props: PlacesTabProps) {
                                       aria-hidden="true"
                                     />
                                   </Show>
-                                  <span class="list-row-title">{spot.name}</span>
+                                  <A
+                                    href={spotHref(spot.destination, spot.id)}
+                                    class="list-row-title inline-place-link"
+                                    title={`Open ${spot.name} in Places`}
+                                  >
+                                    {spot.name}
+                                  </A>
                                   <span class="pill">{spot.category}</span>
                                   <Show when={formatSpotCost(spot)}>
                                     {(costLabel) => <span class="pill">{costLabel()}</span>}

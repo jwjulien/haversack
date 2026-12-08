@@ -1,3 +1,4 @@
+import { A } from '@solidjs/router';
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,6 +27,7 @@ import {
   normalizeCurrency,
   parseMoneyInput,
   resolveExpenseHomeAmount,
+  spotHref,
   type AllowanceMode,
   type BudgetCategory,
   type Expense,
@@ -157,6 +159,7 @@ export function BudgetTab(props: BudgetTabProps) {
 
   const categoriesById = createMemo(() => new Map(props.categories.map((c) => [c.id, c])));
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const visitsById = createMemo(() => new Map(props.visits.map((v) => [v.id, v])));
   const visitNamesById = createMemo(() => {
     const map = new Map<string, string>();
     const sMap = spotsById();
@@ -1245,6 +1248,11 @@ export function BudgetTab(props: BudgetTabProps) {
               {(exp) => {
                 const catName = () => categoriesById().get(exp.category)?.name ?? 'Other';
                 const visitLabel = () => (exp.visit ? visitNamesById().get(exp.visit) : null);
+                const linkedSpot = () => {
+                  if (!exp.visit) return undefined;
+                  const visit = visitsById().get(exp.visit);
+                  return visit ? spotsById().get(visit.spot) : undefined;
+                };
                 const resolved = () =>
                   resolveExpenseHomeAmount(exp, summary().homeCurrency, props.trip.exchange_rates);
                 const isForeign = () =>
@@ -1270,7 +1278,22 @@ export function BudgetTab(props: BudgetTabProps) {
                           <span class="pill">{exp.date}</span>
                         </Show>
                         <Show when={visitLabel()}>
-                          {(vl) => <span class="pill">Visit: {vl()}</span>}
+                          {(vl) => (
+                            <Show
+                              when={linkedSpot()}
+                              fallback={<span class="pill">Visit: {vl()}</span>}
+                            >
+                              {(s) => (
+                                <A
+                                  href={spotHref(s().destination, s().id)}
+                                  class="pill pill-link"
+                                  title={`Open ${s().name} in Places`}
+                                >
+                                  Visit: {vl()}
+                                </A>
+                              )}
+                            </Show>
+                          )}
                         </Show>
                       </div>
 

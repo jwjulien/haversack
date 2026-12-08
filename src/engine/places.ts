@@ -64,6 +64,20 @@ export interface SpotWithHistory {
 }
 
 /**
+ * Builds the in-app Places route for a Destination detail page.
+ */
+export function destinationHref(destinationId: string): string {
+  return `/destinations/${encodeURIComponent(destinationId)}`;
+}
+
+/**
+ * Builds the in-app Places deep link to a specific Spot under its Destination.
+ */
+export function spotHref(destinationId: string, spotId: string): string {
+  return `${destinationHref(destinationId)}?spot=${encodeURIComponent(spotId)}`;
+}
+
+/**
  * Validates that latitude and longitude are either both null or both valid WGS84 numbers.
  */
 export function validateCoordinates(
