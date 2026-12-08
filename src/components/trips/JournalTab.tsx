@@ -1,6 +1,7 @@
 import { A } from '@solidjs/router';
 import { BedDouble, BookOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
@@ -227,9 +228,7 @@ export function JournalTab(props: JournalTabProps) {
                 <p class="card-body">No trip overview notes yet. Click Edit Notes to add a recap.</p>
               }
             >
-              <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
-                {props.trip.notes}
-              </p>
+              <MarkdownContent content={props.trip.notes} />
             </Show>
           }
         >
@@ -456,10 +455,8 @@ export function JournalTab(props: JournalTabProps) {
                                   <Show
                                     when={editingVisitId() === visit.id}
                                     fallback={
-                                      <Show when={visit.notes}>
-                                        <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
-                                          {visit.notes}
-                                        </p>
+                                      <Show when={visit.notes.trim()}>
+                                        <MarkdownContent content={visit.notes} />
                                       </Show>
                                     }
                                   >
@@ -544,9 +541,7 @@ export function JournalTab(props: JournalTabProps) {
                                     </div>
                                   </div>
 
-                                  <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
-                                    {entry.body}
-                                  </p>
+                                  <MarkdownContent content={entry.body} />
 
                                   <PhotoStrip
                                     photos={entryPhotos()}

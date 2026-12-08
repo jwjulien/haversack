@@ -21,6 +21,7 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationSpotsMap } from '@/components/maps/DestinationSpotsMap';
@@ -510,9 +511,7 @@ export function DestinationDetailPage() {
             <Show when={dest().notes.trim()}>
               <div class="card detail-panel">
                 <div class="section-label">Evergreen Notes</div>
-                <p class="card-body" style={{ 'white-space': 'pre-wrap' }}>
-                  {dest().notes}
-                </p>
+                <MarkdownContent content={dest().notes} />
               </div>
             </Show>
 
@@ -892,12 +891,9 @@ export function DestinationDetailPage() {
                               </div>
                             </Show>
 
-                            <Show when={spot.notes}>
-                              <div
-                                class="list-row-sub"
-                                style={{ 'margin-top': '4px', 'white-space': 'pre-wrap' }}
-                              >
-                                {spot.notes}
+                            <Show when={spot.notes.trim()}>
+                              <div style={{ 'margin-top': '4px' }}>
+                                <MarkdownContent content={spot.notes} class="md-compact" />
                               </div>
                             </Show>
 

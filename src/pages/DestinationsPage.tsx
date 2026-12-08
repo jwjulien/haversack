@@ -17,6 +17,7 @@ import {
   formatRelativeDate,
   parseCoordinatePair,
   sortDestinations,
+  stripMarkdown,
   type DestinationSortMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
@@ -384,7 +385,7 @@ export function DestinationsPage() {
                               <div class="list-row-sub">
                                 {spotCount()} spot{spotCount() === 1 ? '' : 's'} · {tripCount()}{' '}
                                 trip{tripCount() === 1 ? '' : 's'}
-                                {dest.notes ? ` · ${dest.notes.slice(0, 90)}` : ''}
+                                {dest.notes.trim() ? ` · ${stripMarkdown(dest.notes).slice(0, 90)}` : ''}
                               </div>
                             </div>
                             <ChevronRight

@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
@@ -22,6 +23,7 @@ import {
   formatCurrency,
   formatRelativeDate,
   spotHref,
+  stripMarkdown,
   type Destination,
   type Expense,
   type Spot,
@@ -460,8 +462,8 @@ export function PlacesTab(props: PlacesTabProps) {
                                           <span class="pill">By {spot.recommended_by}</span>
                                         </Show>
                                       </div>
-                                      <Show when={spot.notes}>
-                                        <div class="list-row-sub">{spot.notes}</div>
+                                      <Show when={spot.notes.trim()}>
+                                        <MarkdownContent content={spot.notes} class="md-compact" />
                                       </Show>
                                       <Show when={history.length > 0}>
                                         <div class="chip-list" style={{ 'margin-top': '4px' }}>
@@ -472,12 +474,13 @@ export function PlacesTab(props: PlacesTabProps) {
                                                   hv.date ?? tripsById().get(hv.trip)?.start,
                                                   hv.end_date ?? tripsById().get(hv.trip)?.end,
                                                 );
+                                              const snippet = () => stripMarkdown(hv.notes).slice(0, 60);
                                               return (
                                                 <span class="pill pill-warm">
                                                   {tripsById().get(hv.trip)?.name ?? 'Past trip'}
                                                   {rel() ? ` · ${rel()}` : ''}
                                                   {hv.verdict ? ` · ${hv.verdict}` : ''}
-                                                  {hv.notes ? `: ${hv.notes.slice(0, 60)}` : ''}
+                                                  {snippet() ? `: ${snippet()}` : ''}
                                                 </span>
                                               );
                                             }}
@@ -674,8 +677,8 @@ export function PlacesTab(props: PlacesTabProps) {
                       </div>
                     </div>
 
-                    <Show when={visit.notes && editingVisitId() !== visit.id}>
-                      <div class="visit-row-notes">{visit.notes}</div>
+                    <Show when={visit.notes.trim() && editingVisitId() !== visit.id}>
+                      <MarkdownContent content={visit.notes} class="visit-row-notes" />
                     </Show>
 
                     <Show when={editingVisitId() === visit.id}>

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-solid';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import {
   computeBudgetSummary,
@@ -1301,8 +1302,8 @@ export function BudgetTab(props: BudgetTabProps) {
                         </Show>
                       </div>
 
-                      <Show when={exp.notes}>
-                        <div class="list-row-sub">{exp.notes}</div>
+                      <Show when={exp.notes.trim()}>
+                        <MarkdownContent content={exp.notes} class="md-compact" />
                       </Show>
 
                       <Show when={exp.receipts.length > 0}>

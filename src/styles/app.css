@@ -1156,10 +1156,162 @@ input:focus-visible {
 }
 
 .visit-row-notes {
-  white-space: pre-wrap;
   font-size: 0.9rem;
   line-height: 1.55;
   color: var(--text-secondary);
+}
+
+/* Rendered Markdown prose */
+.md-content {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  word-wrap: break-word;
+}
+
+.md-content > :first-child {
+  margin-top: 0;
+}
+
+.md-content > :last-child {
+  margin-bottom: 0;
+}
+
+.md-content p {
+  margin: 0.55em 0;
+}
+
+.md-content h1,
+.md-content h2,
+.md-content h3,
+.md-content h4,
+.md-content h5,
+.md-content h6 {
+  margin: 0.85em 0 0.35em;
+  color: var(--text-primary);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md-content h1 {
+  font-size: 1.15rem;
+}
+
+.md-content h2 {
+  font-size: 1.05rem;
+}
+
+.md-content h3 {
+  font-size: 0.96rem;
+}
+
+.md-content h4,
+.md-content h5,
+.md-content h6 {
+  font-size: 0.9rem;
+}
+
+.md-content ul,
+.md-content ol {
+  margin: 0.45em 0;
+  padding-left: 1.35em;
+}
+
+.md-content li {
+  margin: 0.2em 0;
+}
+
+.md-content li.md-task {
+  list-style: none;
+  margin-left: -1.1em;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.md-content li.md-task input[type='checkbox'] {
+  margin-top: 3px;
+  accent-color: var(--accent-primary);
+}
+
+.md-content li input[type='checkbox'] {
+  margin-right: 6px;
+  accent-color: var(--accent-primary);
+}
+
+.md-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65em 0;
+  font-size: 0.85rem;
+}
+
+.md-content th,
+.md-content td {
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+}
+
+.md-content th {
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.md-content blockquote {
+  margin: 0.6em 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--accent-primary);
+  background: var(--bg-surface-elevated);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.md-content code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 0.84em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.md-content pre {
+  margin: 0.6em 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  overflow-x: auto;
+}
+
+.md-content pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.md-content hr {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: 0.85em 0;
+}
+
+.md-content a {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-content a:hover {
+  color: var(--accent-primary-hover);
+}
+
+.md-content strong {
+  color: var(--text-primary);
+}
+
+.md-content.md-compact {
+  font-size: 0.84rem;
+  line-height: 1.45;
 }
 
 /* Interactive Maps & Coordinate Picker */

@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@solidjs/router": "^1.0.3",
+    "dompurify": "^3.5.1",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^2.0.0",
     "lucide-solid": "^1.87.0",
+    "marked": "^18.4.0",
     "pocketbase": "^0.29.0",
     "solid-js": "^1.9.20"
   },
