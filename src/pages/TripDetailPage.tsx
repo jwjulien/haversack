@@ -443,21 +443,21 @@ export function TripDetailPage() {
                 onSubmit={handleSaveDetails}
               >
                 <h3 class="card-title">Edit Trip Details</h3>
+                <div class="field">
+                  <label for="hdr-trip-name">Trip Name</label>
+                  <input
+                    ref={(el) => {
+                      editNameInput = el;
+                      focusField(el);
+                    }}
+                    id="hdr-trip-name"
+                    type="text"
+                    required
+                    value={editName()}
+                    onInput={(e) => setEditName(e.currentTarget.value)}
+                  />
+                </div>
                 <div class="editor-grid">
-                  <div class="field">
-                    <label for="hdr-trip-name">Trip Name</label>
-                    <input
-                      ref={(el) => {
-                        editNameInput = el;
-                        focusField(el);
-                      }}
-                      id="hdr-trip-name"
-                      type="text"
-                      required
-                      value={editName()}
-                      onInput={(e) => setEditName(e.currentTarget.value)}
-                    />
-                  </div>
                   <div class="field">
                     <label for="hdr-trip-status">Status</label>
                     <select
