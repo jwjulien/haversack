@@ -1,6 +1,7 @@
 import { A } from '@solidjs/router';
 import { Calendar, ChevronLeft, ChevronRight, Compass, MapPin, Trash2, X } from 'lucide-solid';
 import { Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import type { EnrichedGalleryPhoto } from '@/engine';
 import { deleteTripPhoto, getPhotoUrl, updatePhotoCaption } from '@/lib/pb-journal';
 
@@ -128,10 +129,13 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
                   </Show>
                   <Show when={item().date}>
                     {(d) => (
-                      <span class="pill">
-                        <Calendar size={13} />
-                        {d()}
-                      </span>
+                      <>
+                        <span class="pill">
+                          <Calendar size={13} />
+                          {d()}
+                        </span>
+                        <TimeAgoBadge date={d()} />
+                      </>
                     )}
                   </Show>
                 </div>

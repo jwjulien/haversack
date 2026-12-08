@@ -781,6 +781,14 @@ input:focus-visible {
   text-underline-offset: 2px;
 }
 
+.pill-timeago {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted, var(--text-secondary));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .spot-avoid {
   border-left: 3px solid var(--danger);
   background: rgba(224, 109, 109, 0.06);

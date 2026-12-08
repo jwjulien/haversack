@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
@@ -16,6 +17,7 @@ import {
   categorizeDestinationSpots,
   destinationHref,
   formatCurrency,
+  formatRelativeDate,
   spotHref,
   type Destination,
   type Expense,
@@ -319,6 +321,7 @@ export function PlacesTab(props: PlacesTabProps) {
                     <div class="list-row-title-line">
                       <span class="list-row-title">{past.name}</span>
                       <span class="pill">{past.status}</span>
+                      <TimeAgoBadge date={past.start} endDate={past.end} />
                     </div>
                     <div class="list-row-sub">
                       <Calendar size={12} style={{ 'margin-right': '4px' }} />
@@ -400,6 +403,7 @@ export function PlacesTab(props: PlacesTabProps) {
                             {visit.end_date ? ` → ${visit.end_date}` : ''}
                             {visit.time ? ` · ${visit.time}` : ''}
                           </span>
+                          <TimeAgoBadge date={visit.date} endDate={visit.end_date} />
                         </Show>
                         <Show when={formatSpotCost(spot())}>
                           {(costLabel) => <span class="pill">{costLabel()}</span>}
@@ -664,13 +668,21 @@ export function PlacesTab(props: PlacesTabProps) {
                                 <Show when={history.length > 0}>
                                   <div class="chip-list" style={{ 'margin-top': '4px' }}>
                                     <For each={history}>
-                                      {(hv) => (
-                                        <span class="pill pill-warm">
-                                          {tripsById().get(hv.trip)?.name ?? 'Past trip'}
-                                          {hv.verdict ? ` · ${hv.verdict}` : ''}
-                                          {hv.notes ? `: ${hv.notes.slice(0, 60)}` : ''}
-                                        </span>
-                                      )}
+                                      {(hv) => {
+                                        const rel = () =>
+                                          formatRelativeDate(
+                                            hv.date ?? tripsById().get(hv.trip)?.start,
+                                            hv.end_date ?? tripsById().get(hv.trip)?.end,
+                                          );
+                                        return (
+                                          <span class="pill pill-warm">
+                                            {tripsById().get(hv.trip)?.name ?? 'Past trip'}
+                                            {rel() ? ` · ${rel()}` : ''}
+                                            {hv.verdict ? ` · ${hv.verdict}` : ''}
+                                            {hv.notes ? `: ${hv.notes.slice(0, 60)}` : ''}
+                                          </span>
+                                        );
+                                      }}
                                     </For>
                                   </div>
                                 </Show>

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   categorizeDestinationSpots,
+  computeDestinationLastVisited,
   destinationHref,
   parseCoordinatePair,
   spotHref,
   suggestAttributeKeys,
   validateCoordinates,
+  type Destination,
   type Spot,
   type Visit,
 } from './places';
@@ -131,5 +133,71 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
     expect(destinationHref('dest/with spaces')).toBe('/destinations/dest%2Fwith%20spaces');
     expect(spotHref('dest_1', 'spot_42')).toBe('/destinations/dest_1?spot=spot_42');
     expect(spotHref('dest 1', 'spot&42')).toBe('/destinations/dest%201?spot=spot%2642');
+  });
+
+  it('computes last visited dates per destination from visited visits and done/active trips', () => {
+    const destinations: Destination[] = [
+      { id: 'd_unvisited', name: 'Iceland', latitude: null, longitude: null, notes: '' },
+      { id: 'd_planned', name: 'Japan', latitude: null, longitude: null, notes: '' },
+      { id: 'd_trip_only', name: 'Islay', latitude: null, longitude: null, notes: '' },
+      { id: 'd_visit_newer', name: 'Burt Lake', latitude: null, longitude: null, notes: '' },
+      { id: 'd_undated_done', name: 'Key West', latitude: null, longitude: null, notes: '' },
+    ];
+    const spots: Spot[] = [
+      makeSpot({ id: 's_jp', destination: 'd_planned', name: 'Shibuya' }),
+      makeSpot({ id: 's_bl', destination: 'd_visit_newer', name: 'Site 64W' }),
+    ];
+    const trips = [
+      { id: 't_plan', start: '2027-05-01', end: '2027-05-10', status: 'planning', destinations: ['d_planned'] },
+      { id: 't_islay_old', start: '2022-09-01', end: '2022-09-05', status: 'done', destinations: ['d_trip_only'] },
+      { id: 't_islay_new', start: '2024-09-19', end: '2024-09-26', status: 'done', destinations: ['d_trip_only'] },
+      { id: 't_bl_old', start: '2023-07-01', end: '2023-07-04', status: 'done', destinations: ['d_visit_newer'] },
+      { id: 't_kw', start: null, end: null, status: 'done', destinations: ['d_undated_done'] },
+    ];
+    const visits: Visit[] = [
+      {
+        id: 'v_planned',
+        trip: 't_plan',
+        spot: 's_jp',
+        status: 'planned',
+        date: '2027-05-02',
+        end_date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
+        id: 'v_bl_recent',
+        trip: 't_bl_old',
+        spot: 's_bl',
+        status: 'visited',
+        date: '2026-07-10',
+        end_date: '2026-07-14',
+        time: null,
+        sort_order: 1,
+        verdict: 'repeat',
+        notes: '',
+      },
+    ];
+
+    const lastVisited = computeDestinationLastVisited(destinations, spots, visits, trips);
+    expect(lastVisited.get('d_unvisited')).toEqual({ visited: false, startDate: null, endDate: null });
+    expect(lastVisited.get('d_planned')).toEqual({ visited: false, startDate: null, endDate: null });
+    expect(lastVisited.get('d_trip_only')).toEqual({
+      visited: true,
+      startDate: '2024-09-19',
+      endDate: '2024-09-26',
+    });
+    expect(lastVisited.get('d_visit_newer')).toEqual({
+      visited: true,
+      startDate: '2026-07-10',
+      endDate: '2026-07-14',
+    });
+    expect(lastVisited.get('d_undated_done')).toEqual({
+      visited: true,
+      startDate: null,
+      endDate: null,
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { A } from '@solidjs/router';
 import { BedDouble, BookOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   buildTripTimeline,
@@ -351,6 +352,7 @@ export function JournalTab(props: JournalTabProps) {
                         ? `${day.dayNumber ? `Day ${day.dayNumber} · ` : ''}${day.date}`
                         : 'Undated Visits'}
                     </h3>
+                    <TimeAgoBadge date={day.date} />
                   </div>
                   <Show when={day.date}>
                     <button

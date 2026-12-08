@@ -1,6 +1,7 @@
 import { A, useNavigate } from '@solidjs/router';
 import { Calendar, Plus, RefreshCw, Trash2, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
@@ -400,6 +401,7 @@ export function TripsPage() {
                           {trip.start
                             ? `${trip.start}${trip.end ? ` → ${trip.end}` : ''}`
                             : 'Dates TBD'}
+                          <TimeAgoBadge date={trip.start} endDate={trip.end} />
                         </span>
                         <span class="trip-meta-item">
                           <Users size={14} aria-hidden="true" />

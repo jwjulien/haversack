@@ -11,6 +11,7 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { BudgetTab } from '@/components/trips/BudgetTab';
 import { JournalTab } from '@/components/trips/JournalTab';
 import { PackingTab } from '@/components/trips/PackingTab';
@@ -372,13 +373,14 @@ export function TripDetailPage() {
                     {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
                   </Show>
                 </div>
-                <p class="page-subtitle" style={{ display: 'flex', gap: '12px', 'align-items': 'center' }}>
+                <p class="page-subtitle" style={{ display: 'flex', gap: '12px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
                   <span class="trip-meta-item">
                     <Calendar size={14} aria-hidden="true" />
                     {loaded().trip.start
                       ? `${loaded().trip.start}${loaded().trip.end ? ` → ${loaded().trip.end}` : ''}`
                       : 'Dates TBD'}
                   </span>
+                  <TimeAgoBadge date={loaded().trip.start} endDate={loaded().trip.end} />
                 </p>
               </div>
 

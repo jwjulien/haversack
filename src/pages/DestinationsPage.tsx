@@ -11,23 +11,30 @@ import {
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationsMap } from '@/components/maps/DestinationsMap';
-import { buildDestinationMapPins, parseCoordinatePair } from '@/engine';
+import {
+  buildDestinationMapPins,
+  computeDestinationLastVisited,
+  formatRelativeDate,
+  parseCoordinatePair,
+} from '@/engine';
 import { focusField } from '@/lib/focus';
 import {
   createDestination,
   listDestinations,
   listSpots,
+  listVisits,
   subscribeToPlaces,
 } from '@/lib/pb-places';
 import { listTrips } from '@/lib/pb-trips';
 
 async function fetchPlacesIndex() {
-  const [destinations, spots, trips] = await Promise.all([
+  const [destinations, spots, trips, visits] = await Promise.all([
     listDestinations(),
     listSpots(),
     listTrips(),
+    listVisits().catch(() => []),
   ]);
-  return { destinations, spots, trips };
+  return { destinations, spots, trips, visits };
 }
 
 export function DestinationsPage() {
@@ -66,6 +73,12 @@ export function DestinationsPage() {
     const d = data();
     if (!d) return [];
     return buildDestinationMapPins(d.destinations, d.spots, d.trips);
+  });
+
+  const lastVisitedByDestId = createMemo(() => {
+    const d = data();
+    if (!d) return new Map();
+    return computeDestinationLastVisited(d.destinations, d.spots, d.visits, d.trips);
   });
 
   const unpinnedDestinationsCount = createMemo(() => {
@@ -278,6 +291,19 @@ export function DestinationsPage() {
                           loaded().spots.filter((s) => s.destination === dest.id).length;
                         const tripCount = () =>
                           loaded().trips.filter((t) => t.destinations.includes(dest.id)).length;
+                        const lastVisited = () => lastVisitedByDestId().get(dest.id);
+                        const lastVisitedRel = () => {
+                          const lv = lastVisited();
+                          if (!lv?.visited || !lv.startDate) return null;
+                          return formatRelativeDate(lv.startDate, lv.endDate);
+                        };
+                        const lastVisitedTitle = () => {
+                          const lv = lastVisited();
+                          if (!lv?.startDate) return undefined;
+                          return lv.endDate && lv.endDate !== lv.startDate
+                            ? `${lv.startDate} → ${lv.endDate}`
+                            : lv.startDate;
+                        };
                         return (
                           <A
                             href={`/destinations/${dest.id}`}
@@ -287,6 +313,19 @@ export function DestinationsPage() {
                               <div class="list-row-title-line">
                                 <MapPin size={15} class="kind-icon" aria-hidden="true" />
                                 <span class="list-row-title">{dest.name}</span>
+                                <Show
+                                  when={lastVisited()?.visited}
+                                  fallback={<span class="pill pill-timeago">Not visited</span>}
+                                >
+                                  <span
+                                    class="pill pill-timeago"
+                                    title={lastVisitedTitle()}
+                                  >
+                                    {lastVisitedRel()
+                                      ? `Last visited: ${lastVisitedRel()}`
+                                      : 'Visited'}
+                                  </span>
+                                </Show>
                                 <Show when={dest.latitude !== null}>
                                   <span class="pill">Pinned</span>
                                 </Show>

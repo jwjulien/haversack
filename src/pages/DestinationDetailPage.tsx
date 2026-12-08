@@ -21,11 +21,13 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationSpotsMap } from '@/components/maps/DestinationSpotsMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   buildDestinationSpotPins,
+  formatRelativeDate,
   parseCoordinatePair,
   suggestAttributeKeys,
   type EstimatedCostUnit,
@@ -902,16 +904,25 @@ export function DestinationDetailPage() {
                             <Show when={history().length > 0}>
                               <div class="chip-list" style={{ 'margin-top': '6px' }}>
                                 <For each={history()}>
-                                  {(v) => (
-                                    <A
-                                      href={`/trips/${v.trip}`}
-                                      class="pill pill-warm"
-                                      title="Open trip"
-                                    >
-                                      {tripsById().get(v.trip)?.name ?? 'Trip'}
-                                      {v.verdict ? ` · ${v.verdict}` : ` · ${v.status}`}
-                                    </A>
-                                  )}
+                                  {(v) => {
+                                    const trip = () => tripsById().get(v.trip);
+                                    const rel = () =>
+                                      formatRelativeDate(
+                                        v.date ?? trip()?.start,
+                                        v.end_date ?? trip()?.end,
+                                      );
+                                    return (
+                                      <A
+                                        href={`/trips/${v.trip}`}
+                                        class="pill pill-warm pill-link"
+                                        title="Open trip"
+                                      >
+                                        {trip()?.name ?? 'Trip'}
+                                        {rel() ? ` · ${rel()}` : ''}
+                                        {v.verdict ? ` · ${v.verdict}` : ` · ${v.status}`}
+                                      </A>
+                                    );
+                                  }}
                                 </For>
                               </div>
                             </Show>
@@ -971,6 +982,7 @@ export function DestinationDetailPage() {
                           <div class="list-row-title-line">
                             <span class="list-row-title">{trip.name}</span>
                             <span class="pill">{trip.status}</span>
+                            <TimeAgoBadge date={trip.start} endDate={trip.end} />
                           </div>
                           <div class="list-row-sub">
                             <Calendar size={12} style={{ 'margin-right': '4px' }} />

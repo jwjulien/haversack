@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-solid';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import {
   computeBudgetSummary,
   computeDerivedVariables,
@@ -756,7 +757,10 @@ export function BudgetTab(props: BudgetTabProps) {
                   <div class="review-row" style={{ 'flex-direction': 'column', 'align-items': 'stretch', gap: '8px' }}>
                     <div class="toolbar">
                       <div>
-                        <div class="list-row-title">{past.tripName}</div>
+                        <div class="list-row-title-line">
+                          <span class="list-row-title">{past.tripName}</span>
+                          <TimeAgoBadge date={past.start} endDate={past.end} />
+                        </div>
                         <div class="list-row-sub">
                           {past.start ? `${past.start}${past.end ? ` → ${past.end}` : ''}` : 'Dates unset'}
                           {' · '}

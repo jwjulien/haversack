@@ -199,3 +199,86 @@ export function categorizeDestinationSpots(
 
   return result;
 }
+
+export interface DestinationLastVisited {
+  visited: boolean;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+export interface TripForLastVisited {
+  id: string;
+  start: string | null;
+  end: string | null;
+  status: string;
+  destinations: string[];
+}
+
+/**
+ * Computes the most recent visited date (or range) for each Destination from:
+ * - `visited` Visits on any Spot belonging to that Destination
+ * - `done` or `active` Trips linked to that Destination
+ *
+ * Returns a map keyed by Destination ID. Destinations with neither have `visited: false`.
+ */
+export function computeDestinationLastVisited(
+  destinations: Destination[],
+  spots: Spot[],
+  visits: Visit[],
+  trips: TripForLastVisited[],
+): Map<string, DestinationLastVisited> {
+  const result = new Map<string, DestinationLastVisited>();
+  for (const d of destinations) {
+    result.set(d.id, { visited: false, startDate: null, endDate: null });
+  }
+
+  const spotDestById = new Map<string, string>();
+  for (const s of spots) {
+    spotDestById.set(s.id, s.destination);
+  }
+
+  const tripsById = new Map<string, TripForLastVisited>();
+  for (const t of trips) {
+    tripsById.set(t.id, t);
+  }
+
+  const recordCandidate = (
+    destId: string,
+    startDate: string | null,
+    endDate: string | null,
+  ) => {
+    const current = result.get(destId);
+    if (!current) return;
+
+    const candidateKey = endDate ?? startDate;
+    const currentKey = current.endDate ?? current.startDate;
+
+    if (!current.visited) {
+      result.set(destId, { visited: true, startDate, endDate });
+      return;
+    }
+
+    if (candidateKey && (!currentKey || candidateKey > currentKey)) {
+      result.set(destId, { visited: true, startDate, endDate });
+    }
+  };
+
+  for (const trip of trips) {
+    if (trip.status !== 'done' && trip.status !== 'active') continue;
+    for (const destId of trip.destinations) {
+      recordCandidate(destId, trip.start, trip.end);
+    }
+  }
+
+  for (const visit of visits) {
+    if (visit.status !== 'visited') continue;
+    const destId = spotDestById.get(visit.spot);
+    if (!destId) continue;
+    const trip = tripsById.get(visit.trip);
+    const startDate = visit.date ?? trip?.start ?? null;
+    const endDate = visit.date ? visit.end_date : (trip?.end ?? null);
+    recordCandidate(destId, startDate, endDate);
+  }
+
+  return result;
+}
