@@ -21,6 +21,7 @@ import {
   type DestinationSortMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { listLodgings } from '@/lib/pb-logistics';
 import {
   createDestination,
   listDestinations,
@@ -31,13 +32,14 @@ import {
 import { listTrips } from '@/lib/pb-trips';
 
 async function fetchPlacesIndex() {
-  const [destinations, spots, trips, visits] = await Promise.all([
+  const [destinations, spots, trips, visits, lodgings] = await Promise.all([
     listDestinations(),
     listSpots(),
     listTrips(),
     listVisits().catch(() => []),
+    listLodgings().catch(() => []),
   ]);
-  return { destinations, spots, trips, visits };
+  return { destinations, spots, trips, visits, lodgings };
 }
 
 export function DestinationsPage() {
@@ -78,7 +80,13 @@ export function DestinationsPage() {
   const lastVisitedByDestId = createMemo(() => {
     const d = data();
     if (!d) return new Map();
-    return computeDestinationLastVisited(d.destinations, d.spots, d.visits, d.trips);
+    return computeDestinationLastVisited(
+      d.destinations,
+      d.spots,
+      d.visits,
+      d.trips,
+      d.lodgings,
+    );
   });
 
   const filteredDestinations = createMemo(() => {

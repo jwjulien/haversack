@@ -34,8 +34,10 @@ import {
   type BudgetCategory,
   type Expense,
   type ExpenseStatus,
+  type Lodging,
   type PastTripSpendSummary,
   type Spot,
+  type Transit,
   type Visit,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
@@ -62,6 +64,8 @@ export interface BudgetTabProps {
   allCategories: BudgetCategory[];
   allExpenses: Expense[];
   visits: Visit[];
+  lodgings: Lodging[];
+  transits: Transit[];
   spots: Spot[];
   fileToken: string;
   onRefresh: () => Promise<void>;
@@ -118,6 +122,8 @@ export function BudgetTab(props: BudgetTabProps) {
   const [expHomeAmount, setExpHomeAmount] = createSignal('');
   const [expDate, setExpDate] = createSignal('');
   const [expVisit, setExpVisit] = createSignal('');
+  const [expLodging, setExpLodging] = createSignal('');
+  const [expTransit, setExpTransit] = createSignal('');
   const [expNotes, setExpNotes] = createSignal('');
   const [pendingFiles, setPendingFiles] = createSignal<File[]>([]);
   let expTitleInput: HTMLInputElement | undefined;
@@ -162,6 +168,8 @@ export function BudgetTab(props: BudgetTabProps) {
   const categoriesById = createMemo(() => new Map(props.categories.map((c) => [c.id, c])));
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const visitsById = createMemo(() => new Map(props.visits.map((v) => [v.id, v])));
+  const lodgingsById = createMemo(() => new Map(props.lodgings.map((l) => [l.id, l])));
+  const transitsById = createMemo(() => new Map(props.transits.map((t) => [t.id, t])));
   const visitNamesById = createMemo(() => {
     const map = new Map<string, string>();
     const sMap = spotsById();
@@ -412,6 +420,8 @@ export function BudgetTab(props: BudgetTabProps) {
     setExpHomeAmount('');
     setExpDate('');
     setExpVisit('');
+    setExpLodging('');
+    setExpTransit('');
     setExpNotes('');
     setPendingFiles([]);
     focusField(expTitleInput);
@@ -427,6 +437,8 @@ export function BudgetTab(props: BudgetTabProps) {
     setExpHomeAmount(exp.home_amount !== null ? exp.home_amount.toFixed(2) : '');
     setExpDate(exp.date ?? '');
     setExpVisit(exp.visit ?? '');
+    setExpLodging(exp.lodging ?? '');
+    setExpTransit(exp.transit ?? '');
     setExpNotes(exp.notes);
     setPendingFiles([]);
     focusField(expTitleInput);
@@ -454,6 +466,8 @@ export function BudgetTab(props: BudgetTabProps) {
       const payload = {
         category: expCategory(),
         visit: expVisit() || null,
+        lodging: expLodging() || null,
+        transit: expTransit() || null,
         title: expTitle(),
         status: expStatus(),
         amount: amountNum,
@@ -1135,6 +1149,45 @@ export function BudgetTab(props: BudgetTabProps) {
                   </For>
                 </select>
               </div>
+              <Show when={props.lodgings.length > 0}>
+                <div class="field">
+                  <label>Linked Lodging (optional)</label>
+                  <select
+                    class="select-input"
+                    value={expLodging()}
+                    onChange={(e) => setExpLodging(e.currentTarget.value)}
+                  >
+                    <option value="">None</option>
+                    <For each={props.lodgings}>
+                      {(l) => (
+                        <option value={l.id}>
+                          {l.name} ({l.check_in})
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              </Show>
+              <Show when={props.transits.length > 0}>
+                <div class="field">
+                  <label>Linked Transit (optional)</label>
+                  <select
+                    class="select-input"
+                    value={expTransit()}
+                    onChange={(e) => setExpTransit(e.currentTarget.value)}
+                  >
+                    <option value="">None</option>
+                    <For each={props.transits}>
+                      {(t) => (
+                        <option value={t.id}>
+                          {t.title}
+                          {t.departure_date ? ` (${t.departure_date})` : ''}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              </Show>
             </div>
 
             <div class="field">
@@ -1253,6 +1306,8 @@ export function BudgetTab(props: BudgetTabProps) {
               {(exp) => {
                 const catName = () => categoriesById().get(exp.category)?.name ?? 'Other';
                 const visitLabel = () => (exp.visit ? visitNamesById().get(exp.visit) : null);
+                const linkedLodging = () => (exp.lodging ? lodgingsById().get(exp.lodging) : undefined);
+                const linkedTransit = () => (exp.transit ? transitsById().get(exp.transit) : undefined);
                 const linkedSpot = () => {
                   if (!exp.visit) return undefined;
                   const visit = visitsById().get(exp.visit);
@@ -1299,6 +1354,12 @@ export function BudgetTab(props: BudgetTabProps) {
                               )}
                             </Show>
                           )}
+                        </Show>
+                        <Show when={linkedLodging()}>
+                          {(l) => <span class="pill">Lodging: {l().name}</span>}
+                        </Show>
+                        <Show when={linkedTransit()}>
+                          {(t) => <span class="pill">Transit: {t().title}</span>}
                         </Show>
                       </div>
 

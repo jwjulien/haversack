@@ -1,13 +1,15 @@
 ---
 builds_on:
   - 5d40e491-1480-40c8-878a-07071727c1ab
+  - 7a3f1e92-4b61-4d85-9c12-6e8b5f2a1041
   - 9a6f5090-9e8c-462e-9e54-fa1929388e81
   - b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
+  - c4d92b18-7e30-4a56-8f21-3b7e9d4c2052
 created_by: jared
 created_on: "2026-12-04T17:44:00-05:00"
 id: 4f4bea87-4769-4f71-8fd5-ce5e76da3a55
 modified_by: jared
-modified_on: "2026-12-04T17:44:00-05:00"
+modified_on: "2026-12-09T21:12:00-05:00"
 status: draft
 title: Expense
 ---
@@ -25,7 +27,9 @@ An **Expense** is a single planned, committed, or actual cost line item on a **T
 | `id` | string | Unique identifier |
 | `trip` | ref(Trip) | Owning trip |
 | `category` | ref(Budget Category) | Spending bucket this expense belongs to |
-| `visit` | ref(Visit) \| null | Optional link to a specific Visit (e.g. a distillery tour or hotel stay) |
+| `visit` | ref(Visit) \| null | Optional link to a specific Visit (e.g. a distillery tour or meal) |
+| `lodging` | ref(Lodging) \| null | Optional link to a specific Lodging stay (e.g. hotel, resort, campground fee) |
+| `transit` | ref(Transit) \| null | Optional link to a specific Transit leg (e.g. flight, ferry, rental car, airport parking) |
 | `title` | string | Short description (e.g. `Delta Flights`, `Bertie's Fish & Chips`, `Shell Pitlochry`) |
 | `status` | enum | `estimated` (planning guess), `booked` (reserved/prepaid), or `spent` (paid) |
 | `amount` | number | Amount in the transaction's currency |

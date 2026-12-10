@@ -53,6 +53,8 @@ function mapExpense(rec: RecordModel): Expense {
     trip: String(rec.trip ?? ''),
     category: String(rec.category ?? ''),
     visit: typeof rec.visit === 'string' && rec.visit ? rec.visit : null,
+    lodging: typeof rec.lodging === 'string' && rec.lodging ? rec.lodging : null,
+    transit: typeof rec.transit === 'string' && rec.transit ? rec.transit : null,
     title: String(rec.title ?? ''),
     status,
     amount: typeof rec.amount === 'number' && Number.isFinite(rec.amount) ? rec.amount : 0,
@@ -155,6 +157,8 @@ export interface CreateExpensePayload {
   trip: string;
   category: string;
   visit: string | null;
+  lodging?: string | null;
+  transit?: string | null;
   title: string;
   status: ExpenseStatus;
   amount: number;
@@ -177,6 +181,8 @@ export async function createExpense(payload: CreateExpensePayload): Promise<Expe
       trip: payload.trip,
       category: payload.category,
       visit: payload.visit ?? '',
+      lodging: payload.lodging ?? '',
+      transit: payload.transit ?? '',
       title,
       status: payload.status,
       amount: payload.amount,
@@ -197,6 +203,8 @@ export async function updateExpense(
   const body: Record<string, unknown> = {};
   if (patch.category !== undefined) body.category = patch.category;
   if (patch.visit !== undefined) body.visit = patch.visit ?? '';
+  if (patch.lodging !== undefined) body.lodging = patch.lodging ?? '';
+  if (patch.transit !== undefined) body.transit = patch.transit ?? '';
   if (patch.title !== undefined) {
     const trimmed = patch.title.trim();
     if (!trimmed) throw new Error('Expense title cannot be empty.');

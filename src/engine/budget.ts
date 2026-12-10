@@ -1,4 +1,5 @@
 import { parseIsoDateUtc } from './derived';
+import { computeLodgingNights, type Lodging, type Transit } from './logistics';
 import type { Spot, SpotCategory, Visit } from './places';
 import type { DerivedVariables } from './types';
 
@@ -24,6 +25,8 @@ export interface Expense {
   trip: string;
   category: string;
   visit: string | null;
+  lodging: string | null;
+  transit: string | null;
   title: string;
   status: ExpenseStatus;
   amount: number;
@@ -112,6 +115,30 @@ export interface SpotExpenseDraft {
   amount: number;
   currency: string;
   visit: string;
+  date: string | null;
+  notes: string;
+}
+
+export interface LodgingExpenseDraft {
+  title: string;
+  categoryId: string | null;
+  suggestedCategoryName: string;
+  status: ExpenseStatus;
+  amount: number;
+  currency: string;
+  lodging: string;
+  date: string | null;
+  notes: string;
+}
+
+export interface TransitExpenseDraft {
+  title: string;
+  categoryId: string | null;
+  suggestedCategoryName: string;
+  status: ExpenseStatus;
+  amount: number;
+  currency: string;
+  transit: string;
   date: string | null;
   notes: string;
 }
@@ -452,13 +479,6 @@ export function mapSpotCategoryToBudgetName(spotCategory: SpotCategory): string 
   }
 }
 
-export function computeVisitNights(visit: Pick<Visit, 'date' | 'end_date'>): number | null {
-  const startTs = parseIsoDateUtc(visit.date);
-  const endTs = parseIsoDateUtc(visit.end_date);
-  if (startTs === null || endTs === null || endTs <= startTs) return null;
-  return Math.max(1, Math.round((endTs - startTs) / MS_PER_DAY));
-}
-
 export function buildSpotExpenseDraft(
   spot: Spot,
   visit: Visit,
@@ -478,9 +498,8 @@ export function buildSpotExpenseDraft(
     multiplier = Math.max(1, derived.people);
     scaleNote = `${formatCurrency(spot.estimated_cost, spot.estimated_cost_currency || homeCurrency)}/person × ${multiplier}`;
   } else if (unit === 'per_night') {
-    const nights = computeVisitNights(visit) ?? 1;
-    multiplier = nights;
-    scaleNote = `${formatCurrency(spot.estimated_cost, spot.estimated_cost_currency || homeCurrency)}/night × ${nights}`;
+    multiplier = 1;
+    scaleNote = `${formatCurrency(spot.estimated_cost, spot.estimated_cost_currency || homeCurrency)}/night × 1`;
   }
 
   const suggestedCategoryName = mapSpotCategoryToBudgetName(spot.category);
@@ -500,6 +519,203 @@ export function buildSpotExpenseDraft(
     visit: visit.id,
     date: visit.date,
     notes: scaleNote ? `Promoted from Spot (${scaleNote})` : 'Promoted from Spot estimate',
+  };
+}
+
+export function buildLodgingExpenseDraft(
+  lodging: Lodging,
+  categories: BudgetCategory[],
+  homeCurrency = DEFAULT_HOME_CURRENCY,
+): LodgingExpenseDraft | null {
+  if (
+    lodging.estimated_cost === null ||
+    !Number.isFinite(lodging.estimated_cost) ||
+    lodging.estimated_cost <= 0
+  ) {
+    return null;
+  }
+
+  const suggestedCategoryName = 'Lodging';
+  const matchedCategory =
+    categories.find((c) => c.name.toLowerCase() === 'lodging') ??
+    categories.find((c) => c.name.toLowerCase() === 'other') ??
+    categories[0] ??
+    null;
+
+  const nights = computeLodgingNights(lodging);
+  const status: ExpenseStatus =
+    lodging.status === 'stayed'
+      ? 'spent'
+      : lodging.status === 'booked'
+        ? 'booked'
+        : 'estimated';
+
+  return {
+    title: lodging.name,
+    categoryId: matchedCategory?.id ?? null,
+    suggestedCategoryName,
+    status,
+    amount: roundCents(lodging.estimated_cost),
+    currency: normalizeCurrency(lodging.currency, homeCurrency),
+    lodging: lodging.id,
+    date: lodging.check_in || null,
+    notes:
+      nights > 0
+        ? `Lodging (${lodging.check_in} → ${lodging.check_out}, ${nights} night${nights === 1 ? '' : 's'})`
+        : 'Promoted from Lodging',
+  };
+}
+
+export function buildLodgingSplitExpenseDrafts(
+  lodging: Lodging,
+  depositAmount: number,
+  depositStatus: ExpenseStatus,
+  categories: BudgetCategory[],
+  homeCurrency = DEFAULT_HOME_CURRENCY,
+  depositDate: string | null = null,
+): [LodgingExpenseDraft, LodgingExpenseDraft] | null {
+  if (
+    lodging.estimated_cost === null ||
+    !Number.isFinite(lodging.estimated_cost) ||
+    lodging.estimated_cost <= 0 ||
+    !Number.isFinite(depositAmount) ||
+    depositAmount <= 0 ||
+    depositAmount >= lodging.estimated_cost
+  ) {
+    return null;
+  }
+
+  const suggestedCategoryName = 'Lodging';
+  const matchedCategory =
+    categories.find((c) => c.name.toLowerCase() === 'lodging') ??
+    categories.find((c) => c.name.toLowerCase() === 'other') ??
+    categories[0] ??
+    null;
+
+  const currency = normalizeCurrency(lodging.currency, homeCurrency);
+  const dep = roundCents(depositAmount);
+  const bal = roundCents(lodging.estimated_cost - dep);
+  const spanLabel =
+    lodging.check_in && lodging.check_out
+      ? ` (${lodging.check_in} → ${lodging.check_out})`
+      : '';
+
+  const balanceStatus: ExpenseStatus =
+    lodging.status === 'stayed'
+      ? 'spent'
+      : lodging.status === 'booked'
+        ? 'booked'
+        : 'estimated';
+
+  const depositDraft: LodgingExpenseDraft = {
+    title: `${lodging.name} – Deposit`,
+    categoryId: matchedCategory?.id ?? null,
+    suggestedCategoryName,
+    status: depositStatus,
+    amount: dep,
+    currency,
+    lodging: lodging.id,
+    date: depositDate || null,
+    notes: `Lodging deposit${spanLabel}`,
+  };
+
+  const balanceDraft: LodgingExpenseDraft = {
+    title: `${lodging.name} – Balance`,
+    categoryId: matchedCategory?.id ?? null,
+    suggestedCategoryName,
+    status: balanceStatus,
+    amount: bal,
+    currency,
+    lodging: lodging.id,
+    date: lodging.check_in || null,
+    notes: `Remaining lodging balance due at check-in${spanLabel}`,
+  };
+
+  return [depositDraft, balanceDraft];
+}
+
+export function buildLodgingBalanceExpenseDraft(
+  lodging: Lodging,
+  alreadyBudgetedAmount: number,
+  categories: BudgetCategory[],
+  homeCurrency = DEFAULT_HOME_CURRENCY,
+): LodgingExpenseDraft | null {
+  if (
+    lodging.estimated_cost === null ||
+    !Number.isFinite(lodging.estimated_cost) ||
+    lodging.estimated_cost <= 0
+  ) {
+    return null;
+  }
+  const remaining = roundCents(lodging.estimated_cost - Math.max(0, alreadyBudgetedAmount));
+  if (remaining <= 0) return null;
+
+  const suggestedCategoryName = 'Lodging';
+  const matchedCategory =
+    categories.find((c) => c.name.toLowerCase() === 'lodging') ??
+    categories.find((c) => c.name.toLowerCase() === 'other') ??
+    categories[0] ??
+    null;
+
+  const balanceStatus: ExpenseStatus =
+    lodging.status === 'stayed'
+      ? 'spent'
+      : lodging.status === 'booked'
+        ? 'booked'
+        : 'estimated';
+
+  return {
+    title: `${lodging.name} – Balance`,
+    categoryId: matchedCategory?.id ?? null,
+    suggestedCategoryName,
+    status: balanceStatus,
+    amount: remaining,
+    currency: normalizeCurrency(lodging.currency, homeCurrency),
+    lodging: lodging.id,
+    date: lodging.check_in || null,
+    notes: `Remaining lodging balance (${lodging.check_in} → ${lodging.check_out})`,
+  };
+}
+
+export function buildTransitExpenseDraft(
+  transit: Transit,
+  categories: BudgetCategory[],
+  homeCurrency = DEFAULT_HOME_CURRENCY,
+): TransitExpenseDraft | null {
+  if (
+    transit.estimated_cost === null ||
+    !Number.isFinite(transit.estimated_cost) ||
+    transit.estimated_cost <= 0
+  ) {
+    return null;
+  }
+
+  const suggestedCategoryName = 'Transport';
+  const matchedCategory =
+    categories.find((c) => c.name.toLowerCase() === 'transport') ??
+    categories.find((c) => c.name.toLowerCase() === 'other') ??
+    categories[0] ??
+    null;
+
+  const status: ExpenseStatus =
+    transit.status === 'completed'
+      ? 'spent'
+      : transit.status === 'booked'
+        ? 'booked'
+        : 'estimated';
+
+  return {
+    title: transit.title,
+    categoryId: matchedCategory?.id ?? null,
+    suggestedCategoryName,
+    status,
+    amount: roundCents(transit.estimated_cost),
+    currency: normalizeCurrency(transit.currency, homeCurrency),
+    transit: transit.id,
+    date: transit.departure_date,
+    notes: transit.reference_number
+      ? `Transit (${transit.mode}) · Ref: ${transit.reference_number}`
+      : `Promoted from Transit (${transit.mode})`,
   };
 }
 

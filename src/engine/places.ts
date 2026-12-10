@@ -47,7 +47,6 @@ export interface Visit {
   spot: string;
   status: VisitStatus;
   date: string | null;
-  end_date: string | null;
   time: string | null;
   sort_order: number;
   verdict: VisitVerdict | null;
@@ -218,18 +217,28 @@ export interface TripForLastVisited {
   destinations: string[];
 }
 
+export interface LodgingForLastVisited {
+  destination: string | null;
+  spot: string | null;
+  status: string;
+  check_in: string;
+  check_out: string;
+}
+
 /**
  * Computes the most recent and earliest visited dates (or ranges) for each Destination from:
  * - `visited` Visits on any Spot belonging to that Destination
+ * - `stayed` Lodgings linked to that Destination (directly or via Spot)
  * - `done` or `active` Trips linked to that Destination
  *
- * Returns a map keyed by Destination ID. Destinations with neither have `visited: false`.
+ * Returns a map keyed by Destination ID. Destinations with none have `visited: false`.
  */
 export function computeDestinationLastVisited(
   destinations: Destination[],
   spots: Spot[],
   visits: Visit[],
   trips: TripForLastVisited[],
+  lodgings: LodgingForLastVisited[] = [],
 ): Map<string, DestinationLastVisited> {
   const result = new Map<string, DestinationLastVisited>();
   for (const d of destinations) {
@@ -315,8 +324,15 @@ export function computeDestinationLastVisited(
     if (!destId) continue;
     const trip = tripsById.get(visit.trip);
     const startDate = visit.date ?? trip?.start ?? null;
-    const endDate = visit.date ? visit.end_date : (trip?.end ?? null);
+    const endDate = visit.date ? null : (trip?.end ?? null);
     recordCandidate(destId, startDate, endDate);
+  }
+
+  for (const lodging of lodgings) {
+    if (lodging.status !== 'stayed') continue;
+    const destId = lodging.destination ?? (lodging.spot ? spotDestById.get(lodging.spot) : undefined);
+    if (!destId) continue;
+    recordCandidate(destId, lodging.check_in || null, lodging.check_out || null);
   }
 
   return result;

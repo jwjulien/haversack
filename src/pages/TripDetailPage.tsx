@@ -14,15 +14,23 @@ import {
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { BudgetTab } from '@/components/trips/BudgetTab';
 import { JournalTab } from '@/components/trips/JournalTab';
+import { LogisticsTab } from '@/components/trips/LogisticsTab';
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
 import {
+  buildLodgingBalanceExpenseDraft,
+  buildLodgingExpenseDraft,
+  buildLodgingSplitExpenseDrafts,
   buildSpotExpenseDraft,
+  buildTransitExpenseDraft,
   computeDerivedVariables,
+  type ExpenseStatus,
+  type Lodging,
   type Spot,
+  type Transit,
   type TripEntry,
   type TripStatus,
   type Visit,
@@ -40,6 +48,7 @@ import {
   listJournalEntries,
   listTripPhotos,
 } from '@/lib/pb-journal';
+import { listLodgings, listTransits } from '@/lib/pb-logistics';
 import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
 import {
   addLateTripEntry,
@@ -55,6 +64,7 @@ import { currentUser } from '@/lib/pocketbase';
 
 const TRIP_WORKSPACE_TABS = [
   'places',
+  'logistics',
   'journal',
   'budget',
   'packing',
@@ -81,6 +91,8 @@ async function fetchTripWorkspace(tripId: string) {
     destinations,
     spots,
     allVisits,
+    lodgings,
+    transits,
     journalEntries,
     tripPhotos,
     allBudgetCategories,
@@ -94,6 +106,8 @@ async function fetchTripWorkspace(tripId: string) {
     listDestinations().catch(() => []),
     listSpots().catch(() => []),
     listVisits().catch(() => []),
+    listLodgings(tripId).catch(() => []),
+    listTransits(tripId).catch(() => []),
     listJournalEntries(tripId).catch(() => []),
     listTripPhotos(tripId).catch(() => []),
     listBudgetCategories().catch(() => []),
@@ -108,6 +122,8 @@ async function fetchTripWorkspace(tripId: string) {
     destinations,
     spots,
     allVisits,
+    lodgings,
+    transits,
     journalEntries,
     tripPhotos,
     allBudgetCategories,
@@ -287,6 +303,140 @@ export function TripDetailPage() {
       trip: loaded.trip.id,
       category: draft.categoryId,
       visit: draft.visit,
+      title: draft.title,
+      status: draft.status,
+      amount: draft.amount,
+      currency: draft.currency,
+      home_amount: null,
+      date: draft.date,
+      notes: draft.notes,
+    });
+    await refetch();
+  };
+
+  const handlePromoteLodgingToBudget = async (lodging: Lodging) => {
+    const loaded = data();
+    if (!loaded) return;
+    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+    if (categories.length === 0) {
+      categories = await seedDefaultBudgetCategories(loaded.trip.id);
+    }
+    const draft = buildLodgingExpenseDraft(lodging, categories, loaded.trip.home_currency);
+    if (!draft || !draft.categoryId) {
+      throw new Error('This lodging does not have a valid estimated cost.');
+    }
+    await createExpense({
+      trip: loaded.trip.id,
+      category: draft.categoryId,
+      visit: null,
+      lodging: draft.lodging,
+      transit: null,
+      title: draft.title,
+      status: draft.status,
+      amount: draft.amount,
+      currency: draft.currency,
+      home_amount: null,
+      date: draft.date,
+      notes: draft.notes,
+    });
+    await refetch();
+  };
+
+  const handleSplitLodgingToBudget = async (
+    lodging: Lodging,
+    depositAmount: number,
+    depositStatus: ExpenseStatus,
+    depositDate: string | null,
+  ) => {
+    const loaded = data();
+    if (!loaded) return;
+    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+    if (categories.length === 0) {
+      categories = await seedDefaultBudgetCategories(loaded.trip.id);
+    }
+    const drafts = buildLodgingSplitExpenseDrafts(
+      lodging,
+      depositAmount,
+      depositStatus,
+      categories,
+      loaded.trip.home_currency,
+      depositDate,
+    );
+    if (!drafts || !drafts[0].categoryId || !drafts[1].categoryId) {
+      throw new Error('Deposit must be greater than $0 and less than the total lodging cost.');
+    }
+    for (const draft of drafts) {
+      await createExpense({
+        trip: loaded.trip.id,
+        category: draft.categoryId!,
+        visit: null,
+        lodging: draft.lodging,
+        transit: null,
+        title: draft.title,
+        status: draft.status,
+        amount: draft.amount,
+        currency: draft.currency,
+        home_amount: null,
+        date: draft.date,
+        notes: draft.notes,
+      });
+    }
+    await refetch();
+  };
+
+  const handleAddLodgingBalanceToBudget = async (
+    lodging: Lodging,
+    alreadyBudgetedAmount: number,
+  ) => {
+    const loaded = data();
+    if (!loaded) return;
+    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+    if (categories.length === 0) {
+      categories = await seedDefaultBudgetCategories(loaded.trip.id);
+    }
+    const draft = buildLodgingBalanceExpenseDraft(
+      lodging,
+      alreadyBudgetedAmount,
+      categories,
+      loaded.trip.home_currency,
+    );
+    if (!draft || !draft.categoryId) {
+      throw new Error('No remaining lodging balance to add.');
+    }
+    await createExpense({
+      trip: loaded.trip.id,
+      category: draft.categoryId,
+      visit: null,
+      lodging: draft.lodging,
+      transit: null,
+      title: draft.title,
+      status: draft.status,
+      amount: draft.amount,
+      currency: draft.currency,
+      home_amount: null,
+      date: draft.date,
+      notes: draft.notes,
+    });
+    await refetch();
+  };
+
+  const handlePromoteTransitToBudget = async (transit: Transit) => {
+    const loaded = data();
+    if (!loaded) return;
+    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+    if (categories.length === 0) {
+      categories = await seedDefaultBudgetCategories(loaded.trip.id);
+    }
+    const draft = buildTransitExpenseDraft(transit, categories, loaded.trip.home_currency);
+    if (!draft || !draft.categoryId) {
+      throw new Error('This transit leg does not have a valid estimated cost.');
+    }
+    await createExpense({
+      trip: loaded.trip.id,
+      category: draft.categoryId,
+      visit: null,
+      lodging: null,
+      transit: draft.transit,
       title: draft.title,
       status: draft.status,
       amount: draft.amount,
@@ -570,6 +720,19 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
+                aria-selected={activeTab() === 'logistics'}
+                classList={{ active: activeTab() === 'logistics' }}
+                onClick={() => setActiveTab('logistics')}
+              >
+                Stay &amp; Transit
+                <span class="tab-count">
+                  {loaded().lodgings.length + loaded().transits.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
                 aria-selected={activeTab() === 'journal'}
                 classList={{ active: activeTab() === 'journal' }}
                 onClick={() => setActiveTab('journal')}
@@ -680,6 +843,8 @@ export function TripDetailPage() {
                   destinations={loaded().destinations}
                   spots={loaded().spots}
                   allVisits={loaded().allVisits}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
                   photos={loaded().tripPhotos}
                   expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   fileToken={loaded().fileToken}
@@ -691,10 +856,31 @@ export function TripDetailPage() {
                 />
               </Match>
 
+              <Match when={activeTab() === 'logistics'}>
+                <LogisticsTab
+                  trip={loaded().trip}
+                  destinations={loaded().destinations}
+                  spots={loaded().spots}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
+                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                  onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
+                  onSplitLodgingToBudget={handleSplitLodgingToBudget}
+                  onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
+                  onPromoteTransitToBudget={handlePromoteTransitToBudget}
+                  onOpenBudget={() => setActiveTab('budget')}
+                  onRefresh={async () => {
+                    await refetch();
+                  }}
+                />
+              </Match>
+
               <Match when={activeTab() === 'journal'}>
                 <JournalTab
                   trip={loaded().trip}
                   visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
                   spots={loaded().spots}
                   journalEntries={loaded().journalEntries}
                   photos={loaded().tripPhotos}
@@ -717,6 +903,8 @@ export function TripDetailPage() {
                   allCategories={loaded().allBudgetCategories}
                   allExpenses={loaded().allExpenses}
                   visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
                   spots={loaded().spots}
                   fileToken={loaded().fileToken}
                   onRefresh={async () => {

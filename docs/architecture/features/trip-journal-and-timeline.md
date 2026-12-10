@@ -7,14 +7,16 @@ depends_on:
 horizon: next
 id: e3376d51-0574-46c2-a89d-24dce8e08176
 modified_by: jared
-modified_on: "2026-12-04T16:51:00-05:00"
+modified_on: "2026-12-09T21:12:00-05:00"
 priority: medium
 status: draft
 title: Trip Journal and Timeline
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab
+  - 7a3f1e92-4b61-4d85-9c12-6e8b5f2a1041
   - b1bcf719-b548-4fa5-89cc-66eb86e7e3ad
   - b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
+  - c4d92b18-7e30-4a56-8f21-3b7e9d4c2052
 ---
 
 # Trip Journal and Timeline
@@ -32,7 +34,7 @@ Renders a unified, chronological **Timeline / Story** view of a Trip—stitching
 
 ## Behavior
 
-- Multi-night lodging Visits (`end_date` set) show as a subtle "Staying at…" banner on the days they span, while their full write-up appears on the check-in day (or expandable anywhere).
+- Multi-night **Lodging** stays show as check-in cards on their arrival day and subtle "Staying at…" banners on subsequent nights they span, while **Transit** legs render inline chronologically alongside Visits and Journal Entries.
 - Multiple Journal Entries on the same day stay cleanly separated and ordered by `time` / `sort_order`.
 - Zero obligation to create Journal Entries on days where `Visit.notes` already tell the whole story.
 - Both trip members can contribute Journal Entries, with subtle author attribution.

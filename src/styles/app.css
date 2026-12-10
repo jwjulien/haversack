@@ -1314,6 +1314,75 @@ input:focus-visible {
   line-height: 1.45;
 }
 
+/* Planning Readiness (Stay & Transit) */
+.readiness-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.readiness-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.88rem;
+}
+
+.readiness-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.readiness-ok {
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.readiness-ok svg {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.readiness-warn {
+  background: var(--accent-warm-soft);
+  border-color: var(--accent-warm);
+  color: var(--text-primary);
+}
+
+.readiness-warn svg {
+  color: var(--accent-warm);
+  flex-shrink: 0;
+}
+
+.readiness-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--text-primary);
+}
+
+.readiness-danger svg {
+  color: var(--danger);
+  flex-shrink: 0;
+}
+
+.readiness-hint {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.readiness-hint svg {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 /* Interactive Maps & Coordinate Picker */
 .coord-picker {
   display: flex;

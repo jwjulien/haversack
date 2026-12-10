@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Lodging, Transit } from './logistics';
 import {
   buildDestinationMapPins,
   buildDestinationSpotPins,
@@ -79,7 +80,6 @@ describe('map projection helpers', () => {
         spot: 's_bowmore',
         status: 'planned',
         date: '2026-09-24',
-        end_date: null,
         time: null,
         sort_order: 2,
         verdict: null,
@@ -91,7 +91,6 @@ describe('map projection helpers', () => {
         spot: 's_ardbeg',
         status: 'visited',
         date: '2026-09-23',
-        end_date: null,
         time: null,
         sort_order: 1,
         verdict: 'repeat',
@@ -103,7 +102,6 @@ describe('map projection helpers', () => {
         spot: 's_ardbeg',
         status: 'skipped',
         date: '2026-09-25',
-        end_date: null,
         time: null,
         sort_order: 3,
         verdict: null,
@@ -115,7 +113,6 @@ describe('map projection helpers', () => {
         spot: 's_secret',
         status: 'planned',
         date: '2026-09-26',
-        end_date: null,
         time: null,
         sort_order: 4,
         verdict: null,
@@ -197,20 +194,83 @@ describe('map projection helpers', () => {
     ];
     const sMap = new Map(extraSpots.map((s) => [s.id, s]));
 
-    const visits: Visit[] = [
+    const lodgings: Lodging[] = [
       // Stay at Hotel A from Sep 20 to Sep 22 (check-in at 15:00)
       {
-        id: 'v_ha',
+        id: 'l_ha',
         trip: 't1',
         spot: 's_hotel_a',
-        status: 'visited',
-        date: '2026-09-20',
-        end_date: '2026-09-22',
-        time: '15:00',
-        sort_order: 1,
-        verdict: null,
+        destination: 'd_islay',
+        name: 'Hotel A',
+        kind: 'hotel',
+        status: 'stayed',
+        check_in: '2026-09-20',
+        check_out: '2026-09-22',
+        check_in_time: '15:00',
+        check_out_time: null,
+        address: '',
+        url: '',
+        confirmation_number: '',
+        latitude: null,
+        longitude: null,
+        estimated_cost: null,
+        currency: 'USD',
         notes: '',
       },
+      // Day 3 transfer to Hotel B (Sep 22 to Sep 24, no time -> check-in first)
+      {
+        id: 'l_hb',
+        trip: 't1',
+        spot: 's_hotel_b',
+        destination: 'd_burt',
+        name: 'Hotel B',
+        kind: 'hotel',
+        status: 'planned',
+        check_in: '2026-09-22',
+        check_out: '2026-09-24',
+        check_in_time: null,
+        check_out_time: null,
+        address: '',
+        url: '',
+        confirmation_number: '',
+        latitude: null,
+        longitude: null,
+        estimated_cost: null,
+        currency: 'USD',
+        notes: '',
+      },
+    ];
+
+    const transits: Transit[] = [
+      {
+        id: 'tr_ab',
+        trip: 't1',
+        mode: 'flight',
+        title: 'Flight Islay → Burt',
+        status: 'booked',
+        departure_date: '2026-09-22',
+        departure_time: '09:00',
+        arrival_date: '2026-09-22',
+        arrival_time: '12:00',
+        sort_order: 1,
+        from_lodging: 'l_ha',
+        to_lodging: 'l_hb',
+        origin_name: '',
+        origin_lat: null,
+        origin_lng: null,
+        destination_name: '',
+        destination_lat: null,
+        destination_lng: null,
+        carrier: '',
+        reference_number: '',
+        url: '',
+        estimated_cost: null,
+        currency: 'USD',
+        notes: '',
+      },
+    ];
+
+    const visits: Visit[] = [
       // Day 1 morning stop BEFORE check-in (11:00)
       {
         id: 'v_d1_am',
@@ -218,7 +278,6 @@ describe('map projection helpers', () => {
         spot: 's_ardbeg',
         status: 'visited',
         date: '2026-09-20',
-        end_date: null,
         time: '11:00',
         sort_order: 2,
         verdict: null,
@@ -231,7 +290,6 @@ describe('map projection helpers', () => {
         spot: 's_pub',
         status: 'visited',
         date: '2026-09-20',
-        end_date: null,
         time: '19:00',
         sort_order: 3,
         verdict: null,
@@ -244,29 +302,20 @@ describe('map projection helpers', () => {
         spot: 's_bowmore',
         status: 'visited',
         date: '2026-09-21',
-        end_date: null,
         time: '10:00',
         sort_order: 4,
         verdict: null,
         notes: '',
       },
-      // Day 3 transfer to Hotel B (Sep 22 to Sep 24, no time -> check-in first)
-      {
-        id: 'v_hb',
-        trip: 't1',
-        spot: 's_hotel_b',
-        status: 'planned',
-        date: '2026-09-22',
-        end_date: '2026-09-24',
-        time: null,
-        sort_order: 5,
-        verdict: null,
-        notes: '',
-      },
     ];
 
-    const routes = buildTripDayRoutes(visits, sMap, destsById);
-    expect(routes.bases.map((b) => b.spot.id)).toEqual(['s_hotel_a', 's_hotel_b']);
+    const routes = buildTripDayRoutes(visits, sMap, destsById, lodgings, transits);
+    expect(routes.bases.map((b) => b.lodging.id)).toEqual(['l_ha', 'l_hb']);
+    expect(routes.transitLegs).toHaveLength(1);
+    expect(routes.transitLegs[0].polyline).toEqual([
+      [55.7, -6.2],
+      [45.5, -84.7],
+    ]);
     expect(routes.days).toHaveLength(3);
 
     // Day 1: Ardbeg (11:00) -> Hotel A (15:00) -> Pub (19:00) -> Hotel A (return)

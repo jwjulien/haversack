@@ -4,11 +4,14 @@ import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import { TransitModeIcon } from '@/components/trips/LogisticsTab';
 import {
   buildTripTimeline,
   spotHref,
   type JournalEntry,
+  type Lodging,
   type Spot,
+  type Transit,
   type TripPhoto,
   type Visit,
 } from '@/engine';
@@ -25,6 +28,8 @@ import { updateTrip, type TripRecord } from '@/lib/pb-trips';
 export interface JournalTabProps {
   trip: TripRecord;
   visits: Visit[];
+  lodgings: Lodging[];
+  transits: Transit[];
   spots: Spot[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
@@ -54,7 +59,14 @@ export function JournalTab(props: JournalTabProps) {
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
 
   const timelineDays = createMemo(() =>
-    buildTripTimeline(props.trip, props.visits, spotsById(), props.journalEntries),
+    buildTripTimeline(
+      props.trip,
+      props.visits,
+      spotsById(),
+      props.journalEntries,
+      props.lodgings,
+      props.transits,
+    ),
   );
 
   const photosByVisit = createMemo(() => {
@@ -374,7 +386,7 @@ export function JournalTab(props: JournalTabProps) {
                           fallback={
                             <span class="pill pill-warm">
                               <BedDouble size={13} style={{ 'margin-right': '4px' }} />
-                              Staying at Lodging
+                              Staying at {stay.lodging.name}
                             </span>
                           }
                         >
@@ -385,7 +397,7 @@ export function JournalTab(props: JournalTabProps) {
                               title={`Open ${s().name} in Places`}
                             >
                               <BedDouble size={13} style={{ 'margin-right': '4px' }} />
-                              Staying at {s().name}
+                              Staying at {stay.lodging.name}
                             </A>
                           )}
                         </Show>
@@ -495,6 +507,77 @@ export function JournalTab(props: JournalTabProps) {
                                     uploadTarget={{ tripId: props.trip.id, visitId: visit.id }}
                                     onChanged={props.onRefresh}
                                   />
+                                </article>
+                              );
+                            })()}
+                          </Match>
+
+                          <Match when={item.kind === 'lodging'}>
+                            {(() => {
+                              const lItem = item as Extract<typeof item, { kind: 'lodging' }>;
+                              const l = lItem.lodging;
+                              return (
+                                <article class="timeline-card">
+                                  <div class="toolbar">
+                                    <div class="list-row-title-line">
+                                      <BedDouble size={15} class="kind-icon" aria-hidden="true" />
+                                      <Show
+                                        when={lItem.spot}
+                                        fallback={<strong>Check-in: {l.name}</strong>}
+                                      >
+                                        {(s) => (
+                                          <A
+                                            href={spotHref(s().destination, s().id)}
+                                            class="inline-place-link"
+                                            style={{ 'font-weight': 700 }}
+                                            title={`Open ${s().name} in Places`}
+                                          >
+                                            Check-in: {l.name}
+                                          </A>
+                                        )}
+                                      </Show>
+                                      <Show when={l.check_in_time}>
+                                        <span class="pill">{l.check_in_time}</span>
+                                      </Show>
+                                      <span class="pill pill-warm">
+                                        {l.check_in} → {l.check_out}
+                                      </span>
+                                      <span class="pill">{l.status}</span>
+                                    </div>
+                                  </div>
+                                  <Show when={l.notes.trim()}>
+                                    <MarkdownContent content={l.notes} />
+                                  </Show>
+                                </article>
+                              );
+                            })()}
+                          </Match>
+
+                          <Match when={item.kind === 'transit'}>
+                            {(() => {
+                              const tItem = item as Extract<typeof item, { kind: 'transit' }>;
+                              const t = tItem.transit;
+                              return (
+                                <article class="timeline-card">
+                                  <div class="toolbar">
+                                    <div class="list-row-title-line">
+                                      <TransitModeIcon mode={t.mode} />
+                                      <strong>{t.title}</strong>
+                                      <Show when={t.departure_time}>
+                                        <span class="pill">{t.departure_time}</span>
+                                      </Show>
+                                      <span class="pill">{t.mode}</span>
+                                      <span class="pill">{t.status}</span>
+                                      <Show when={t.origin_name || t.destination_name}>
+                                        <span class="pill pill-warm">
+                                          {t.origin_name || 'Origin'} → {t.destination_name || 'Destination'}
+                                        </span>
+                                      </Show>
+                                    </div>
+                                  </div>
+                                  <Show when={t.notes.trim()}>
+                                    <MarkdownContent content={t.notes} />
+                                  </Show>
                                 </article>
                               );
                             })()}

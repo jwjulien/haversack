@@ -6,7 +6,7 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
 modified_by: jared
-modified_on: "2026-12-04T16:38:00-05:00"
+modified_on: "2026-12-09T21:12:00-05:00"
 status: draft
 title: Visit
 ---
@@ -25,8 +25,7 @@ A **Visit** connects a **Trip** to a **Spot**, representing either a planned sto
 | `trip` | ref(Trip) | Owning trip |
 | `spot` | ref(Spot) | Spot planned or visited |
 | `status` | enum | `planned`, `visited`, or `skipped` |
-| `date` | date \| null | Optional scheduled or actual start date of the visit |
-| `end_date` | date \| null | Optional end date for multi-night stays (hotels, campsites, resorts) |
+| `date` | date \| null | Optional scheduled or actual date of the visit |
 | `time` | string \| null | Optional local time label (e.g. `"10:30"` or `"Evening"`) |
 | `sort_order` | number | Ordering index within a trip or within a given day (drives itinerary & route order) |
 | `verdict` | enum \| null | Reflection after visiting: `repeat` (loved it / do again), `once` (glad we did it), or `skip_next_time` (wouldn't repeat) |
@@ -35,7 +34,7 @@ A **Visit** connects a **Trip** to a **Spot**, representing either a planned sto
 ## Behavior and Invariants
 
 - The same Spot can have multiple Visits across different Trips (and even more than once on the same Trip, e.g. returning to a favorite restaurant twice).
-- When both `date` and `end_date` are set, `end_date` must be on or after `date`. Multi-night stays render across their spanned days on the itinerary.
+- Visits are single-day stops; multi-night overnight stays are modeled as first-class **Lodging** records on the Trip.
 - While a Trip is in `idea` or early `planning`, Visits typically have `date = null` (an unscheduled candidate pool); as plans lock down, assigning `date` and `sort_order` turns those Visits directly into the Trip's day-by-day itinerary and map route.
 - Historical Visits on a Spot automatically surface when planning future Trips to the same Destination.
 

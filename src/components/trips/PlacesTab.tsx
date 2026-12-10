@@ -26,8 +26,10 @@ import {
   stripMarkdown,
   type Destination,
   type Expense,
+  type Lodging,
   type Spot,
   type SpotHistoryGroupKey,
+  type Transit,
   type TripPhoto,
   type Visit,
   type VisitStatus,
@@ -48,6 +50,8 @@ export interface PlacesTabProps {
   destinations: Destination[];
   spots: Spot[];
   allVisits: Visit[];
+  lodgings: Lodging[];
+  transits: Transit[];
   photos: TripPhoto[];
   expenses: Expense[];
   fileToken: string;
@@ -67,7 +71,6 @@ export function PlacesTab(props: PlacesTabProps) {
   const navigate = useNavigate();
   const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
   const [visitDate, setVisitDate] = createSignal('');
-  const [visitEndDate, setVisitEndDate] = createSignal('');
   const [visitTime, setVisitTime] = createSignal('');
   const [visitNotes, setVisitNotes] = createSignal('');
   const [showSpotPicker, setShowSpotPicker] = createSignal(false);
@@ -152,7 +155,7 @@ export function PlacesTab(props: PlacesTabProps) {
   );
 
   const dayRoutesProjection = createMemo(() =>
-    buildTripDayRoutes(tripVisits(), spotsById(), destsById()),
+    buildTripDayRoutes(tripVisits(), spotsById(), destsById(), props.lodgings, props.transits),
   );
 
   const moveVisit = async (index: number, delta: -1 | 1) => {
@@ -241,7 +244,6 @@ export function PlacesTab(props: PlacesTabProps) {
         spot: spot.id,
         status: 'planned',
         date: null,
-        end_date: null,
         time: null,
         sort_order: tripVisits().length + 1,
         verdict: null,
@@ -290,7 +292,6 @@ export function PlacesTab(props: PlacesTabProps) {
   const openVisitDetails = (v: Visit) => {
     setEditingVisitId(v.id);
     setVisitDate(v.date ?? '');
-    setVisitEndDate(v.end_date ?? '');
     setVisitTime(v.time ?? '');
     setVisitNotes(v.notes);
   };
@@ -299,7 +300,6 @@ export function PlacesTab(props: PlacesTabProps) {
     e.preventDefault();
     await handlePatchVisit(v, {
       date: visitDate() || null,
-      end_date: visitEndDate() || null,
       time: visitTime().trim() || null,
       notes: visitNotes().trim(),
     });
@@ -472,7 +472,7 @@ export function PlacesTab(props: PlacesTabProps) {
                                               const rel = () =>
                                                 formatRelativeDate(
                                                   hv.date ?? tripsById().get(hv.trip)?.start,
-                                                  hv.end_date ?? tripsById().get(hv.trip)?.end,
+                                                  hv.date ? null : tripsById().get(hv.trip)?.end,
                                                 );
                                               const snippet = () => stripMarkdown(hv.notes).slice(0, 60);
                                               return (
@@ -567,10 +567,9 @@ export function PlacesTab(props: PlacesTabProps) {
                           <Show when={visit.date}>
                             <span class="pill pill-warm">
                               {visit.date}
-                              {visit.end_date ? ` → ${visit.end_date}` : ''}
                               {visit.time ? ` · ${visit.time}` : ''}
                             </span>
-                            <TimeAgoBadge date={visit.date} endDate={visit.end_date} />
+                            <TimeAgoBadge date={visit.date} />
                           </Show>
                           <Show when={formatSpotCost(spot())}>
                             {(costLabel) => <span class="pill">{costLabel()}</span>}
@@ -697,14 +696,6 @@ export function PlacesTab(props: PlacesTabProps) {
                             />
                           </div>
                           <div class="field">
-                            <label>End Date (multi-night stay)</label>
-                            <input
-                              type="date"
-                              value={visitEndDate()}
-                              onInput={(e) => setVisitEndDate(e.currentTarget.value)}
-                            />
-                          </div>
-                          <div class="field">
                             <label>Time (optional)</label>
                             <input
                               type="text"
@@ -766,7 +757,7 @@ export function PlacesTab(props: PlacesTabProps) {
         </Show>
       </div>
 
-      <Show when={tripVisits().length > 0}>
+      <Show when={tripVisits().length > 0 || props.lodgings.length > 0 || props.transits.length > 0}>
         <div class="card editor-card">
           <button
             type="button"

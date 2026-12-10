@@ -96,7 +96,6 @@ function mapVisit(rec: RecordModel): Visit {
       ? rec.status
       : 'planned') as VisitStatus,
     date: typeof rec.date === 'string' && rec.date ? rec.date : null,
-    end_date: typeof rec.end_date === 'string' && rec.end_date ? rec.end_date : null,
     time: typeof rec.time === 'string' && rec.time ? rec.time : null,
     sort_order: typeof rec.sort_order === 'number' ? rec.sort_order : 0,
     verdict: (['repeat', 'once', 'skip_next_time'].includes(String(rec.verdict))
@@ -225,15 +224,11 @@ export async function deleteSpot(id: string, visitCount: number): Promise<void> 
 }
 
 export async function createVisit(payload: Omit<Visit, 'id'>): Promise<Visit> {
-  if (payload.date && payload.end_date && payload.end_date < payload.date) {
-    throw new Error('Visit end date must be on or after start date.');
-  }
   const rec = await pb.collection('visits').create({
     trip: payload.trip,
     spot: payload.spot,
     status: payload.status,
     date: payload.date ?? '',
-    end_date: payload.end_date ?? '',
     time: payload.time ?? '',
     sort_order: payload.sort_order,
     verdict: payload.verdict ?? '',
@@ -246,13 +241,9 @@ export async function updateVisit(
   id: string,
   patch: Partial<Omit<Visit, 'id' | 'trip' | 'spot'>>,
 ): Promise<Visit> {
-  if (patch.date && patch.end_date && patch.end_date < patch.date) {
-    throw new Error('Visit end date must be on or after start date.');
-  }
   const body: Record<string, unknown> = {};
   if (patch.status !== undefined) body.status = patch.status;
   if (patch.date !== undefined) body.date = patch.date ?? '';
-  if (patch.end_date !== undefined) body.end_date = patch.end_date ?? '';
   if (patch.time !== undefined) body.time = patch.time ?? '';
   if (patch.sort_order !== undefined) body.sort_order = patch.sort_order;
   if (patch.verdict !== undefined) body.verdict = patch.verdict ?? '';

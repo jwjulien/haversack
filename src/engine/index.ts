@@ -14,3 +14,4 @@ export * from './timeline';
 export * from './gallery';
 export * from './budget';
 export * from './markdown';
+export * from './logistics';

@@ -248,7 +248,6 @@ export async function executeLegacyImport(
         spot: spotId,
         status: 'visited',
         date: v.date,
-        end_date: v.end_date,
         time: v.time,
         sort_order: v.sort_order,
         verdict: null,

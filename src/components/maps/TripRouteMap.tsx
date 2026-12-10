@@ -33,6 +33,7 @@ export function TripRouteMap(props: TripRouteMapProps) {
 
   const hasAnyMappedPoints = () =>
     props.routes.bases.length > 0 ||
+    props.routes.transitLegs.length > 0 ||
     props.routes.days.some((d) => d.stops.length > 0 || d.polyline.length > 0) ||
     props.routes.undatedStops.length > 0;
 
@@ -51,13 +52,14 @@ export function TripRouteMap(props: TripRouteMapProps) {
       base.checkoutDate > base.startDate
         ? `${escapeHtml(base.startDate)} → ${escapeHtml(base.checkoutDate)}`
         : escapeHtml(base.startDate);
+    const spotLinkHtml = base.spot
+      ? `<button type="button" class="hs-popup-link" data-dest="${escapeHtml(base.spot.destination)}" data-spot="${escapeHtml(base.spot.id)}">View Spot →</button>`
+      : '';
     marker.bindPopup(`
       <div class="hs-popup">
-        <div class="hs-popup-title">Home Base: ${escapeHtml(base.spot.name)}</div>
-        <div class="hs-popup-meta">${spanText} · ${escapeHtml(base.visit.status)}</div>
-        <button type="button" class="hs-popup-link" data-dest="${escapeHtml(base.spot.destination)}" data-spot="${escapeHtml(base.spot.id)}">
-          View Spot →
-        </button>
+        <div class="hs-popup-title">Lodging: ${escapeHtml(base.lodging.name)}</div>
+        <div class="hs-popup-meta">${spanText} · ${escapeHtml(base.lodging.status)}</div>
+        ${spotLinkHtml}
       </div>
     `);
     group.addLayer(marker);
@@ -104,13 +106,35 @@ export function TripRouteMap(props: TripRouteMapProps) {
 
     const bounds: L.LatLngExpression[] = [];
     const activeFilter = filter();
-    const { bases, baseHopPolyline, days, undatedStops } = props.routes;
+    const { bases, baseHopPolyline, transitLegs, days, undatedStops } = props.routes;
+
+    const addTransitLegs = () => {
+      for (const leg of transitLegs) {
+        for (const pt of leg.polyline) bounds.push(pt);
+        const isAirOrSea = leg.transit.mode === 'flight' || leg.transit.mode === 'ferry';
+        const line = L.polyline(leg.polyline, {
+          color: isAirOrSea ? '#6c9bcf' : '#e0a458',
+          weight: isAirOrSea ? 2.5 : 3,
+          opacity: 0.85,
+          dashArray: isAirOrSea ? '4, 8' : '8, 5',
+        });
+        line.bindPopup(`
+          <div class="hs-popup">
+            <div class="hs-popup-title">${escapeHtml(leg.transit.title)}</div>
+            <div class="hs-popup-meta">${escapeHtml(leg.originName)} → ${escapeHtml(leg.destinationName)}${leg.transit.departure_date ? ` · ${escapeHtml(leg.transit.departure_date)}` : ''}</div>
+          </div>
+        `);
+        line.addTo(layerGroup!);
+      }
+    };
 
     if (activeFilter === 'bases') {
       for (const base of bases) {
         addBaseMarker(layerGroup, base, bounds);
       }
-      if (baseHopPolyline.length > 1) {
+      if (transitLegs.length > 0) {
+        addTransitLegs();
+      } else if (baseHopPolyline.length > 1) {
         L.polyline(baseHopPolyline, {
           color: '#e0a458',
           weight: 3,
@@ -130,13 +154,14 @@ export function TripRouteMap(props: TripRouteMapProps) {
 
       const addedBaseIds = new Set<string>();
       const ensureBase = (base: BaseStayPin | null) => {
-        if (!base || addedBaseIds.has(base.visit.id)) return;
-        addedBaseIds.add(base.visit.id);
+        if (!base || addedBaseIds.has(base.lodging.id)) return;
+        addedBaseIds.add(base.lodging.id);
         addBaseMarker(layerGroup!, base, bounds);
       };
 
       if (activeFilter === 'all') {
         for (const base of bases) ensureBase(base);
+        addTransitLegs();
       }
 
       for (const day of visibleDays) {

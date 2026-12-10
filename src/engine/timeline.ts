@@ -1,4 +1,5 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
+import type { Lodging, Transit } from './logistics';
 import type { Spot, Visit } from './places';
 
 export interface JournalEntry {
@@ -34,6 +35,19 @@ export type TimelineItem =
       spot: Spot | null;
     }
   | {
+      kind: 'lodging';
+      time: string | null;
+      sort_order: number;
+      lodging: Lodging;
+      spot: Spot | null;
+    }
+  | {
+      kind: 'transit';
+      time: string | null;
+      sort_order: number;
+      transit: Transit;
+    }
+  | {
       kind: 'journal';
       time: string | null;
       sort_order: number;
@@ -45,9 +59,22 @@ export interface TimelineDay {
   date: string | null;
   /** 1-based day index relative to trip.start when within/after trip.start, else null. */
   dayNumber: number | null;
-  /** Multi-night lodging visits spanning this day (excluding their check-in day). */
-  stayingAt: Array<{ visit: Visit; spot: Spot | null }>;
+  /** Lodging stays spanning this day (after check-in day). */
+  stayingAt: Array<{ lodging: Lodging; spot: Spot | null }>;
   items: TimelineItem[];
+}
+
+function getTimelineItemId(item: TimelineItem): string {
+  switch (item.kind) {
+    case 'visit':
+      return item.visit.id;
+    case 'lodging':
+      return item.lodging.id;
+    case 'transit':
+      return item.transit.id;
+    case 'journal':
+      return item.entry.id;
+  }
 }
 
 function compareTimelineItems(a: TimelineItem, b: TimelineItem): number {
@@ -55,21 +82,20 @@ function compareTimelineItems(a: TimelineItem, b: TimelineItem): number {
   const tb = b.time?.trim() || '99:99';
   if (ta !== tb) return ta.localeCompare(tb);
   if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-  // Deterministic tie-breaker
-  const idA = a.kind === 'visit' ? a.visit.id : a.entry.id;
-  const idB = b.kind === 'visit' ? b.visit.id : b.entry.id;
-  return idA.localeCompare(idB);
+  return getTimelineItemId(a).localeCompare(getTimelineItemId(b));
 }
 
 /**
- * Builds a chronological day-by-day Trip Timeline interleaving Visits and Journal Entries,
- * plus multi-night "Staying at…" banners on spanned days.
+ * Builds a chronological day-by-day Trip Timeline interleaving Transit legs,
+ * Lodging check-ins, Visits, and Journal Entries, plus "Staying at…" banners on spanned days.
  */
 export function buildTripTimeline(
   trip: { start: string | null; end: string | null },
   visits: Visit[],
   spotsById: Map<string, Spot>,
   journalEntries: JournalEntry[],
+  lodgings: Lodging[] = [],
+  transits: Transit[] = [],
 ): TimelineDay[] {
   const dateSet = new Set<string>();
 
@@ -86,17 +112,27 @@ export function buildTripTimeline(
 
   for (const v of visits) {
     if (v.date) dateSet.add(v.date);
-    if (v.date && v.end_date && v.end_date > v.date) {
-      const vs = parseIsoDateUtc(v.date);
-      const ve = parseIsoDateUtc(v.end_date);
-      if (vs !== null && ve !== null) {
-        const span = Math.min(60, Math.round((ve - vs) / 86_400_000));
+  }
+
+  for (const l of lodgings) {
+    if (l.status === 'cancelled') continue;
+    if (l.check_in) dateSet.add(l.check_in);
+    if (l.check_in && l.check_out && l.check_out > l.check_in) {
+      const ls = parseIsoDateUtc(l.check_in);
+      const le = parseIsoDateUtc(l.check_out);
+      if (ls !== null && le !== null) {
+        const span = Math.min(60, Math.round((le - ls) / 86_400_000));
         for (let i = 1; i <= span; i++) {
-          const d = addDaysIso(v.date, i);
+          const d = addDaysIso(l.check_in, i);
           if (d) dateSet.add(d);
         }
       }
     }
+  }
+
+  for (const t of transits) {
+    if (t.status === 'cancelled') continue;
+    if (t.departure_date) dateSet.add(t.departure_date);
   }
 
   for (const j of journalEntries) {
@@ -143,21 +179,62 @@ export function buildTripTimeline(
     if (day) {
       day.items.push(item);
     }
+  }
 
-    // Add "Staying at…" banner on subsequent spanned nights
-    if (visit.end_date && visit.end_date > visit.date) {
-      const vs = parseIsoDateUtc(visit.date);
-      const ve = parseIsoDateUtc(visit.end_date);
-      if (vs !== null && ve !== null) {
-        const span = Math.min(60, Math.round((ve - vs) / 86_400_000));
+  for (const lodging of lodgings) {
+    if (lodging.status === 'cancelled') continue;
+    const spot = lodging.spot ? (spotsById.get(lodging.spot) ?? null) : null;
+    const item: TimelineItem = {
+      kind: 'lodging',
+      time: lodging.check_in_time,
+      sort_order: 0,
+      lodging,
+      spot,
+    };
+
+    if (!lodging.check_in) {
+      undatedItems.push(item);
+      continue;
+    }
+
+    const checkInDay = daysByDate.get(lodging.check_in);
+    if (checkInDay) {
+      checkInDay.items.push(item);
+    }
+
+    if (lodging.check_out && lodging.check_out > lodging.check_in) {
+      const ls = parseIsoDateUtc(lodging.check_in);
+      const le = parseIsoDateUtc(lodging.check_out);
+      if (ls !== null && le !== null) {
+        const span = Math.min(60, Math.round((le - ls) / 86_400_000));
         for (let i = 1; i <= span; i++) {
-          const spannedDate = addDaysIso(visit.date, i);
+          const spannedDate = addDaysIso(lodging.check_in, i);
           const spannedDay = spannedDate ? daysByDate.get(spannedDate) : undefined;
           if (spannedDay) {
-            spannedDay.stayingAt.push({ visit, spot });
+            spannedDay.stayingAt.push({ lodging, spot });
           }
         }
       }
+    }
+  }
+
+  for (const transit of transits) {
+    if (transit.status === 'cancelled') continue;
+    const item: TimelineItem = {
+      kind: 'transit',
+      time: transit.departure_time,
+      sort_order: transit.sort_order,
+      transit,
+    };
+
+    if (!transit.departure_date) {
+      undatedItems.push(item);
+      continue;
+    }
+
+    const day = daysByDate.get(transit.departure_date);
+    if (day) {
+      day.items.push(item);
     }
   }
 

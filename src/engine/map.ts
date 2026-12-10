@@ -1,4 +1,12 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
+import {
+  resolveLodgingCoordinates,
+  resolveTransitEndpoints,
+  sortLodgings,
+  sortTransits,
+  type Lodging,
+  type Transit,
+} from './logistics';
 import type { Destination, Spot, Visit } from './places';
 import type { TripStatus } from './types';
 
@@ -13,8 +21,8 @@ export const DAY_ROUTE_COLORS = [
 ] as const;
 
 export interface BaseStayPin {
-  visit: Visit;
-  spot: Spot;
+  lodging: Lodging;
+  spot: Spot | null;
   destination: Destination | null;
   latitude: number;
   longitude: number;
@@ -22,6 +30,13 @@ export interface BaseStayPin {
   startDate: string;
   /** Checkout date (exclusive of nights slept, inclusive of morning departure). */
   checkoutDate: string;
+}
+
+export interface MappedTransitLeg {
+  transit: Transit;
+  originName: string;
+  destinationName: string;
+  polyline: Array<[number, number]>;
 }
 
 export interface TripDayRoute {
@@ -37,6 +52,7 @@ export interface TripDayRoute {
 export interface TripDayRoutesProjection {
   bases: BaseStayPin[];
   baseHopPolyline: Array<[number, number]>;
+  transitLegs: MappedTransitLeg[];
   days: TripDayRoute[];
   undatedStops: MappedRouteStop[];
   unmappedVisits: Visit[];
@@ -217,13 +233,6 @@ export function buildDestinationSpotPins(destinationId: string, spots: Spot[]): 
   return pins.sort((a, b) => a.spot.name.localeCompare(b.spot.name));
 }
 
-function isHomeBaseVisit(visit: Visit, spot: Spot): boolean {
-  if (!visit.date) return false;
-  if (visit.end_date && visit.end_date > visit.date) return true;
-  if (spot.category === 'lodging') return true;
-  return false;
-}
-
 function compareByTimeAndOrder(
   a: { time: string | null; sort_order: number },
   b: { time: string | null; sort_order: number },
@@ -245,21 +254,76 @@ function pushPointIfDistinct(
 }
 
 /**
- * Projects a trip's Visits into zero-config Home-Base Day Loops:
- * - Multi-night stays (`end_date > date`) and `lodging` spots act as Home Base anchors.
+ * Projects a trip's Lodgings, Transits, and Visits into Home-Base Day Loops:
+ * - Non-cancelled `Lodging` stays act as explicit Home Base anchors.
  * - Each day computes a clean loop or transfer leg from morning base -> day stops -> evening base.
- * - On check-in day, explicit `time` on the hotel slots it chronologically; without `time`,
- *   check-in is assumed first before exploring.
+ * - On check-in day, explicit `check_in_time` on the Lodging slots it chronologically;
+ *   without `check_in_time`, check-in is assumed first before exploring.
+ * - Non-cancelled `Transit` legs with resolvable origin and destination coordinates render
+ *   as explicit transfer polylines.
  */
 export function buildTripDayRoutes(
   visits: Visit[],
   spotsById: Map<string, Spot>,
   destinationsById: Map<string, Destination>,
+  lodgings: Lodging[] = [],
+  transits: Transit[] = [],
   includeSkipped = false,
 ): TripDayRoutesProjection {
-  const active = visits.filter((v) => includeSkipped || v.status !== 'skipped');
+  const activeVisits = visits.filter((v) => includeSkipped || v.status !== 'skipped');
+  const activeLodgings = sortLodgings(
+    lodgings.filter((l) => includeSkipped || l.status !== 'cancelled'),
+  );
+  const activeTransits = sortTransits(
+    transits.filter((t) => includeSkipped || t.status !== 'cancelled'),
+  );
 
   const bases: BaseStayPin[] = [];
+  const lodgingsById = new Map<string, Lodging>();
+  for (const lodging of activeLodgings) {
+    lodgingsById.set(lodging.id, lodging);
+    if (!lodging.check_in) continue;
+    const coords = resolveLodgingCoordinates(lodging, spotsById, destinationsById);
+    if (!coords) continue;
+    const spot = lodging.spot ? (spotsById.get(lodging.spot) ?? null) : null;
+    const destId = lodging.destination ?? spot?.destination ?? null;
+    const destination = destId ? (destinationsById.get(destId) ?? null) : null;
+    const checkoutDate =
+      lodging.check_out && lodging.check_out > lodging.check_in
+        ? lodging.check_out
+        : (addDaysIso(lodging.check_in, 1) ?? lodging.check_in);
+
+    bases.push({
+      lodging,
+      spot,
+      destination,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      inheritedFromDestination: coords.source === 'destination',
+      startDate: lodging.check_in,
+      checkoutDate,
+    });
+  }
+
+  const transitLegs: MappedTransitLeg[] = [];
+  for (const transit of activeTransits) {
+    if (transit.mode === 'parking') continue;
+    const endpoints = resolveTransitEndpoints(transit, lodgingsById, spotsById, destinationsById);
+    if (endpoints.origin && endpoints.destination) {
+      const polyline: Array<[number, number]> = [];
+      pushPointIfDistinct(polyline, endpoints.origin.latitude, endpoints.origin.longitude);
+      pushPointIfDistinct(polyline, endpoints.destination.latitude, endpoints.destination.longitude);
+      if (polyline.length > 1) {
+        transitLegs.push({
+          transit,
+          originName: endpoints.origin.name,
+          destinationName: endpoints.destination.name,
+          polyline,
+        });
+      }
+    }
+  }
+
   const datedDayVisits: Array<{
     visit: Visit;
     spot: Spot;
@@ -271,7 +335,7 @@ export function buildTripDayRoutes(
   const undatedStops: MappedRouteStop[] = [];
   const unmappedVisits: Visit[] = [];
 
-  for (const visit of active) {
+  for (const visit of activeVisits) {
     const spot = spotsById.get(visit.spot);
     if (!spot) {
       unmappedVisits.push(visit);
@@ -298,37 +362,15 @@ export function buildTripDayRoutes(
       continue;
     }
 
-    if (isHomeBaseVisit(visit, spot)) {
-      const checkoutDate =
-        visit.end_date && visit.end_date > visit.date
-          ? visit.end_date
-          : (addDaysIso(visit.date, 1) ?? visit.date);
-      bases.push({
-        visit,
-        spot,
-        destination,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        inheritedFromDestination: coords.inheritedFromDestination,
-        startDate: visit.date,
-        checkoutDate,
-      });
-    } else {
-      datedDayVisits.push({
-        visit,
-        spot,
-        destination,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        inheritedFromDestination: coords.inheritedFromDestination,
-      });
-    }
+    datedDayVisits.push({
+      visit,
+      spot,
+      destination,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      inheritedFromDestination: coords.inheritedFromDestination,
+    });
   }
-
-  bases.sort(
-    (a, b) =>
-      a.startDate.localeCompare(b.startDate) || compareByTimeAndOrder(a.visit, b.visit),
-  );
 
   const baseHopPolyline: Array<[number, number]> = [];
   for (const b of bases) {
@@ -388,7 +430,7 @@ export function buildTripDayRoutes(
     const isTransferDay =
       departureBase !== null &&
       arrivalBase !== null &&
-      departureBase.visit.id !== arrivalBase.visit.id;
+      departureBase.lodging.id !== arrivalBase.lodging.id;
     const isCheckInDay = arrivalBase !== null && arrivalBase.startDate === date;
 
     if (rawDayStops.length === 0 && !isTransferDay) {
@@ -412,9 +454,9 @@ export function buildTripDayRoutes(
     }
 
     if (isCheckInDay && arrivalBase) {
-      const checkInTime = arrivalBase.visit.time?.trim();
+      const checkInTime = arrivalBase.lodging.check_in_time?.trim();
       if (checkInTime) {
-        // Slot check-in chronologically among day stops using explicit time
+        // Slot check-in chronologically among day stops using explicit check_in_time
         let inserted = false;
         for (const stop of stops) {
           const stopTime = stop.visit.time?.trim() || '99:99';
@@ -468,6 +510,7 @@ export function buildTripDayRoutes(
   return {
     bases,
     baseHopPolyline,
+    transitLegs,
     days,
     undatedStops,
     unmappedVisits,

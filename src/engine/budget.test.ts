@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildLodgingBalanceExpenseDraft,
+  buildLodgingExpenseDraft,
+  buildLodgingSplitExpenseDrafts,
   buildSpotExpenseDraft,
+  buildTransitExpenseDraft,
   computeBudgetSummary,
   computeCategoryAllowance,
   computePastDestinationSpend,
@@ -11,6 +15,7 @@ import {
   type Expense,
 } from './budget';
 import { computeDerivedVariables } from './derived';
+import type { Lodging, Transit } from './logistics';
 import type { Spot, Visit } from './places';
 
 function makeCat(overrides: Partial<BudgetCategory> = {}): BudgetCategory {
@@ -31,6 +36,8 @@ function makeExpense(overrides: Partial<Expense> = {}): Expense {
     trip: 'trip-1',
     category: 'cat-1',
     visit: null,
+    lodging: null,
+    transit: null,
     title: 'Dinner',
     status: 'spent',
     amount: 50,
@@ -196,7 +203,6 @@ describe('budget engine', () => {
       spot: 'spot-1',
       status: 'planned',
       date: '2026-07-25',
-      end_date: null,
       time: null,
       sort_order: 1,
       verdict: null,
@@ -208,25 +214,88 @@ describe('budget engine', () => {
     expect(tourDraft?.amount).toBe(135);
     expect(tourDraft?.currency).toBe('GBP');
 
-    const hotelSpot: Spot = {
-      ...tourSpot,
-      id: 'spot-2',
+    const lodging: Lodging = {
+      id: 'l-1',
+      trip: 'trip-1',
+      spot: null,
+      destination: null,
       name: 'Burt Lake Campground',
-      category: 'lodging',
-      estimated_cost: 46,
-      estimated_cost_currency: 'USD',
-      estimated_cost_unit: 'per_night',
+      kind: 'campground',
+      status: 'booked',
+      check_in: '2026-07-24',
+      check_out: '2026-07-28',
+      check_in_time: null,
+      check_out_time: null,
+      address: '',
+      url: '',
+      confirmation_number: '',
+      latitude: null,
+      longitude: null,
+      estimated_cost: 184,
+      currency: 'USD',
+      notes: '',
     };
-    const stayVisit: Visit = {
-      ...visit,
-      id: 'v-2',
-      spot: 'spot-2',
-      date: '2026-07-24',
-      end_date: '2026-07-28',
+    const lodgingDraft = buildLodgingExpenseDraft(lodging, categories, 'USD');
+    expect(lodgingDraft?.categoryId).toBe('cat-lodging');
+    expect(lodgingDraft?.amount).toBe(184);
+    expect(lodgingDraft?.status).toBe('booked');
+
+    const splitDrafts = buildLodgingSplitExpenseDrafts(
+      lodging,
+      46,
+      'spent',
+      categories,
+      'USD',
+      '2026-01-15',
+    );
+    expect(splitDrafts).not.toBeNull();
+    expect(splitDrafts![0].title).toBe('Burt Lake Campground – Deposit');
+    expect(splitDrafts![0].amount).toBe(46);
+    expect(splitDrafts![0].status).toBe('spent');
+    expect(splitDrafts![0].date).toBe('2026-01-15');
+    expect(splitDrafts![1].title).toBe('Burt Lake Campground – Balance');
+    expect(splitDrafts![1].amount).toBe(138);
+    expect(splitDrafts![1].status).toBe('booked');
+    expect(splitDrafts![1].date).toBe('2026-07-24');
+
+    const balanceDraft = buildLodgingBalanceExpenseDraft(lodging, 46, categories, 'USD');
+    expect(balanceDraft?.amount).toBe(138);
+    expect(buildLodgingBalanceExpenseDraft(lodging, 184, categories, 'USD')).toBeNull();
+
+    const categoriesWithTransport = [
+      ...categories,
+      makeCat({ id: 'cat-trans', name: 'Transport' }),
+    ];
+    const transit: Transit = {
+      id: 'tr-1',
+      trip: 'trip-1',
+      mode: 'flight',
+      title: 'Delta MBS → FLL',
+      status: 'booked',
+      departure_date: '2027-02-26',
+      departure_time: '08:00',
+      arrival_date: '2027-02-26',
+      arrival_time: '11:30',
+      sort_order: 1,
+      from_lodging: null,
+      to_lodging: null,
+      origin_name: 'MBS',
+      origin_lat: null,
+      origin_lng: null,
+      destination_name: 'FLL',
+      destination_lat: null,
+      destination_lng: null,
+      carrier: 'Delta',
+      reference_number: 'DL412',
+      url: '',
+      estimated_cost: 640,
+      currency: 'USD',
+      notes: '',
     };
-    const stayDraft = buildSpotExpenseDraft(hotelSpot, stayVisit, categories, derived, 'USD');
-    expect(stayDraft?.categoryId).toBe('cat-lodging');
-    expect(stayDraft?.amount).toBe(184);
+    const transitDraft = buildTransitExpenseDraft(transit, categoriesWithTransport, 'USD');
+    expect(transitDraft?.categoryId).toBe('cat-trans');
+    expect(transitDraft?.amount).toBe(640);
+    expect(transitDraft?.status).toBe('booked');
   });
 
   it('computes past destination spend reference from prior trips', () => {

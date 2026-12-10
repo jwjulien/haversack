@@ -905,7 +905,7 @@ export function DestinationDetailPage() {
                                     const rel = () =>
                                       formatRelativeDate(
                                         v.date ?? trip()?.start,
-                                        v.end_date ?? trip()?.end,
+                                        v.date ? null : trip()?.end,
                                       );
                                     return (
                                       <A
