@@ -6,29 +6,19 @@ import {
   type GenerationCatalog,
   type RegenerateDiff,
   type TripEntry,
-  type TripStatus,
 } from '@/engine';
-import type { HouseholdUser } from '@/lib/pb-catalog';
 import { applyRegenerateDiff, updateTrip, type TripRecord } from '@/lib/pb-trips';
-import { currentUser } from '@/lib/pocketbase';
 import { OrderFormFields } from './OrderFormFields';
 
 export interface RegenerateTabProps {
   trip: TripRecord;
   entries: TripEntry[];
   catalog: GenerationCatalog;
-  users: HouseholdUser[];
   onApplied: () => Promise<void>;
 }
 
 export function RegenerateTab(props: RegenerateTabProps) {
-  const [name, setName] = createSignal(props.trip.name);
-  const [status, setStatus] = createSignal<TripStatus>(props.trip.status);
-  const [start, setStart] = createSignal(props.trip.start ?? '');
-  const [end, setEnd] = createSignal(props.trip.end ?? '');
-  const [members, setMembers] = createSignal<string[]>([...props.trip.members]);
   const [answers, setAnswers] = createSignal<AnswersMap>({ ...props.trip.answers });
-  const [notes, setNotes] = createSignal(props.trip.notes);
 
   const [previewDiff, setPreviewDiff] = createSignal<RegenerateDiff | null>(null);
   const [selectedAddIds, setSelectedAddIds] = createSignal<Set<string>>(new Set());
@@ -43,10 +33,10 @@ export function RegenerateTab(props: RegenerateTabProps) {
   const generation = createMemo(() =>
     generateTripEntries(
       {
-        name: name() || props.trip.name,
-        start: start() || null,
-        end: end() || null,
-        members: members(),
+        name: props.trip.name,
+        start: props.trip.start,
+        end: props.trip.end,
+        members: props.trip.members,
         answers: answers(),
       },
       props.catalog,
@@ -66,17 +56,6 @@ export function RegenerateTab(props: RegenerateTabProps) {
     () => generation().entries.filter((e) => e.kind === 'task').length,
   );
 
-  const toggleMember = (userId: string) => {
-    const me = currentUser()?.id;
-    setMembers((prev) => {
-      if (prev.includes(userId)) {
-        if (userId === me) return prev;
-        return prev.filter((id) => id !== userId);
-      }
-      return [...prev, userId];
-    });
-  };
-
   const toggleSet = (setter: (fn: (prev: Set<string>) => Set<string>) => void, id: string) => {
     setter((prev) => {
       const next = new Set(prev);
@@ -86,17 +65,8 @@ export function RegenerateTab(props: RegenerateTabProps) {
     });
   };
 
-  const validateDates = (): boolean => {
-    if (start() && end() && end() < start()) {
-      setError('Return date must be on or after departure date.');
-      return false;
-    }
-    return true;
-  };
-
   const handlePreviewDiff = () => {
     setError(null);
-    if (!validateDates()) return;
     const diff = diffRegenerate(props.entries, generation().entries);
     setSelectedAddIds(new Set(diff.toAdd.map((e) => e.item)));
     setSelectedUpdateIds(new Set(diff.toUpdate.map((u) => u.existing.id)));
@@ -106,19 +76,12 @@ export function RegenerateTab(props: RegenerateTabProps) {
 
   const handleFirstGenerate = async () => {
     setError(null);
-    if (!validateDates()) return;
     setBusy(true);
     try {
       const gen = generation();
       await updateTrip(props.trip.id, {
-        name: name().trim() || props.trip.name,
-        status: status(),
-        start: start() || null,
-        end: end() || null,
-        members: members(),
         answers: gen.activeAnswers,
         setup: gen.setupId,
-        notes: notes(),
       });
       const diff = diffRegenerate(props.entries, gen.entries);
       await applyRegenerateDiff(props.trip.id, diff);
@@ -130,24 +93,17 @@ export function RegenerateTab(props: RegenerateTabProps) {
     }
   };
 
-  const handleSaveDetailsOnly = async () => {
+  const handleSaveAnswersOnly = async () => {
     setError(null);
-    if (!validateDates()) return;
     setBusy(true);
     try {
       await updateTrip(props.trip.id, {
-        name: name().trim() || props.trip.name,
-        status: status(),
-        start: start() || null,
-        end: end() || null,
-        members: members(),
         answers: generation().activeAnswers,
         setup: generation().setupId,
-        notes: notes(),
       });
       await props.onApplied();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save trip details.');
+      setError(err instanceof Error ? err.message : 'Failed to save order form answers.');
     } finally {
       setBusy(false);
     }
@@ -168,14 +124,8 @@ export function RegenerateTab(props: RegenerateTabProps) {
 
     try {
       await updateTrip(props.trip.id, {
-        name: name().trim() || props.trip.name,
-        status: status(),
-        start: start() || null,
-        end: end() || null,
-        members: members(),
         answers: generation().activeAnswers,
         setup: generation().setupId,
-        notes: notes(),
       });
       await applyRegenerateDiff(props.trip.id, filteredDiff);
       setPreviewDiff(null);
@@ -202,75 +152,19 @@ export function RegenerateTab(props: RegenerateTabProps) {
 
       <div class="card editor-card">
         <div class="toolbar">
-          <h3 class="card-title" style={{ margin: 0 }}>
-            Trip Details &amp; Order Form
-          </h3>
+          <div>
+            <h3 class="card-title" style={{ margin: 0 }}>
+              Order Form
+            </h3>
+            <p class="list-row-sub" style={{ margin: '4px 0 0' }}>
+              Generates and reconciles both Packing and Punch lists. Dates and trip members come
+              from <strong>Edit</strong> in the trip header above.
+            </p>
+          </div>
           <div class="chip-list">
             <span class="pill pill-warm">Setup: {resolvedSetupName()}</span>
             <span class="pill">{packCount()} pack items</span>
             <span class="pill">{taskCount()} tasks</span>
-          </div>
-        </div>
-
-        <div class="editor-grid">
-          <div class="field">
-            <label for="edit-trip-name">Trip Name</label>
-            <input
-              id="edit-trip-name"
-              type="text"
-              value={name()}
-              onInput={(e) => setName(e.currentTarget.value)}
-            />
-          </div>
-          <div class="field">
-            <label for="edit-trip-status">Status</label>
-            <select
-              id="edit-trip-status"
-              class="select-input"
-              value={status()}
-              onChange={(e) => setStatus(e.currentTarget.value as TripStatus)}
-            >
-              <option value="idea">Idea</option>
-              <option value="planning">Planning</option>
-              <option value="active">Active</option>
-              <option value="done">Done</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="edit-trip-start">Departure</label>
-            <input
-              id="edit-trip-start"
-              type="date"
-              value={start()}
-              onInput={(e) => setStart(e.currentTarget.value)}
-            />
-          </div>
-          <div class="field">
-            <label for="edit-trip-end">Return</label>
-            <input
-              id="edit-trip-end"
-              type="date"
-              value={end()}
-              onInput={(e) => setEnd(e.currentTarget.value)}
-            />
-          </div>
-        </div>
-
-        <div class="editor-section">
-          <div class="section-label">Trip Members</div>
-          <div class="chip-list">
-            <For each={props.users}>
-              {(u) => (
-                <button
-                  type="button"
-                  class="chip"
-                  classList={{ active: members().includes(u.id) }}
-                  onClick={() => toggleMember(u.id)}
-                >
-                  {u.name}
-                </button>
-              )}
-            </For>
           </div>
         </div>
 
@@ -284,28 +178,14 @@ export function RegenerateTab(props: RegenerateTabProps) {
           />
         </div>
 
-        <div class="editor-section">
-          <div class="field">
-            <label for="edit-trip-notes">Trip Notes (Markdown)</label>
-            <textarea
-              id="edit-trip-notes"
-              class="textarea-input"
-              rows={4}
-              placeholder="Brainstorming, logistics, campsite notes, or post-trip recap…"
-              value={notes()}
-              onInput={(e) => setNotes(e.currentTarget.value)}
-            />
-          </div>
-        </div>
-
         <div class="editor-actions">
           <button
             type="button"
             class="btn btn-sm"
             disabled={busy()}
-            onClick={() => void handleSaveDetailsOnly()}
+            onClick={() => void handleSaveAnswersOnly()}
           >
-            Save Details Only
+            Save Answers Only
           </button>
           <Show
             when={hasExistingEntries()}

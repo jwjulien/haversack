@@ -1,0 +1,128 @@
+import { CheckSquare, Package, SlidersHorizontal } from 'lucide-solid';
+import { Match, Switch, createMemo } from 'solid-js';
+import { PackingTab } from '@/components/trips/PackingTab';
+import { PunchListTab } from '@/components/trips/PunchListTab';
+import { RegenerateTab } from '@/components/trips/RegenerateTab';
+import type { GenerationCatalog, TripEntry } from '@/engine';
+import type { HouseholdUser } from '@/lib/pb-catalog';
+import type { TripRecord } from '@/lib/pb-trips';
+
+export const TRIP_LIST_SECTIONS = ['packing', 'punch', 'order'] as const;
+
+export type TripListSection = (typeof TRIP_LIST_SECTIONS)[number];
+
+export interface TripListsTabProps {
+  section: TripListSection;
+  onSelectSection: (section: TripListSection) => void;
+  trip: TripRecord;
+  entries: TripEntry[];
+  catalog: GenerationCatalog;
+  members: HouseholdUser[];
+  usersById: Map<string, HouseholdUser>;
+  onToggleDone: (entry: TripEntry) => void;
+  onSkip: (entry: TripEntry, reason: string) => void;
+  onRestore: (entry: TripEntry) => void;
+  onReassign: (entry: TripEntry, assigneeId: string | null) => void;
+  onAddLatePack: (payload: {
+    item: string | null;
+    name: string;
+    qty: number;
+    location_path: string[];
+  }) => Promise<void>;
+  onAddLateTask: (payload: {
+    name: string;
+    due: string | null;
+    assignee: string | null;
+  }) => Promise<void>;
+  onOrderApplied: () => Promise<void>;
+}
+
+export function TripListsTab(props: TripListsTabProps) {
+  const packCount = createMemo(() => props.entries.filter((e) => e.kind === 'pack').length);
+  const taskCount = createMemo(() => props.entries.filter((e) => e.kind === 'task').length);
+
+  return (
+    <div class="tab-panel">
+      <nav class="lists-subnav" role="tablist" aria-label="Trip lists sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.section === 'packing'}
+          class="lists-subnav-link subtab-btn"
+          classList={{ active: props.section === 'packing' }}
+          onClick={() => props.onSelectSection('packing')}
+        >
+          <Package size={15} aria-hidden="true" />
+          <span>Packing List</span>
+          <span class="tab-count">{packCount()}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.section === 'punch'}
+          class="lists-subnav-link subtab-btn"
+          classList={{ active: props.section === 'punch' }}
+          onClick={() => props.onSelectSection('punch')}
+        >
+          <CheckSquare size={15} aria-hidden="true" />
+          <span>Punch List</span>
+          <span class="tab-count">{taskCount()}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.section === 'order'}
+          class="lists-subnav-link subtab-btn"
+          classList={{ active: props.section === 'order' }}
+          onClick={() => props.onSelectSection('order')}
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          <span>{props.entries.length > 0 ? 'Order Form' : 'Order Form & Generate'}</span>
+        </button>
+      </nav>
+
+      <Switch>
+        <Match when={props.section === 'packing'}>
+          <PackingTab
+            entries={props.entries}
+            catalogItems={props.catalog.items}
+            usersById={props.usersById}
+            onToggleDone={props.onToggleDone}
+            onSkip={props.onSkip}
+            onRestore={props.onRestore}
+            onAddLate={props.onAddLatePack}
+            onOpenOrderForm={() => props.onSelectSection('order')}
+          />
+        </Match>
+
+        <Match when={props.section === 'punch'}>
+          <PunchListTab
+            trip={props.trip}
+            entries={props.entries}
+            members={props.members}
+            usersById={props.usersById}
+            onToggleDone={props.onToggleDone}
+            onSkip={props.onSkip}
+            onRestore={props.onRestore}
+            onReassign={props.onReassign}
+            onAddLateTask={props.onAddLateTask}
+          />
+        </Match>
+
+        <Match when={props.section === 'order'}>
+          <RegenerateTab
+            trip={props.trip}
+            entries={props.entries}
+            catalog={props.catalog}
+            onApplied={async () => {
+              await props.onOrderApplied();
+              props.onSelectSection('packing');
+            }}
+          />
+        </Match>
+      </Switch>
+    </div>
+  );
+}

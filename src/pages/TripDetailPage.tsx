@@ -18,10 +18,12 @@ import {
   ItineraryTab,
   type ItinerarySection,
 } from '@/components/trips/ItineraryTab';
-import { PackingTab } from '@/components/trips/PackingTab';
-import { PunchListTab } from '@/components/trips/PunchListTab';
-import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
+import {
+  TRIP_LIST_SECTIONS,
+  TripListsTab,
+  type TripListSection,
+} from '@/components/trips/TripListsTab';
 import {
   buildLodgingBalanceExpenseDraft,
   buildLodgingExpenseDraft,
@@ -64,20 +66,14 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-const TRIP_WORKSPACE_TABS = [
-  'itinerary',
-  'budget',
-  'packing',
-  'punch',
-  'regenerate',
-  'review',
-] as const;
+const TRIP_WORKSPACE_TABS = ['itinerary', 'budget', 'lists', 'review'] as const;
 
 type TripWorkspaceTab = (typeof TRIP_WORKSPACE_TABS)[number];
 
 function parseTripWorkspaceTab(raw: string | string[] | undefined): TripWorkspaceTab {
   const val = Array.isArray(raw) ? raw[0] : raw;
   if (val === 'places' || val === 'logistics' || val === 'journal') return 'itinerary';
+  if (val === 'packing' || val === 'punch' || val === 'regenerate') return 'lists';
   return (TRIP_WORKSPACE_TABS as readonly string[]).includes(val ?? '')
     ? (val as TripWorkspaceTab)
     : 'itinerary';
@@ -96,6 +92,20 @@ function parseItinerarySection(
   if (tab === 'logistics') return 'lodging';
   if (tab === 'journal') return 'journal';
   return 'overview';
+}
+
+function parseTripListSection(
+  rawSection: string | string[] | undefined,
+  rawTab: string | string[] | undefined,
+): TripListSection {
+  const sec = Array.isArray(rawSection) ? rawSection[0] : rawSection;
+  if ((TRIP_LIST_SECTIONS as readonly string[]).includes(sec ?? '')) {
+    return sec as TripListSection;
+  }
+  const tab = Array.isArray(rawTab) ? rawTab[0] : rawTab;
+  if (tab === 'punch') return 'punch';
+  if (tab === 'regenerate') return 'order';
+  return 'packing';
 }
 
 async function fetchTripWorkspace(tripId: string) {
@@ -156,19 +166,25 @@ export function TripDetailPage() {
   const activeItinerarySection = createMemo<ItinerarySection>(() =>
     parseItinerarySection(searchParams.section, searchParams.tab),
   );
+  const activeListSection = createMemo<TripListSection>(() =>
+    parseTripListSection(searchParams.section, searchParams.tab),
+  );
   const setActiveTab = (next: TripWorkspaceTab) => {
-    if (activeTab() === next && searchParams.tab !== 'places' && searchParams.tab !== 'logistics' && searchParams.tab !== 'journal') {
-      return;
-    }
     setSearchParams({
       tab: next === 'itinerary' ? undefined : next,
-      section: next === 'itinerary' ? searchParams.section : undefined,
+      section: undefined,
     });
   };
   const setItinerarySection = (next: ItinerarySection) => {
     setSearchParams({
       tab: undefined,
       section: next === 'overview' ? undefined : next,
+    });
+  };
+  const setListSection = (next: TripListSection) => {
+    setSearchParams({
+      tab: 'lists',
+      section: next === 'packing' ? undefined : next,
     });
   };
   const [actionError, setActionError] = createSignal<string | null>(null);
@@ -765,39 +781,12 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
-                aria-selected={activeTab() === 'packing'}
-                classList={{ active: activeTab() === 'packing' }}
-                onClick={() => setActiveTab('packing')}
+                aria-selected={activeTab() === 'lists'}
+                classList={{ active: activeTab() === 'lists' }}
+                onClick={() => setActiveTab('lists')}
               >
-                Packing List
-                <span class="tab-count">
-                  {loaded().entries.filter((e) => e.kind === 'pack').length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'punch'}
-                classList={{ active: activeTab() === 'punch' }}
-                onClick={() => setActiveTab('punch')}
-              >
-                Punch List
-                <span class="tab-count">
-                  {loaded().entries.filter((e) => e.kind === 'task').length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'regenerate'}
-                classList={{ active: activeTab() === 'regenerate' }}
-                onClick={() => setActiveTab('regenerate')}
-              >
-                {loaded().entries.length > 0
-                  ? 'Order Form & Regenerate'
-                  : 'Order Form & Generate'}
+                Lists
+                <span class="tab-count">{loaded().entries.length}</span>
               </button>
               <button
                 type="button"
@@ -815,30 +804,24 @@ export function TripDetailPage() {
             </div>
 
             <Switch>
-              <Match when={activeTab() === 'packing'}>
-                <PackingTab
-                  entries={loaded().entries}
-                  catalogItems={loaded().snapshot.items}
-                  usersById={usersById()}
-                  onToggleDone={handleToggleDone}
-                  onSkip={handleSkip}
-                  onRestore={handleRestore}
-                  onAddLate={handleAddLatePack}
-                  onOpenOrderForm={() => setActiveTab('regenerate')}
-                />
-              </Match>
-
-              <Match when={activeTab() === 'punch'}>
-                <PunchListTab
+              <Match when={activeTab() === 'lists'}>
+                <TripListsTab
+                  section={activeListSection()}
+                  onSelectSection={setListSection}
                   trip={loaded().trip}
                   entries={loaded().entries}
+                  catalog={loaded().snapshot}
                   members={tripMembers()}
                   usersById={usersById()}
                   onToggleDone={handleToggleDone}
                   onSkip={handleSkip}
                   onRestore={handleRestore}
                   onReassign={handleReassign}
+                  onAddLatePack={handleAddLatePack}
                   onAddLateTask={handleAddLateTask}
+                  onOrderApplied={async () => {
+                    await refetch();
+                  }}
                 />
               </Match>
 
@@ -887,19 +870,6 @@ export function TripDetailPage() {
                   fileToken={loaded().fileToken}
                   onRefresh={async () => {
                     await refetch();
-                  }}
-                />
-              </Match>
-
-              <Match when={activeTab() === 'regenerate'}>
-                <RegenerateTab
-                  trip={loaded().trip}
-                  entries={loaded().entries}
-                  catalog={loaded().snapshot}
-                  users={loaded().users}
-                  onApplied={async () => {
-                    await refetch();
-                    setActiveTab('packing');
                   }}
                 />
               </Match>

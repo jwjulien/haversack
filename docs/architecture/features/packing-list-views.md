@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: cff31c8c-fc38-4c1c-9d58-a9402fb5bad1
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-09T22:53:00-05:00"
 priority: high
 status: draft
 title: Packing List Views
@@ -25,7 +25,7 @@ Displays a trip's deduplicated packing list (`kind = "pack"`) in three switchabl
 
 ## User Flow
 
-1. User opens a trip's **Packing** tab and switches between **Location**, **Module**, and **A–Z** view modes.
+1. User opens a trip's **Lists** tab (which houses **Packing List**, **Punch List**, and **Order Form** subtabs) and switches between **Location**, **Module**, and **A–Z** view modes on the Packing List.
 2. In **Location** view, items are nested into collapsible sections matching `location_path` (e.g. `Truck › Back Seat › Dog Bag`), with items lacking a location grouped under **Unassigned**.
 3. In **Module** view, items are grouped by their contributing `sources` (an item from multiple modules appears under its primary module with badges showing all sources, or under each source—configurable).
 4. In **A–Z** view, all packing items appear in a single flat alphabetical list with quantity and location breadcrumb metadata.
