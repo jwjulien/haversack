@@ -13,10 +13,12 @@ import {
 } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { BudgetTab } from '@/components/trips/BudgetTab';
-import { JournalTab } from '@/components/trips/JournalTab';
-import { LogisticsTab } from '@/components/trips/LogisticsTab';
+import {
+  ITINERARY_SECTIONS,
+  ItineraryTab,
+  type ItinerarySection,
+} from '@/components/trips/ItineraryTab';
 import { PackingTab } from '@/components/trips/PackingTab';
-import { PlacesTab } from '@/components/trips/PlacesTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import { ReviewTab } from '@/components/trips/ReviewTab';
@@ -63,9 +65,7 @@ import {
 import { currentUser } from '@/lib/pocketbase';
 
 const TRIP_WORKSPACE_TABS = [
-  'places',
-  'logistics',
-  'journal',
+  'itinerary',
   'budget',
   'packing',
   'punch',
@@ -77,9 +77,25 @@ type TripWorkspaceTab = (typeof TRIP_WORKSPACE_TABS)[number];
 
 function parseTripWorkspaceTab(raw: string | string[] | undefined): TripWorkspaceTab {
   const val = Array.isArray(raw) ? raw[0] : raw;
+  if (val === 'places' || val === 'logistics' || val === 'journal') return 'itinerary';
   return (TRIP_WORKSPACE_TABS as readonly string[]).includes(val ?? '')
     ? (val as TripWorkspaceTab)
-    : 'places';
+    : 'itinerary';
+}
+
+function parseItinerarySection(
+  rawSection: string | string[] | undefined,
+  rawTab: string | string[] | undefined,
+): ItinerarySection {
+  const sec = Array.isArray(rawSection) ? rawSection[0] : rawSection;
+  if ((ITINERARY_SECTIONS as readonly string[]).includes(sec ?? '')) {
+    return sec as ItinerarySection;
+  }
+  const tab = Array.isArray(rawTab) ? rawTab[0] : rawTab;
+  if (tab === 'places') return 'places';
+  if (tab === 'logistics') return 'lodging';
+  if (tab === 'journal') return 'journal';
+  return 'overview';
 }
 
 async function fetchTripWorkspace(tripId: string) {
@@ -137,9 +153,23 @@ export function TripDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
+  const activeItinerarySection = createMemo<ItinerarySection>(() =>
+    parseItinerarySection(searchParams.section, searchParams.tab),
+  );
   const setActiveTab = (next: TripWorkspaceTab) => {
-    if (activeTab() === next) return;
-    setSearchParams({ tab: next === 'places' ? undefined : next });
+    if (activeTab() === next && searchParams.tab !== 'places' && searchParams.tab !== 'logistics' && searchParams.tab !== 'journal') {
+      return;
+    }
+    setSearchParams({
+      tab: next === 'itinerary' ? undefined : next,
+      section: next === 'itinerary' ? searchParams.section : undefined,
+    });
+  };
+  const setItinerarySection = (next: ItinerarySection) => {
+    setSearchParams({
+      tab: undefined,
+      section: next === 'overview' ? undefined : next,
+    });
   };
   const [actionError, setActionError] = createSignal<string | null>(null);
 
@@ -707,39 +737,15 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
-                aria-selected={activeTab() === 'places'}
-                classList={{ active: activeTab() === 'places' }}
-                onClick={() => setActiveTab('places')}
+                aria-selected={activeTab() === 'itinerary'}
+                classList={{ active: activeTab() === 'itinerary' }}
+                onClick={() => setActiveTab('itinerary')}
               >
-                Places &amp; Visits
+                Itinerary
                 <span class="tab-count">
-                  {loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'logistics'}
-                classList={{ active: activeTab() === 'logistics' }}
-                onClick={() => setActiveTab('logistics')}
-              >
-                Stay &amp; Transit
-                <span class="tab-count">
-                  {loaded().lodgings.length + loaded().transits.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'journal'}
-                classList={{ active: activeTab() === 'journal' }}
-                onClick={() => setActiveTab('journal')}
-              >
-                Journal
-                <span class="tab-count">
-                  {loaded().journalEntries.length + loaded().tripPhotos.length}
+                  {loaded().lodgings.length +
+                    loaded().transits.length +
+                    loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
                 </span>
               </button>
               <button
@@ -836,8 +842,10 @@ export function TripDetailPage() {
                 />
               </Match>
 
-              <Match when={activeTab() === 'places'}>
-                <PlacesTab
+              <Match when={activeTab() === 'itinerary'}>
+                <ItineraryTab
+                  section={activeItinerarySection()}
+                  onSelectSection={setItinerarySection}
                   trip={loaded().trip}
                   allTrips={loaded().allTrips}
                   destinations={loaded().destinations}
@@ -845,47 +853,17 @@ export function TripDetailPage() {
                   allVisits={loaded().allVisits}
                   lodgings={loaded().lodgings}
                   transits={loaded().transits}
+                  journalEntries={loaded().journalEntries}
                   photos={loaded().tripPhotos}
                   expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   fileToken={loaded().fileToken}
+                  usersById={usersById()}
                   onPromoteVisitToBudget={handlePromoteVisitToBudget}
-                  onOpenBudget={() => setActiveTab('budget')}
-                  onRefresh={async () => {
-                    await refetch();
-                  }}
-                />
-              </Match>
-
-              <Match when={activeTab() === 'logistics'}>
-                <LogisticsTab
-                  trip={loaded().trip}
-                  destinations={loaded().destinations}
-                  spots={loaded().spots}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
                   onSplitLodgingToBudget={handleSplitLodgingToBudget}
                   onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
                   onPromoteTransitToBudget={handlePromoteTransitToBudget}
                   onOpenBudget={() => setActiveTab('budget')}
-                  onRefresh={async () => {
-                    await refetch();
-                  }}
-                />
-              </Match>
-
-              <Match when={activeTab() === 'journal'}>
-                <JournalTab
-                  trip={loaded().trip}
-                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  spots={loaded().spots}
-                  journalEntries={loaded().journalEntries}
-                  photos={loaded().tripPhotos}
-                  fileToken={loaded().fileToken}
-                  usersById={usersById()}
                   onRefresh={async () => {
                     await refetch();
                   }}

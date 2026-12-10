@@ -1,10 +1,8 @@
-import { A, useNavigate } from '@solidjs/router';
+import { A } from '@solidjs/router';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  ChevronDown,
-  ChevronRight,
   DollarSign,
   Plus,
   Search,
@@ -14,7 +12,6 @@ import {
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
-import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import {
@@ -26,16 +23,13 @@ import {
   stripMarkdown,
   type Destination,
   type Expense,
-  type Lodging,
   type Spot,
   type SpotHistoryGroupKey,
-  type Transit,
   type TripPhoto,
   type Visit,
   type VisitStatus,
   type VisitVerdict,
 } from '@/engine';
-import { buildTripDayRoutes } from '@/engine/map';
 import {
   createDestination,
   createVisit,
@@ -50,8 +44,6 @@ export interface PlacesTabProps {
   destinations: Destination[];
   spots: Spot[];
   allVisits: Visit[];
-  lodgings: Lodging[];
-  transits: Transit[];
   photos: TripPhoto[];
   expenses: Expense[];
   fileToken: string;
@@ -68,7 +60,6 @@ const GROUP_META: Array<{ key: SpotHistoryGroupKey; label: string }> = [
 ];
 
 export function PlacesTab(props: PlacesTabProps) {
-  const navigate = useNavigate();
   const [editingVisitId, setEditingVisitId] = createSignal<string | null>(null);
   const [visitDate, setVisitDate] = createSignal('');
   const [visitTime, setVisitTime] = createSignal('');
@@ -76,7 +67,6 @@ export function PlacesTab(props: PlacesTabProps) {
   const [showSpotPicker, setShowSpotPicker] = createSignal(false);
   const [spotQuery, setSpotQuery] = createSignal('');
   const [hideAddedSpots, setHideAddedSpots] = createSignal(false);
-  const [showMap, setShowMap] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
@@ -152,10 +142,6 @@ export function PlacesTab(props: PlacesTabProps) {
 
   const categorizedSpots = createMemo(() =>
     categorizeDestinationSpots(filteredPickerSpots(), priorVisits()),
-  );
-
-  const dayRoutesProjection = createMemo(() =>
-    buildTripDayRoutes(tripVisits(), spotsById(), destsById(), props.lodgings, props.transits),
   );
 
   const moveVisit = async (index: number, delta: -1 | 1) => {
@@ -756,34 +742,6 @@ export function PlacesTab(props: PlacesTabProps) {
           </div>
         </Show>
       </div>
-
-      <Show when={tripVisits().length > 0 || props.lodgings.length > 0 || props.transits.length > 0}>
-        <div class="card editor-card">
-          <button
-            type="button"
-            class="toolbar budget-collapse-btn"
-            aria-expanded={showMap()}
-            onClick={() => setShowMap((v) => !v)}
-          >
-            <span
-              class="card-title"
-              style={{ margin: 0, display: 'inline-flex', 'align-items': 'center', gap: '6px' }}
-            >
-              <Show when={showMap()} fallback={<ChevronRight size={16} />}>
-                <ChevronDown size={16} />
-              </Show>
-              Itinerary &amp; Route Map
-            </span>
-          </button>
-          <Show when={showMap()}>
-            <TripRouteMap
-              routes={dayRoutesProjection()}
-              spotsById={spotsById()}
-              onOpenSpot={(destId, spotId) => navigate(spotHref(destId, spotId))}
-            />
-          </Show>
-        </div>
-      </Show>
     </div>
   );
 }

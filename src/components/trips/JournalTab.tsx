@@ -4,7 +4,7 @@ import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
-import { TransitModeIcon } from '@/components/trips/LogisticsTab';
+import { TransitModeIcon } from '@/components/trips/TransitTab';
 import {
   buildTripTimeline,
   spotHref,

@@ -1383,6 +1383,78 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+/* Itinerary Subtabs & Overview */
+.subtab-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.subtab-warn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-warm);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.itinerary-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.itinerary-stay-chapter {
+  border-left: 3px solid var(--accent-primary);
+}
+
+.itinerary-transfer-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.itinerary-day-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.itinerary-day-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.itinerary-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.itinerary-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.itinerary-item-title {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
 /* Interactive Maps & Coordinate Picker */
 .coord-picker {
   display: flex;
