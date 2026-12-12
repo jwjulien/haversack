@@ -7,7 +7,7 @@ depends_on:
 horizon: next
 id: 385e4a78-3a76-49c6-84ef-b9f216ce681a
 modified_by: jared
-modified_on: "2026-12-12T12:15:00-05:00"
+modified_on: "2026-12-12T14:32:00-05:00"
 priority: medium
 status: draft
 title: Itinerary and Trip Map
@@ -35,7 +35,7 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 
 ## Behavior
 
-- Uses Leaflet with keyless OpenStreetMap tiles (plus dark-mode filter toggle) and per-day color-coded **home-base loops** anchored to explicit **Lodging** stays (respecting check-in time when set, defaulting to check-in first when unset) alongside a Day Filter bar (`All Days`, `Bases Only`, `Day 1..N`), plus distinct transfer legs for **Transit** records with resolvable coordinates.
+- Uses Leaflet with keyless OpenStreetMap tiles (plus dark-mode filter toggle and offline Cache Storage fallback for tiles pre-downloaded via a Trip's Offline Pack or passively viewed online) and per-day color-coded **home-base loops** anchored to explicit **Lodging** stays (respecting check-in time when set, defaulting to check-in first when unset) alongside a Day Filter bar (`All Days`, `Bases Only`, `Day 1..N`), plus distinct transfer legs for **Transit** records with resolvable coordinates.
 - Consolidates **Overview**, **Places & Visits**, **Lodging**, **Transit**, and **Journal** as 5 subtabs under a single top-level **Itinerary** tab (keeping the Trip workspace to 6 top-level tabs).
 - **Overview** renders the collapsible Trip Route Map alongside a chronological itinerary toggleable between **By Home Base** (default when stays exist, grouping visits into lodging chapters with transfers between them) and **By Day** (day-by-day schedule), surfacing inline gaps (uncovered/overlapping nights, missing inter-stay or arrival/return transit) with one-click actions that jump to the **Lodging** or **Transit** subtab prefilled.
 - Visits are single-day stops; multi-night overnight stays live on **Lodging** (which also supports sparse key-value `attributes`, inheriting from any linked Spot with kind-scoped key auto-suggestions).

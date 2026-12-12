@@ -5,6 +5,7 @@ import {
   Match,
   Show,
   Switch,
+  createEffect,
   createMemo,
   createResource,
   createSignal,
@@ -18,6 +19,7 @@ import {
   ItineraryTab,
   type ItinerarySection,
 } from '@/components/trips/ItineraryTab';
+import { OfflineTripControl } from '@/components/trips/OfflineTripControl';
 import { ReviewTab } from '@/components/trips/ReviewTab';
 import {
   TRIP_LIST_SECTIONS,
@@ -25,6 +27,7 @@ import {
   type TripListSection,
 } from '@/components/trips/TripListsTab';
 import {
+  applyOutboxToTripData,
   buildLodgingBalanceExpenseDraft,
   buildLodgingExpenseDraft,
   buildLodgingSplitExpenseDrafts,
@@ -40,6 +43,12 @@ import {
   type Visit,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { createOnlineStatus } from '@/lib/network';
+import {
+  getOfflineTripPack,
+  refreshOfflinePackSnapshotIfPinned,
+} from '@/lib/offline-packs';
+import { outboxItems, syncVersion } from '@/lib/offline-sync';
 import {
   createExpense,
   listBudgetCategories,
@@ -108,54 +117,119 @@ function parseTripListSection(
   return 'packing';
 }
 
-async function fetchTripWorkspace(tripId: string) {
-  const [
-    trip,
-    entries,
-    catalogData,
-    allTrips,
-    destinations,
-    spots,
-    allVisits,
-    lodgings,
-    transits,
-    journalEntries,
-    tripPhotos,
-    allBudgetCategories,
-    allExpenses,
-    fileToken,
-  ] = await Promise.all([
-    getTrip(tripId),
-    listTripEntries(tripId),
-    fetchCatalogData(),
-    listTrips(),
-    listDestinations().catch(() => []),
-    listSpots().catch(() => []),
-    listVisits().catch(() => []),
-    listLodgings(tripId).catch(() => []),
-    listTransits(tripId).catch(() => []),
-    listJournalEntries(tripId).catch(() => []),
-    listTripPhotos(tripId).catch(() => []),
-    listBudgetCategories().catch(() => []),
-    listExpenses().catch(() => []),
-    getProtectedFileToken().catch(() => ''),
-  ]);
+const EMPTY_SNAPSHOT = {
+  items: [],
+  locations: [],
+  setups: [],
+  item_locations: [],
+  questions: [],
+  rules: [],
+  modules: [],
+};
+
+async function loadTripFromOfflinePack(tripId: string) {
+  const pack = await getOfflineTripPack(tripId);
+  if (!pack) {
+    throw new Error(
+      'This trip is not saved for offline use. Reconnect to open it or download it before going offline.',
+    );
+  }
   return {
-    trip,
-    entries,
-    ...catalogData,
-    allTrips,
-    destinations,
-    spots,
-    allVisits,
-    lodgings,
-    transits,
-    journalEntries,
-    tripPhotos,
-    allBudgetCategories,
-    allExpenses,
-    fileToken,
+    trip: pack.trip,
+    entries: pack.entries,
+    snapshot: EMPTY_SNAPSHOT,
+    users: pack.users,
+    allTrips: [pack.trip],
+    destinations: pack.destinations,
+    spots: pack.spots,
+    allVisits: pack.visits,
+    lodgings: pack.lodgings,
+    transits: pack.transits,
+    journalEntries: pack.journalEntries,
+    tripPhotos: pack.tripPhotos,
+    allBudgetCategories: pack.budgetCategories,
+    allExpenses: pack.expenses,
+    fileToken: '',
   };
+}
+
+async function fetchTripWorkspace(tripId: string) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return loadTripFromOfflinePack(tripId);
+  }
+
+  try {
+    const [
+      trip,
+      entries,
+      catalogData,
+      allTrips,
+      destinations,
+      spots,
+      allVisits,
+      lodgings,
+      transits,
+      journalEntries,
+      tripPhotos,
+      allBudgetCategories,
+      allExpenses,
+      fileToken,
+    ] = await Promise.all([
+      getTrip(tripId),
+      listTripEntries(tripId),
+      fetchCatalogData(),
+      listTrips(),
+      listDestinations().catch(() => []),
+      listSpots().catch(() => []),
+      listVisits().catch(() => []),
+      listLodgings(tripId).catch(() => []),
+      listTransits(tripId).catch(() => []),
+      listJournalEntries(tripId).catch(() => []),
+      listTripPhotos(tripId).catch(() => []),
+      listBudgetCategories().catch(() => []),
+      listExpenses().catch(() => []),
+      getProtectedFileToken().catch(() => ''),
+    ]);
+
+    // Opportunistically keep any pinned offline snapshot fresh when viewing online
+    void refreshOfflinePackSnapshotIfPinned(tripId, {
+      trip,
+      entries,
+      lodgings,
+      transits,
+      visits: allVisits.filter((v) => v.trip === tripId),
+      journalEntries,
+      tripPhotos,
+      budgetCategories: allBudgetCategories.filter((c) => c.trip === tripId),
+      expenses: allExpenses.filter((e) => e.trip === tripId),
+      allDestinations: destinations,
+      allSpots: spots,
+      users: catalogData.users,
+    });
+
+    return {
+      trip,
+      entries,
+      ...catalogData,
+      allTrips,
+      destinations,
+      spots,
+      allVisits,
+      lodgings,
+      transits,
+      journalEntries,
+      tripPhotos,
+      allBudgetCategories,
+      allExpenses,
+      fileToken,
+    };
+  } catch (err) {
+    const pack = await getOfflineTripPack(tripId).catch(() => null);
+    if (pack) {
+      return loadTripFromOfflinePack(tripId);
+    }
+    throw err;
+  }
 }
 
 export function TripDetailPage() {
@@ -200,11 +274,52 @@ export function TripDetailPage() {
   const [deletingTrip, setDeletingTrip] = createSignal(false);
   let editNameInput: HTMLInputElement | undefined;
 
+  const isOnline = createOnlineStatus();
   const [data, { refetch, mutate }] = createResource(() => params.id, fetchTripWorkspace);
 
   onMount(() => {
     const unsub = subscribeToTripEntries(params.id, () => void refetch());
     onCleanup(unsub);
+  });
+
+  // Refetch when offline outbox finishes syncing while online
+  let lastSeenSync = syncVersion();
+  createEffect(() => {
+    const next = syncVersion();
+    if (next !== lastSeenSync) {
+      lastSeenSync = next;
+      if (isOnline()) {
+        void refetch();
+      }
+    }
+  });
+
+  const mergedOutbox = createMemo(() => {
+    const loaded = data();
+    if (!loaded) return null;
+    const tripVisits = loaded.allVisits.filter((v) => v.trip === loaded.trip.id);
+    const otherVisits = loaded.allVisits.filter((v) => v.trip !== loaded.trip.id);
+    const tripExpenses = loaded.allExpenses.filter((e) => e.trip === loaded.trip.id);
+    const otherExpenses = loaded.allExpenses.filter((e) => e.trip !== loaded.trip.id);
+    const overlaid = applyOutboxToTripData(
+      loaded.trip.id,
+      {
+        visits: tripVisits,
+        journalEntries: loaded.journalEntries,
+        tripPhotos: loaded.tripPhotos,
+        expenses: tripExpenses,
+      },
+      outboxItems(),
+    );
+    return {
+      allVisits: [...otherVisits, ...overlaid.visits],
+      tripVisits: overlaid.visits,
+      journalEntries: overlaid.journalEntries,
+      tripPhotos: overlaid.tripPhotos,
+      tripExpenses: overlaid.expenses,
+      allExpenses: [...otherExpenses, ...overlaid.expenses],
+      pendingIds: overlaid.pendingIds,
+    };
   });
 
   const usersById = createMemo(() => {
@@ -231,6 +346,10 @@ export function TripDetailPage() {
     patch: Partial<Pick<TripEntry, 'state' | 'skip_reason' | 'qty' | 'assignee' | 'due'>>,
   ) => {
     setActionError(null);
+    if (!isOnline()) {
+      setActionError('Packing and punch lists are read-only while offline.');
+      return;
+    }
     const prev = data();
     if (!prev) return;
 
@@ -602,10 +721,23 @@ export function TripDetailPage() {
               </div>
 
               <div class="header-actions">
+                <OfflineTripControl
+                  tripId={loaded().trip.id}
+                  isOnline={isOnline}
+                  destinations={loaded().destinations.filter((d) =>
+                    loaded().trip.destinations.includes(d.id),
+                  )}
+                  spots={loaded().spots.filter((s) =>
+                    loaded().trip.destinations.includes(s.destination),
+                  )}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
+                  photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
+                />
                 <button
                   type="button"
                   class="btn btn-sm"
-                  disabled={data.loading}
+                  disabled={data.loading || !isOnline()}
                   onClick={() => void refetch()}
                 >
                   <RefreshCw size={15} />
@@ -614,6 +746,7 @@ export function TripDetailPage() {
                 <button
                   type="button"
                   class="btn btn-sm"
+                  disabled={!isOnline()}
                   onClick={() =>
                     editingDetails() ? setEditingDetails(false) : openEditDetails()
                   }
@@ -813,10 +946,11 @@ export function TripDetailPage() {
                   catalog={loaded().snapshot}
                   lodgings={loaded().lodgings}
                   transits={loaded().transits}
-                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
                   spots={loaded().spots}
                   members={tripMembers()}
                   usersById={usersById()}
+                  isOnline={isOnline()}
                   onToggleDone={handleToggleDone}
                   onSkip={handleSkip}
                   onRestore={handleRestore}
@@ -837,14 +971,15 @@ export function TripDetailPage() {
                   allTrips={loaded().allTrips}
                   destinations={loaded().destinations}
                   spots={loaded().spots}
-                  allVisits={loaded().allVisits}
+                  allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
                   lodgings={loaded().lodgings}
                   transits={loaded().transits}
-                  journalEntries={loaded().journalEntries}
-                  photos={loaded().tripPhotos}
-                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                  journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
+                  photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
+                  expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   fileToken={loaded().fileToken}
                   usersById={usersById()}
+                  pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
                   onPromoteVisitToBudget={handlePromoteVisitToBudget}
                   onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
                   onSplitLodgingToBudget={handleSplitLodgingToBudget}
@@ -852,7 +987,7 @@ export function TripDetailPage() {
                   onPromoteTransitToBudget={handlePromoteTransitToBudget}
                   onOpenBudget={() => setActiveTab('budget')}
                   onRefresh={async () => {
-                    await refetch();
+                    if (isOnline()) await refetch();
                   }}
                 />
               </Match>
@@ -864,16 +999,17 @@ export function TripDetailPage() {
                   categories={loaded().allBudgetCategories.filter(
                     (c) => c.trip === loaded().trip.id,
                   )}
-                  expenses={loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                  expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   allCategories={loaded().allBudgetCategories}
-                  allExpenses={loaded().allExpenses}
-                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  allExpenses={mergedOutbox()?.allExpenses ?? loaded().allExpenses}
+                  visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
                   lodgings={loaded().lodgings}
                   transits={loaded().transits}
                   spots={loaded().spots}
                   fileToken={loaded().fileToken}
+                  pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
                   onRefresh={async () => {
-                    await refetch();
+                    if (isOnline()) await refetch();
                   }}
                 />
               </Match>

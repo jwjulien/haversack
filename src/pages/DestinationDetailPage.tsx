@@ -39,6 +39,7 @@ import {
   type SpotStance,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { listOfflinePlacesData } from '@/lib/offline-packs';
 import { getProtectedFileToken, listTripPhotos } from '@/lib/pb-journal';
 import {
   createSpot,
@@ -64,15 +65,27 @@ const CATEGORIES: SpotCategory[] = [
 ];
 
 async function fetchDestinationDetailData() {
-  const [destinations, spots, visits, trips, photos, fileToken] = await Promise.all([
-    listDestinations(),
-    listSpots(),
-    listVisits(),
-    listTrips(),
-    listTripPhotos().catch(() => []),
-    getProtectedFileToken().catch(() => ''),
-  ]);
-  return { destinations, spots, visits, trips, photos, fileToken };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const offline = await listOfflinePlacesData();
+    return { ...offline, fileToken: '' };
+  }
+  try {
+    const [destinations, spots, visits, trips, photos, fileToken] = await Promise.all([
+      listDestinations(),
+      listSpots(),
+      listVisits(),
+      listTrips(),
+      listTripPhotos().catch(() => []),
+      getProtectedFileToken().catch(() => ''),
+    ]);
+    return { destinations, spots, visits, trips, photos, fileToken };
+  } catch (err) {
+    const offline = await listOfflinePlacesData().catch(() => null);
+    if (offline && offline.destinations.length > 0) {
+      return { ...offline, fileToken: '' };
+    }
+    throw err;
+  }
 }
 
 export function DestinationDetailPage() {

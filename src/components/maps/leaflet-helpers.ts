@@ -3,8 +3,76 @@ import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import type { SpotStance } from '@/engine';
+import { cacheTileResponse, getCachedTileBlob } from '@/lib/offline-tiles';
 
 export type MapTileStyle = 'themed' | 'osm';
+
+const OFFLINE_EMPTY_TILE_DATA_URL =
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">' +
+      '<rect width="256" height="256" fill="#18201c"/>' +
+      '<path d="M0 0h256v256" fill="none" stroke="#26322b" stroke-width="1"/>' +
+      '</svg>',
+  );
+
+class OfflineAwareTileLayer extends L.TileLayer {
+  override createTile(coords: L.Coords, done: L.DoneCallback): HTMLElement {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.setAttribute('role', 'presentation');
+    const url = this.getTileUrl(coords);
+
+    const renderBlob = (blob: Blob) => {
+      const objectUrl = URL.createObjectURL(blob);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        done(undefined, img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        done(new Error('Failed to decode cached map tile'), img);
+      };
+      img.src = objectUrl;
+    };
+
+    void (async () => {
+      try {
+        const cached = await getCachedTileBlob(url);
+        if (cached) {
+          renderBlob(cached);
+          return;
+        }
+      } catch {
+        // Fall through to network
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        img.onload = () => done(undefined, img);
+        img.src = OFFLINE_EMPTY_TILE_DATA_URL;
+        return;
+      }
+
+      try {
+        const res = await fetch(url, { mode: 'cors' });
+        if (res.ok) {
+          void cacheTileResponse(url, res);
+          const blob = await res.blob();
+          renderBlob(blob);
+          return;
+        }
+      } catch {
+        // Fall back to direct image load if fetch/CORS fails
+      }
+
+      img.onload = () => done(undefined, img);
+      img.onerror = () => done(new Error('Tile load failed'), img);
+      img.src = url;
+    })();
+
+    return img;
+  }
+}
 
 export function isLightColorScheme(): boolean {
   return (
@@ -16,7 +84,7 @@ export function isLightColorScheme(): boolean {
 
 export function createTileLayer(style: MapTileStyle): L.TileLayer {
   const useDarkFilter = style === 'themed' && !isLightColorScheme();
-  return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  return new OfflineAwareTileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     className: useDarkFilter ? 'hs-tiles-dark' : '',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',

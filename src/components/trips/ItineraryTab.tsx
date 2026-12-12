@@ -51,6 +51,7 @@ export interface ItineraryTabProps {
   expenses: Expense[];
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
+  pendingIds?: Set<string>;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
@@ -198,6 +199,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             photos={props.photos}
             expenses={props.expenses}
             fileToken={props.fileToken}
+            pendingIds={props.pendingIds}
             onPromoteVisitToBudget={props.onPromoteVisitToBudget}
             onOpenBudget={props.onOpenBudget}
             onRefresh={props.onRefresh}
@@ -246,6 +248,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             photos={props.photos}
             fileToken={props.fileToken}
             usersById={props.usersById}
+            pendingIds={props.pendingIds}
             onRefresh={props.onRefresh}
           />
         </Match>

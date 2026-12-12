@@ -1,6 +1,8 @@
 import { Camera, ChevronLeft, ChevronRight, Trash2, X } from 'lucide-solid';
-import { For, Show, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import type { TripPhoto } from '@/engine';
+import { getOfflineBlobUrl, photoThumbBlobKey } from '@/lib/offline-packs';
+import { enqueueTripPhoto } from '@/lib/offline-sync';
 import {
   deleteTripPhoto,
   getPhotoUrl,
@@ -26,8 +28,32 @@ export function PhotoStrip(props: PhotoStripProps) {
   const [lightboxIdx, setLightboxIdx] = createSignal<number | null>(null);
   const [editingCaption, setEditingCaption] = createSignal('');
   const [savingCaption, setSavingCaption] = createSignal(false);
+  const [localUrls, setLocalUrls] = createSignal<Record<string, string>>({});
 
   let fileInput: HTMLInputElement | undefined;
+
+  createEffect(() => {
+    const photos = props.photos;
+    const hasToken = Boolean(props.fileToken);
+    for (const p of photos) {
+      const isOutbox = p.collectionId === 'offline_outbox';
+      if (!isOutbox && hasToken) continue;
+      if (localUrls()[p.id]) continue;
+      const blobKey = isOutbox ? p.file : photoThumbBlobKey(p.id);
+      void getOfflineBlobUrl(blobKey).then((url) => {
+        if (url) {
+          setLocalUrls((prev) => (prev[p.id] ? prev : { ...prev, [p.id]: url }));
+        }
+      });
+    }
+  });
+
+  const photoSrc = (photo: TripPhoto, thumb: '300x300' | '1200x0'): string => {
+    const local = localUrls()[photo.id];
+    if (local) return local;
+    if (photo.collectionId === 'offline_outbox' || !props.fileToken) return '';
+    return getPhotoUrl(photo, props.fileToken, thumb);
+  };
 
   const activePhoto = () => {
     const idx = lightboxIdx();
@@ -69,17 +95,29 @@ export function PhotoStrip(props: PhotoStripProps) {
 
     setUploadError(null);
     setUploading(true);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     try {
       for (const file of files) {
-        await uploadTripPhoto({
-          trip: target.tripId,
-          visit: target.visitId ?? null,
-          journal_entry: target.journalEntryId ?? null,
-          file,
-        });
+        if (offline || target.journalEntryId?.startsWith('local:')) {
+          await enqueueTripPhoto({
+            trip: target.tripId,
+            visit: target.visitId ?? null,
+            journal_entry: target.journalEntryId ?? null,
+            file,
+          });
+        } else {
+          await uploadTripPhoto({
+            trip: target.tripId,
+            visit: target.visitId ?? null,
+            journal_entry: target.journalEntryId ?? null,
+            file,
+          });
+        }
       }
       input.value = '';
-      await props.onChanged?.();
+      if (!offline) {
+        await props.onChanged?.();
+      }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
@@ -127,16 +165,25 @@ export function PhotoStrip(props: PhotoStripProps) {
             <button
               type="button"
               class="photo-thumb-btn"
-              title={photo.caption || 'View photo'}
+              title={
+                photo.collectionId === 'offline_outbox'
+                  ? 'Pending sync — will upload when online'
+                  : photo.caption || 'View photo'
+              }
               onClick={() => openLightbox(idx())}
             >
-              <Show when={props.fileToken}>
-                <img
-                  src={getPhotoUrl(photo, props.fileToken, '300x300')}
-                  alt={photo.caption || 'Trip photo'}
-                  loading="lazy"
-                  class="photo-thumb-img"
-                />
+              <Show when={photoSrc(photo, '300x300')}>
+                {(src) => (
+                  <img
+                    src={src()}
+                    alt={photo.caption || 'Trip photo'}
+                    loading="lazy"
+                    class="photo-thumb-img"
+                  />
+                )}
+              </Show>
+              <Show when={photo.collectionId === 'offline_outbox'}>
+                <span class="photo-pending-pill">Pending</span>
               </Show>
             </button>
           )}
@@ -208,11 +255,15 @@ export function PhotoStrip(props: PhotoStripProps) {
                   </button>
                 </Show>
 
-                <img
-                  src={getPhotoUrl(photo(), props.fileToken, '1200x0')}
-                  alt={photo().caption || 'Trip photo'}
-                  class="lightbox-img"
-                />
+                <Show when={photoSrc(photo(), '1200x0')}>
+                  {(src) => (
+                    <img
+                      src={src()}
+                      alt={photo().caption || 'Trip photo'}
+                      class="lightbox-img"
+                    />
+                  )}
+                </Show>
 
                 <Show when={props.photos.length > 1}>
                   <button

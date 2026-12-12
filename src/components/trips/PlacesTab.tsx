@@ -30,6 +30,7 @@ import {
   type VisitStatus,
   type VisitVerdict,
 } from '@/engine';
+import { enqueueVisitUpdate } from '@/lib/offline-sync';
 import {
   createDestination,
   createVisit,
@@ -47,6 +48,7 @@ export interface PlacesTabProps {
   photos: TripPhoto[];
   expenses: Expense[];
   fileToken: string;
+  pendingIds?: Set<string>;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onOpenBudget: () => void;
   onRefresh: () => Promise<void>;
@@ -249,9 +251,21 @@ export function PlacesTab(props: PlacesTabProps) {
   ) => {
     setError(null);
     setBusy(true);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     try {
-      await updateVisit(visit.id, patch);
-      await props.onRefresh();
+      if (offline) {
+        const offlinePatch: Partial<Pick<Visit, 'status' | 'verdict' | 'notes' | 'date' | 'time'>> =
+          {};
+        if (patch.status !== undefined) offlinePatch.status = patch.status;
+        if (patch.verdict !== undefined) offlinePatch.verdict = patch.verdict;
+        if (patch.notes !== undefined) offlinePatch.notes = patch.notes;
+        if (patch.date !== undefined) offlinePatch.date = patch.date;
+        if (patch.time !== undefined) offlinePatch.time = patch.time;
+        await enqueueVisitUpdate(props.trip.id, visit.id, offlinePatch);
+      } else {
+        await updateVisit(visit.id, patch);
+        await props.onRefresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update visit.');
     } finally {
@@ -549,6 +563,9 @@ export function PlacesTab(props: PlacesTabProps) {
                                 {d().name}
                               </A>
                             )}
+                          </Show>
+                          <Show when={props.pendingIds?.has(visit.id)}>
+                            <span class="pending-sync-badge">Pending sync</span>
                           </Show>
                           <Show when={visit.date}>
                             <span class="pill pill-warm">

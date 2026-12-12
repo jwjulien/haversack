@@ -1,10 +1,15 @@
 import { A, useNavigate } from '@solidjs/router';
-import { Calendar, ChevronRight, Plus, RefreshCw, Search, Users } from 'lucide-solid';
+import { Calendar, CheckCircle2, ChevronRight, Plus, RefreshCw, Search, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  isTripSavedOffline,
+  listOfflinePlacesData,
+  listOfflineTripRecords,
+} from '@/lib/offline-packs';
 import { fetchCatalogData } from '@/lib/pb-catalog';
 import { listDestinations } from '@/lib/pb-places';
 import {
@@ -15,13 +20,46 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
+const EMPTY_CATALOG_SNAPSHOT = {
+  items: [],
+  locations: [],
+  setups: [],
+  item_locations: [],
+  questions: [],
+  rules: [],
+  modules: [],
+};
+
 async function fetchTripsAndCatalog() {
-  const [trips, catalogData, destinations] = await Promise.all([
-    listTrips(),
-    fetchCatalogData(),
-    listDestinations().catch(() => []),
-  ]);
-  return { trips, ...catalogData, destinations };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const [trips, places] = await Promise.all([listOfflineTripRecords(), listOfflinePlacesData()]);
+    return {
+      trips,
+      snapshot: EMPTY_CATALOG_SNAPSHOT,
+      users: [],
+      destinations: places.destinations,
+    };
+  }
+  try {
+    const [trips, catalogData, destinations] = await Promise.all([
+      listTrips(),
+      fetchCatalogData(),
+      listDestinations().catch(() => []),
+    ]);
+    return { trips, ...catalogData, destinations };
+  } catch (err) {
+    const offlineTrips = await listOfflineTripRecords().catch(() => []);
+    if (offlineTrips.length > 0) {
+      const places = await listOfflinePlacesData().catch(() => ({ destinations: [] }));
+      return {
+        trips: offlineTrips,
+        snapshot: EMPTY_CATALOG_SNAPSHOT,
+        users: [],
+        destinations: places.destinations,
+      };
+    }
+    throw err;
+  }
 }
 
 export function TripsPage() {
@@ -416,6 +454,12 @@ export function TripsPage() {
                                   </span>
                                   <Show when={setupNameFor(trip.setup)}>
                                     {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
+                                  </Show>
+                                  <Show when={isTripSavedOffline(trip.id)}>
+                                    <span class="pill pill-offline" title="Saved for offline use">
+                                      <CheckCircle2 size={11} aria-hidden="true" />
+                                      Offline
+                                    </span>
                                   </Show>
                                 </div>
                                 <div class="list-row-sub trip-row-meta">

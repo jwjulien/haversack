@@ -2378,3 +2378,233 @@ input:focus-visible {
 .field-suggestion-text {
   flex: 1 1 160px;
 }
+
+/* ── Offline Mode, Trip Packs & Outbox Sync ───────────────────────────────── */
+
+.offline-banner-wrap {
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.offline-banner-wrap.is-sync {
+  background: var(--accent-primary-soft);
+}
+
+.offline-banner-wrap.is-error {
+  background: rgba(220, 68, 55, 0.12);
+}
+
+.offline-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.offline-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.offline-queue-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.offline-queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.85rem;
+}
+
+.offline-queue-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.offline-queue-label {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.offline-queue-err {
+  color: var(--danger, #e05a47);
+  font-size: 0.78rem;
+}
+
+.offline-queue-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.offline-trip-control {
+  position: relative;
+}
+
+.offline-ready-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.offline-ready-pill:hover {
+  filter: brightness(1.08);
+}
+
+.offline-pack-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: min(380px, 90vw);
+  z-index: 40;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.offline-pack-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.offline-pack-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.offline-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.offline-options .checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.offline-pack-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.offline-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.offline-progress-label {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.offline-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-surface-elevated);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.offline-progress-fill {
+  height: 100%;
+  background: var(--accent-primary);
+  transition: width 0.2s ease;
+}
+
+.offline-readonly-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.pending-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(217, 155, 42, 0.16);
+  color: #e6b450;
+  border: 1px solid rgba(217, 155, 42, 0.35);
+}
+
+.pill-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--accent-primary-soft);
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.photo-thumb-btn {
+  position: relative;
+}
+
+.photo-pending-pill {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(18, 22, 20, 0.85);
+  color: #e6b450;
+  border: 1px solid rgba(217, 155, 42, 0.5);
+}
+
+@keyframes hs-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: hs-spin 1s linear infinite;
+}

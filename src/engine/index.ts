@@ -17,3 +17,4 @@ export * from './markdown';
 export * from './logistics';
 export * from './itinerary';
 export * from './suggestions';
+export * from './offline';

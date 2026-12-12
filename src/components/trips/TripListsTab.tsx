@@ -1,5 +1,5 @@
-import { CheckSquare, Package, SlidersHorizontal } from 'lucide-solid';
-import { Match, Switch, createMemo } from 'solid-js';
+import { CheckSquare, Package, SlidersHorizontal, WifiOff } from 'lucide-solid';
+import { Match, Show, Switch, createMemo } from 'solid-js';
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
@@ -30,6 +30,7 @@ export interface TripListsTabProps {
   spots: Spot[];
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
+  isOnline?: boolean;
   onToggleDone: (entry: TripEntry) => void;
   onSkip: (entry: TripEntry, reason: string) => void;
   onRestore: (entry: TripEntry) => void;
@@ -54,6 +55,12 @@ export function TripListsTab(props: TripListsTabProps) {
 
   return (
     <div class="tab-panel">
+      <Show when={props.isOnline === false}>
+        <div class="offline-readonly-notice">
+          <WifiOff size={15} aria-hidden="true" />
+          <span>Packing lists, punch lists, and order form are read-only while offline.</span>
+        </div>
+      </Show>
       <nav class="lists-subnav" role="tablist" aria-label="Trip lists sections">
         <button
           type="button"

@@ -41,6 +41,7 @@ import {
   type Visit,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { enqueueExpense } from '@/lib/offline-sync';
 import {
   createBudgetCategory,
   createExpense,
@@ -68,6 +69,7 @@ export interface BudgetTabProps {
   transits: Transit[];
   spots: Spot[];
   fileToken: string;
+  pendingIds?: Set<string>;
   onRefresh: () => Promise<void>;
 }
 
@@ -135,10 +137,11 @@ export function BudgetTab(props: BudgetTabProps) {
     filename: string;
   } | null>(null);
 
-  // Auto-seed default categories on first open if trip has none
+  // Auto-seed default categories on first open if trip has none (online only)
   createEffect(() => {
     const tripId = props.trip.id;
-    if (props.categories.length === 0 && seededTripId() !== tripId && !busy()) {
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (online && props.categories.length === 0 && seededTripId() !== tripId && !busy()) {
       setSeededTripId(tripId);
       setBusy(true);
       void seedDefaultBudgetCategories(tripId)
@@ -461,6 +464,7 @@ export function BudgetTab(props: BudgetTabProps) {
     }
 
     setBusy(true);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     try {
       let savedId = id;
       const payload = {
@@ -477,20 +481,31 @@ export function BudgetTab(props: BudgetTabProps) {
         notes: expNotes(),
       };
 
-      if (id === 'new') {
-        const created = await createExpense({ trip: props.trip.id, ...payload });
-        savedId = created.id;
+      if (offline) {
+        if (id !== 'new') {
+          throw new Error(
+            'Editing existing expenses requires a connection. You can add new expenses while offline.',
+          );
+        }
+        await enqueueExpense(props.trip.id, payload, pendingFiles());
       } else {
-        await updateExpense(id, payload);
-      }
+        if (id === 'new') {
+          const created = await createExpense({ trip: props.trip.id, ...payload });
+          savedId = created.id;
+        } else {
+          await updateExpense(id, payload);
+        }
 
-      if (pendingFiles().length > 0) {
-        await uploadExpenseReceipts(savedId, pendingFiles());
+        if (pendingFiles().length > 0) {
+          await uploadExpenseReceipts(savedId, pendingFiles());
+        }
       }
 
       setEditingExpId(null);
       setPendingFiles([]);
-      await props.onRefresh();
+      if (!offline) {
+        await props.onRefresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save expense.');
     } finally {
@@ -1324,6 +1339,9 @@ export function BudgetTab(props: BudgetTabProps) {
                     <div class="list-row-main" style={{ flex: 1 }}>
                       <div class="list-row-title-line">
                         <span class="list-row-title">{exp.title}</span>
+                        <Show when={props.pendingIds?.has(exp.id)}>
+                          <span class="pending-sync-badge">Pending sync</span>
+                        </Show>
                         <span class="pill">{catName()}</span>
                         <span
                           class="pill"

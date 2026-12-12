@@ -10,8 +10,9 @@ import {
   PanelLeftOpen,
   Settings,
 } from 'lucide-solid';
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createSignal, onMount } from 'solid-js';
 import { createOnlineStatus } from '@/lib/network';
+import { initOfflineRuntime } from '@/lib/offline-sync';
 import { currentUser, isAuthenticated, signOut } from '@/lib/pocketbase';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
@@ -26,6 +27,10 @@ const NAV_ITEMS = [
 export function AppShell(props: RouteSectionProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(false);
   const isOnline = createOnlineStatus();
+
+  onMount(() => {
+    initOfflineRuntime();
+  });
 
   return (
     <div class="app-shell">

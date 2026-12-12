@@ -16,6 +16,7 @@ import {
   type Visit,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { enqueueJournalEntry, enqueueVisitUpdate } from '@/lib/offline-sync';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import {
   createJournalEntry,
@@ -35,6 +36,7 @@ export interface JournalTabProps {
   photos: TripPhoto[];
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
+  pendingIds?: Set<string>;
   onRefresh: () => Promise<void>;
 }
 
@@ -121,12 +123,26 @@ export function JournalTab(props: JournalTabProps) {
     e.preventDefault();
     setError(null);
     setBusy(true);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     try {
       const id = editingEntryId();
       if (id) {
+        if (offline || id.startsWith('local:')) {
+          throw new Error(
+            'Editing existing journal entries requires a connection. You can add new notes while offline.',
+          );
+        }
         await updateJournalEntry(id, {
           date: noteDate(),
           time: noteTime().trim() || null,
+          title: noteTitle().trim(),
+          body: noteBody().trim(),
+        });
+      } else if (offline) {
+        await enqueueJournalEntry(props.trip.id, {
+          date: noteDate(),
+          time: noteTime().trim() || null,
+          sort_order: props.journalEntries.length + 1,
           title: noteTitle().trim(),
           body: noteBody().trim(),
         });
@@ -141,7 +157,9 @@ export function JournalTab(props: JournalTabProps) {
         });
       }
       setShowNoteForm(false);
-      await props.onRefresh();
+      if (!offline) {
+        await props.onRefresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save journal entry.');
     } finally {
@@ -181,10 +199,17 @@ export function JournalTab(props: JournalTabProps) {
     e.preventDefault();
     setError(null);
     setBusy(true);
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     try {
-      await updateVisit(visit.id, { notes: visitNotesDraft().trim() });
+      if (offline) {
+        await enqueueVisitUpdate(props.trip.id, visit.id, { notes: visitNotesDraft().trim() });
+      } else {
+        await updateVisit(visit.id, { notes: visitNotesDraft().trim() });
+      }
       setEditingVisitId(null);
-      await props.onRefresh();
+      if (!offline) {
+        await props.onRefresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save visit notes.');
     } finally {
@@ -446,6 +471,9 @@ export function JournalTab(props: JournalTabProps) {
                                       <Show when={visit.verdict}>
                                         <span class="pill pill-warm">{visit.verdict}</span>
                                       </Show>
+                                      <Show when={props.pendingIds?.has(visit.id)}>
+                                        <span class="pending-sync-badge">Pending sync</span>
+                                      </Show>
                                     </div>
                                     <button
                                       type="button"
@@ -601,6 +629,9 @@ export function JournalTab(props: JournalTabProps) {
                                       </Show>
                                       <Show when={authorName()}>
                                         {(name) => <span class="pill">{name()}</span>}
+                                      </Show>
+                                      <Show when={props.pendingIds?.has(entry.id)}>
+                                        <span class="pending-sync-badge">Pending sync</span>
                                       </Show>
                                     </div>
                                     <div class="list-row-actions">

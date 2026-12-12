@@ -21,6 +21,7 @@ import {
   type DestinationSortMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { listOfflinePlacesData } from '@/lib/offline-packs';
 import { listLodgings } from '@/lib/pb-logistics';
 import {
   createDestination,
@@ -32,14 +33,26 @@ import {
 import { listTrips } from '@/lib/pb-trips';
 
 async function fetchPlacesIndex() {
-  const [destinations, spots, trips, visits, lodgings] = await Promise.all([
-    listDestinations(),
-    listSpots(),
-    listTrips(),
-    listVisits().catch(() => []),
-    listLodgings().catch(() => []),
-  ]);
-  return { destinations, spots, trips, visits, lodgings };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const offline = await listOfflinePlacesData();
+    return { ...offline, lodgings: [] };
+  }
+  try {
+    const [destinations, spots, trips, visits, lodgings] = await Promise.all([
+      listDestinations(),
+      listSpots(),
+      listTrips(),
+      listVisits().catch(() => []),
+      listLodgings().catch(() => []),
+    ]);
+    return { destinations, spots, trips, visits, lodgings };
+  } catch (err) {
+    const offline = await listOfflinePlacesData().catch(() => null);
+    if (offline && offline.destinations.length > 0) {
+      return { ...offline, lodgings: [] };
+    }
+    throw err;
+  }
 }
 
 export function DestinationsPage() {
