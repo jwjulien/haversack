@@ -2,6 +2,7 @@ import type { RecordModel } from 'pocketbase';
 import type {
   CatalogGateway,
   CatalogSnapshot,
+  DestinationCreatePayload,
   ItemCreatePayload,
   ItemLocationSetPayload,
   ItemUpdatePayload,
@@ -15,23 +16,28 @@ import type {
   RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
+  SpotCreatePayload,
+  TripCreatePayload,
 } from '@/commands';
-import type {
-  DueAnchor,
-  Item,
-  ItemKind,
-  ItemLocation,
-  Location,
-  LocationRef,
-  Module,
-  Question,
-  QuestionOption,
-  QuestionSuggestionRule,
-  QuestionType,
-  Rule,
-  Setup,
+import {
+  generateTripEntries,
+  type Destination,
+  type DueAnchor,
+  type Item,
+  type ItemKind,
+  type ItemLocation,
+  type Location,
+  type LocationRef,
+  type Module,
+  type Question,
+  type QuestionOption,
+  type QuestionSuggestionRule,
+  type QuestionType,
+  type Rule,
+  type Setup,
+  type Spot,
 } from '@/engine';
-import { pb } from './pocketbase';
+import { currentUser, pb } from './pocketbase';
 
 export interface HouseholdUser {
   id: string;
@@ -243,7 +249,7 @@ export async function fetchCatalogData(): Promise<{
   snapshot: CatalogSnapshot;
   users: HouseholdUser[];
 }> {
-  const [setups, locations, items, itemLocations, modules, questions, rules, users] =
+  const [setups, locations, items, itemLocations, modules, questions, rules, users, destinations] =
     await Promise.all([
       pb.collection('setups').getFullList({ sort: 'name' }),
       pb.collection('locations').getFullList({ sort: 'sort_order,name' }),
@@ -253,6 +259,10 @@ export async function fetchCatalogData(): Promise<{
       pb.collection('questions').getFullList({ sort: 'order,key' }),
       pb.collection('rules').getFullList({ sort: 'sort_order,created' }),
       pb.collection('users').getFullList({ sort: 'name,email' }),
+      pb
+        .collection('destinations')
+        .getFullList({ sort: 'name' })
+        .catch(() => [] as RecordModel[]),
     ]);
 
   return {
@@ -266,6 +276,13 @@ export async function fetchCatalogData(): Promise<{
       modules: modules.map(mapModule),
       questions: questions.map(mapQuestion),
       rules: rules.map(mapRule),
+      destinations: destinations.map((d) => ({
+        id: d.id,
+        name: String(d.name ?? ''),
+        latitude: typeof d.latitude === 'number' ? d.latitude : null,
+        longitude: typeof d.longitude === 'number' ? d.longitude : null,
+        notes: typeof d.notes === 'string' ? d.notes : '',
+      })),
     },
     users: users.map((u) => ({
       id: u.id,
@@ -462,5 +479,125 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async deleteRule(id: string): Promise<void> {
     await pb.collection('rules').delete(id);
+  },
+
+  async createDestination(payload: DestinationCreatePayload): Promise<Destination> {
+    const rec = await pb.collection('destinations').create({
+      name: payload.name.trim(),
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+      notes: payload.notes?.trim() ?? '',
+    });
+    return {
+      id: rec.id,
+      name: String(rec.name ?? ''),
+      latitude: typeof rec.latitude === 'number' ? rec.latitude : null,
+      longitude: typeof rec.longitude === 'number' ? rec.longitude : null,
+      notes: typeof rec.notes === 'string' ? rec.notes : '',
+    };
+  },
+
+  async createSpot(payload: SpotCreatePayload): Promise<Spot> {
+    const rec = await pb.collection('spots').create({
+      destination: payload.destination,
+      name: payload.name.trim(),
+      category: payload.category,
+      stance: payload.stance ?? 'recommended',
+      recommended_by: payload.recommended_by?.trim() ?? '',
+      url: payload.url?.trim() ?? '',
+      address: payload.address?.trim() ?? '',
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+      estimated_cost: payload.estimated_cost ?? null,
+      estimated_cost_currency: payload.estimated_cost_currency?.trim() || 'USD',
+      estimated_cost_unit: payload.estimated_cost_unit ?? '',
+      attributes: payload.attributes ?? {},
+      notes: payload.notes?.trim() ?? '',
+    });
+    return {
+      id: rec.id,
+      destination: String(rec.destination ?? ''),
+      name: String(rec.name ?? ''),
+      category: rec.category,
+      stance: rec.stance,
+      recommended_by: typeof rec.recommended_by === 'string' ? rec.recommended_by : '',
+      url: typeof rec.url === 'string' ? rec.url : '',
+      address: typeof rec.address === 'string' ? rec.address : '',
+      latitude: typeof rec.latitude === 'number' ? rec.latitude : null,
+      longitude: typeof rec.longitude === 'number' ? rec.longitude : null,
+      estimated_cost: typeof rec.estimated_cost === 'number' ? rec.estimated_cost : null,
+      estimated_cost_currency:
+        typeof rec.estimated_cost_currency === 'string' ? rec.estimated_cost_currency : 'USD',
+      estimated_cost_unit: rec.estimated_cost_unit || null,
+      attributes:
+        rec.attributes && typeof rec.attributes === 'object'
+          ? (rec.attributes as Record<string, string>)
+          : {},
+      notes: typeof rec.notes === 'string' ? rec.notes : '',
+    };
+  },
+
+  async createTrip(
+    payload: TripCreatePayload,
+    snapshot: CatalogSnapshot,
+  ): Promise<{ id: string; name: string }> {
+    const me = currentUser()?.id;
+    const members =
+      payload.members && payload.members.length > 0 ? payload.members : me ? [me] : [];
+    const answers = payload.answers ?? {};
+    const start = payload.start?.trim() || null;
+    const end = payload.end?.trim() || null;
+
+    const generated =
+      payload.generate_list === false
+        ? null
+        : generateTripEntries(
+            {
+              name: payload.name.trim(),
+              start,
+              end,
+              members,
+              answers,
+              setup_override: payload.setup ?? undefined,
+            },
+            snapshot,
+          );
+
+    const tripRec = await pb.collection('trips').create({
+      name: payload.name.trim(),
+      start: start ?? '',
+      end: end ?? '',
+      destinations: payload.destinations ?? [],
+      members,
+      answers,
+      setup: generated?.setupId ?? payload.setup ?? '',
+      status: payload.status ?? 'planning',
+      notes: payload.notes?.trim() ?? '',
+    });
+
+    if (generated && generated.entries.length > 0) {
+      await Promise.all(
+        generated.entries.map((entry) =>
+          pb.collection('trip_entries').create(
+            {
+              trip: tripRec.id,
+              item: entry.item ?? '',
+              name: entry.name,
+              kind: entry.kind,
+              qty: entry.qty,
+              location_path: entry.location_path,
+              sources: entry.sources,
+              state: 'todo',
+              added_late: false,
+              assignee: entry.assignee ?? '',
+              due: entry.due ?? '',
+            },
+            { requestKey: null },
+          ),
+        ),
+      );
+    }
+
+    return { id: tripRec.id, name: String(tripRec.name ?? payload.name) };
   },
 };

@@ -54,6 +54,24 @@ function substituteTempIds(
           include_item: resolveTempId(command.payload.include_item, tempMap),
         },
       };
+    case 'spot.create':
+      return {
+        ...command,
+        payload: {
+          ...command.payload,
+          destination: resolveTempId(command.payload.destination, tempMap)!,
+        },
+      };
+    case 'trip.create':
+      return {
+        ...command,
+        payload: {
+          ...command.payload,
+          destinations: command.payload.destinations?.map(
+            (id) => resolveTempId(id, tempMap)!,
+          ),
+        },
+      };
     default:
       return command;
   }
@@ -125,6 +143,24 @@ function projectCommandIntoSnapshot(
       };
     }
 
+    case 'destination.create': {
+      const p = command.payload;
+      const existing = snapshot.destinations ?? [];
+      return {
+        ...snapshot,
+        destinations: [
+          ...existing,
+          {
+            id: createdId ?? p.tempId ?? `virtual_dest_${existing.length}`,
+            name: p.name.trim(),
+            latitude: p.latitude ?? null,
+            longitude: p.longitude ?? null,
+            notes: p.notes?.trim() ?? '',
+          },
+        ],
+      };
+    }
+
     default:
       return snapshot;
   }
@@ -177,7 +213,14 @@ export async function applyChangeSet(
     const result = await dispatchCatalogCommand(resolved, liveSnapshot, gateway);
 
     let createdId: string | undefined;
-    if (resolved.type === 'item.create' && result && typeof result === 'object' && 'id' in result) {
+    if (
+      (resolved.type === 'item.create' ||
+        resolved.type === 'destination.create' ||
+        resolved.type === 'spot.create') &&
+      result &&
+      typeof result === 'object' &&
+      'id' in result
+    ) {
       createdId = String((result as { id: string }).id);
       if (resolved.payload.tempId) {
         tempMap.set(resolved.payload.tempId, createdId);
@@ -394,6 +437,12 @@ export function describeCommandType(type: CatalogCommand['type']): string {
       return 'Update Rule';
     case 'rule.delete':
       return 'Delete Rule';
+    case 'destination.create':
+      return 'Create Destination';
+    case 'spot.create':
+      return 'Create Spot';
+    case 'trip.create':
+      return 'Create Trip';
   }
 }
 
@@ -408,6 +457,7 @@ export function formatCommandDetails(
   const itemById = new Map(snapshot.items.map((i) => [i.id, i.name]));
   const modById = new Map(snapshot.modules.map((m) => [m.id, m.name]));
   const setupById = new Map(snapshot.setups.map((s) => [s.id, s.name]));
+  const destById = new Map((snapshot.destinations ?? []).map((d) => [d.id, d.name]));
 
   switch (command.type) {
     case 'item.create':
@@ -463,6 +513,46 @@ export function formatCommandDetails(
       if (p.options && p.options.length > 0) {
         lines.push(`Options: ${p.options.map((o) => o.label).join(', ')}`);
       }
+      return lines;
+    }
+    case 'destination.create': {
+      const p = command.payload;
+      const lines = [`Name: ${p.name}`];
+      if (p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null) {
+        lines.push(`Coordinates: ${p.latitude}, ${p.longitude}`);
+      }
+      if (p.notes) lines.push(`Notes: ${p.notes}`);
+      return lines;
+    }
+    case 'spot.create': {
+      const p = command.payload;
+      const destName = destById.get(p.destination) ?? p.destination;
+      const lines = [`Name: ${p.name}`, `Destination: ${destName}`, `Category: ${p.category}`];
+      if (p.stance) lines.push(`Stance: ${p.stance}`);
+      if (p.address) lines.push(`Address: ${p.address}`);
+      if (p.url) lines.push(`URL: ${p.url}`);
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+        lines.push(`Est. cost: ${p.estimated_cost_currency ?? 'USD'} ${p.estimated_cost}`);
+      }
+      if (p.notes) lines.push(`Notes: ${p.notes}`);
+      return lines;
+    }
+    case 'trip.create': {
+      const p = command.payload;
+      const lines = [`Name: ${p.name}`];
+      if (p.start || p.end) {
+        lines.push(`Dates: ${p.start ?? 'TBD'} → ${p.end ?? 'TBD'}`);
+      }
+      if (p.destinations && p.destinations.length > 0) {
+        const names = p.destinations.map((id) => destById.get(id) ?? id);
+        lines.push(`Destinations: ${names.join(', ')}`);
+      }
+      if (p.setup) lines.push(`Setup: ${setupById.get(p.setup) ?? p.setup}`);
+      if (p.answers && Object.keys(p.answers).length > 0) {
+        lines.push(`Answers: ${JSON.stringify(p.answers)}`);
+      }
+      lines.push(`Generate packing & punch lists: ${p.generate_list === false ? 'no' : 'yes'}`);
+      if (p.notes) lines.push(`Notes: ${p.notes}`);
       return lines;
     }
     default:

@@ -2,11 +2,15 @@ import type {
   AnswerValue,
   Condition,
   DueAnchor,
+  EstimatedCostUnit,
   ItemKind,
   LocationRef,
   QuestionOption,
   QuestionSuggestionRule,
   QuestionType,
+  SpotCategory,
+  SpotStance,
+  TripStatus,
 } from '@/engine';
 
 export interface SetupCreatePayload {
@@ -132,6 +136,48 @@ export interface RuleDeletePayload {
   id: string;
 }
 
+export interface DestinationCreatePayload {
+  /** Optional temporary ID (e.g. "$dest_1") referenced by subsequent spot.create or trip.create commands. */
+  tempId?: string;
+  name: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string;
+}
+
+export interface SpotCreatePayload {
+  /** Optional temporary ID (e.g. "$spot_1") for chaining. */
+  tempId?: string;
+  destination: string;
+  name: string;
+  category: SpotCategory;
+  stance?: SpotStance;
+  recommended_by?: string;
+  url?: string;
+  address?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  estimated_cost?: number | null;
+  estimated_cost_currency?: string;
+  estimated_cost_unit?: EstimatedCostUnit | null;
+  attributes?: Record<string, string>;
+  notes?: string;
+}
+
+export interface TripCreatePayload {
+  name: string;
+  start?: string | null;
+  end?: string | null;
+  destinations?: string[];
+  members?: string[];
+  answers?: Record<string, AnswerValue>;
+  setup?: string | null;
+  status?: TripStatus;
+  notes?: string;
+  /** When true (default), auto-generates packing & punch list entries from catalog rules and answers. */
+  generate_list?: boolean;
+}
+
 export type CatalogCommand =
   | { type: 'setup.create'; payload: SetupCreatePayload; summary: string }
   | { type: 'setup.update'; payload: SetupUpdatePayload; summary: string }
@@ -153,7 +199,10 @@ export type CatalogCommand =
   | { type: 'question.delete'; payload: QuestionDeletePayload; summary: string }
   | { type: 'rule.create'; payload: RuleCreatePayload; summary: string }
   | { type: 'rule.update'; payload: RuleUpdatePayload; summary: string }
-  | { type: 'rule.delete'; payload: RuleDeletePayload; summary: string };
+  | { type: 'rule.delete'; payload: RuleDeletePayload; summary: string }
+  | { type: 'destination.create'; payload: DestinationCreatePayload; summary: string }
+  | { type: 'spot.create'; payload: SpotCreatePayload; summary: string }
+  | { type: 'trip.create'; payload: TripCreatePayload; summary: string };
 
 export class CommandValidationError extends Error {
   constructor(message: string) {

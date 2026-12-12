@@ -3,7 +3,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 060487ba-17b3-4ede-b283-edcb90a0d855
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-12T17:05:00-05:00"
 status: completed
 title: Command
 ---
@@ -32,4 +32,6 @@ A **Command** is a typed, atomic domain mutation (such as `createItem`, `addItem
 
 - `{ type: "item.create", payload: { name: "Bear Spray", kind: "pack" } }`
 - `{ type: "module.addItem", payload: { moduleId: "...", itemId: "..." } }`
-- `{ type: "trip.setAnswers", payload: { tripId: "...", answers: { dog: "travel" } } }`
+- `{ type: "destination.create", payload: { tempId: "$dest_1", name: "Glacier National Park" } }`
+- `{ type: "spot.create", payload: { destination: "$dest_1", name: "Going-to-the-Sun Road", category: "activity" } }`
+- `{ type: "trip.create", payload: { name: "2027 Glacier National Park", start: "2027-07-10", end: "2027-07-17", destinations: ["$dest_1"], answers: { lodging: "tent" }, generate_list: true } }`

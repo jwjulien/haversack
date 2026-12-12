@@ -1,6 +1,17 @@
-import type { Item, ItemLocation, Location, Module, Question, Rule, Setup } from '@/engine';
+import type {
+  Destination,
+  Item,
+  ItemLocation,
+  Location,
+  Module,
+  Question,
+  Rule,
+  Setup,
+  Spot,
+} from '@/engine';
 import type {
   CatalogCommand,
+  DestinationCreatePayload,
   ItemCreatePayload,
   ItemLocationSetPayload,
   ItemUpdatePayload,
@@ -14,6 +25,8 @@ import type {
   RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
+  SpotCreatePayload,
+  TripCreatePayload,
 } from './types';
 import { validateCatalogCommand, type CatalogSnapshot } from './validators';
 
@@ -43,6 +56,13 @@ export interface CatalogGateway {
   createRule(payload: RuleCreatePayload): Promise<Rule>;
   updateRule(payload: RuleUpdatePayload): Promise<Rule>;
   deleteRule(id: string): Promise<void>;
+
+  createDestination?(payload: DestinationCreatePayload): Promise<Destination>;
+  createSpot?(payload: SpotCreatePayload): Promise<Spot>;
+  createTrip?(
+    payload: TripCreatePayload,
+    snapshot: CatalogSnapshot,
+  ): Promise<{ id: string; name: string }>;
 }
 
 /**
@@ -123,5 +143,23 @@ export async function dispatchCatalogCommand(
       return gateway.updateRule(command.payload);
     case 'rule.delete':
       return gateway.deleteRule(command.payload.id);
+
+    case 'destination.create':
+      if (!gateway.createDestination) {
+        throw new Error('CatalogGateway does not support destination.create.');
+      }
+      return gateway.createDestination(command.payload);
+
+    case 'spot.create':
+      if (!gateway.createSpot) {
+        throw new Error('CatalogGateway does not support spot.create.');
+      }
+      return gateway.createSpot(command.payload);
+
+    case 'trip.create':
+      if (!gateway.createTrip) {
+        throw new Error('CatalogGateway does not support trip.create.');
+      }
+      return gateway.createTrip(command.payload, snapshot);
   }
 }

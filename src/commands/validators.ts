@@ -1,7 +1,10 @@
 import {
   buildLocationIndex,
   extractReferencedQuestionKeys,
+  parseIsoDateUtc,
+  validateCoordinates,
   wouldCreateLocationCycle,
+  type Destination,
   type GenerationCatalog,
   type Item,
   type Location,
@@ -9,7 +12,9 @@ import {
 } from '@/engine';
 import { CommandValidationError, type CatalogCommand } from './types';
 
-export type CatalogSnapshot = GenerationCatalog;
+export type CatalogSnapshot = GenerationCatalog & {
+  destinations?: Destination[];
+};
 
 const QUESTION_KEY_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -407,5 +412,71 @@ export function validateCatalogCommand(
 
     case 'rule.delete':
       return;
+
+    case 'destination.create': {
+      const name = command.payload.name.trim();
+      if (!name) throw new CommandValidationError('Destination name is required.');
+      const coordErr = validateCoordinates(
+        command.payload.latitude ?? null,
+        command.payload.longitude ?? null,
+      );
+      if (coordErr) throw new CommandValidationError(coordErr);
+      const dup = (snapshot.destinations ?? []).find(
+        (d) => d.name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (dup) {
+        throw new CommandValidationError(`A destination named "${name}" already exists.`);
+      }
+      return;
+    }
+
+    case 'spot.create': {
+      const p = command.payload;
+      if (!p.name.trim()) throw new CommandValidationError('Spot name is required.');
+      if (!p.destination.trim()) {
+        throw new CommandValidationError('Spot must reference a destination.');
+      }
+      if (snapshot.destinations) {
+        const destExists = snapshot.destinations.some((d) => d.id === p.destination);
+        if (!destExists) {
+          throw new CommandValidationError(
+            `Destination "${p.destination}" does not exist.`,
+          );
+        }
+      }
+      const coordErr = validateCoordinates(p.latitude ?? null, p.longitude ?? null);
+      if (coordErr) throw new CommandValidationError(coordErr);
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
+        throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      return;
+    }
+
+    case 'trip.create': {
+      const p = command.payload;
+      if (!p.name.trim()) throw new CommandValidationError('Trip name is required.');
+      const start = p.start?.trim() || null;
+      const end = p.end?.trim() || null;
+      if (start && !parseIsoDateUtc(start)) {
+        throw new CommandValidationError(`Invalid trip start date "${start}" (expected YYYY-MM-DD).`);
+      }
+      if (end && !parseIsoDateUtc(end)) {
+        throw new CommandValidationError(`Invalid trip end date "${end}" (expected YYYY-MM-DD).`);
+      }
+      if (start && end && end < start) {
+        throw new CommandValidationError('Trip end date cannot be earlier than start date.');
+      }
+      if (p.setup && !snapshot.setups.some((s) => s.id === p.setup)) {
+        throw new CommandValidationError(`Setup "${p.setup}" does not exist.`);
+      }
+      if (p.destinations && snapshot.destinations) {
+        for (const destId of p.destinations) {
+          if (!snapshot.destinations.some((d) => d.id === destId)) {
+            throw new CommandValidationError(`Destination "${destId}" does not exist.`);
+          }
+        }
+      }
+      return;
+    }
   }
 }

@@ -239,4 +239,94 @@ describe('Change Sets and Post-Trip Review', () => {
     expect(details).toContain('Name: Headlamp');
     expect(details).toContain('Kind: pack');
   });
+
+  it('chains destination.create -> spot.create -> trip.create with tempId resolution', async () => {
+    const catalog = { ...makeCatalog(), destinations: [] };
+    const createDestination = vi.fn().mockResolvedValue({
+      id: 'd_glacier_real',
+      name: 'Glacier National Park',
+      latitude: 48.7596,
+      longitude: -113.787,
+      notes: '',
+    });
+    const createSpot = vi.fn().mockResolvedValue({
+      id: 'sp_sun_real',
+      destination: 'd_glacier_real',
+      name: 'Going-to-the-Sun Road',
+      category: 'activity',
+      stance: 'recommended',
+      recommended_by: '',
+      url: '',
+      address: '',
+      latitude: null,
+      longitude: null,
+      estimated_cost: null,
+      estimated_cost_currency: 'USD',
+      estimated_cost_unit: null,
+      attributes: {},
+      notes: '',
+    });
+    const createTrip = vi.fn().mockResolvedValue({
+      id: 't_glacier_real',
+      name: '2027 Glacier National Park',
+    });
+
+    const gateway = {
+      createDestination,
+      createSpot,
+      createTrip,
+    } as unknown as CatalogGateway;
+
+    const cs: ChangeSet = {
+      title: 'Draft 2027 Glacier Trip',
+      source: 'mcp',
+      status: 'proposed',
+      commands: [
+        {
+          type: 'destination.create',
+          payload: {
+            tempId: '$dest_glacier',
+            name: 'Glacier National Park',
+            latitude: 48.7596,
+            longitude: -113.787,
+          },
+          summary: 'Create destination "Glacier National Park"',
+        },
+        {
+          type: 'spot.create',
+          payload: {
+            destination: '$dest_glacier',
+            name: 'Going-to-the-Sun Road',
+            category: 'activity',
+          },
+          summary: 'Create spot "Going-to-the-Sun Road"',
+        },
+        {
+          type: 'trip.create',
+          payload: {
+            name: '2027 Glacier National Park',
+            start: '2027-07-10',
+            end: '2027-07-17',
+            destinations: ['$dest_glacier'],
+            answers: { lodging: 'tent' },
+            generate_list: true,
+          },
+          summary: 'Create trip "2027 Glacier National Park"',
+        },
+      ],
+    };
+
+    const dryRun = dryRunValidateChangeSet(cs, catalog);
+    expect(dryRun.valid).toBe(true);
+
+    const applied = await applyChangeSet(cs, catalog, gateway);
+    expect(applied).toHaveLength(3);
+    expect(createSpot).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: 'd_glacier_real' }),
+    );
+    expect(createTrip).toHaveBeenCalledWith(
+      expect.objectContaining({ destinations: ['d_glacier_real'] }),
+      expect.anything(),
+    );
+  });
 });
