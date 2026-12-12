@@ -1,21 +1,43 @@
 import { RefreshCw } from 'lucide-solid';
-import { Match, Show, Switch, createResource, createSignal, onCleanup, onMount } from 'solid-js';
+import { Match, Show, Switch, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { dispatchCatalogCommand, type CatalogCommand } from '@/commands';
 import { QuestionsTab } from '@/components/rules/QuestionsTab';
 import { RulesTab } from '@/components/rules/RulesTab';
 import { SimulatorTab } from '@/components/rules/SimulatorTab';
+import { suggestAttributeValues, suggestLodgingAttributeKeys } from '@/engine';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
+import { listLodgings } from '@/lib/pb-logistics';
+import { listSpots } from '@/lib/pb-places';
 
 type RulesViewTab = 'rules' | 'questions' | 'simulator';
 
 export function RulesPage() {
   const [activeTab, setActiveTab] = createSignal<RulesViewTab>('rules');
   const [data, { refetch }] = createResource(fetchCatalogData);
+  const [attrSources] = createResource(async () => {
+    const [spots, lodgings] = await Promise.all([
+      listSpots().catch(() => []),
+      listLodgings().catch(() => []),
+    ]);
+    return { spots, lodgings };
+  });
+
+  const suggestedAttributeKeys = createMemo(() => {
+    const src = attrSources();
+    if (!src) return [];
+    return suggestLodgingAttributeKeys(src.lodgings, src.spots);
+  });
 
   onMount(() => {
     const unsubscribe = subscribeToCatalog(() => void refetch());
     onCleanup(unsubscribe);
   });
+
+  const suggestAttributeValuesForKey = (key: string): string[] => {
+    const src = attrSources();
+    if (!src) return [];
+    return suggestAttributeValues(key, src.lodgings, src.spots);
+  };
 
   const handleCommand = async (cmd: CatalogCommand) => {
     const current = data();
@@ -111,6 +133,8 @@ export function RulesPage() {
             <Match when={activeTab() === 'questions'}>
               <QuestionsTab
                 questions={loaded().snapshot.questions}
+                suggestedAttributeKeys={suggestedAttributeKeys()}
+                suggestAttributeValuesForKey={suggestAttributeValuesForKey}
                 onCommand={handleCommand}
               />
             </Match>

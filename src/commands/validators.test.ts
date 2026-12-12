@@ -280,5 +280,45 @@ describe('catalog command validation', () => {
         snap.questions,
       ),
     ).toBe('lodging = "trailer" AND duration_days > 4');
+
+    // Valid and invalid question auto-suggestion rules
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'question.create',
+          payload: {
+            key: 'laundry',
+            label: 'Laundry available?',
+            type: 'bool',
+            order: 2,
+            show_when: null,
+            suggest_from: [
+              { source: 'attribute', scope: 'lodging', key: 'Laundry', op: 'truthy', suggest: true },
+            ],
+          },
+          summary: 'Create laundry question',
+        },
+        snap,
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'question.create',
+          payload: {
+            key: 'bad_suggest',
+            label: 'Bad suggest',
+            type: 'single',
+            options: [{ value: 'a', label: 'A' }],
+            order: 3,
+            show_when: null,
+            suggest_from: [{ source: 'lodging_kind', kind: 'hotel', suggest: 'nonexistent' }],
+          },
+          summary: 'Bad suggest target',
+        },
+        snap,
+      ),
+    ).toThrow(/match one of the question's options/i);
   });
 });

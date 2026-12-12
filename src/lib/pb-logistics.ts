@@ -59,6 +59,17 @@ function mapCoordPair(
   return { latitude: nLat, longitude: nLng };
 }
 
+function normalizeAttributes(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim();
+    const val = String(v ?? '').trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
 function mapLodging(rec: RecordModel): Lodging {
   const coords = mapCoordPair(rec.latitude, rec.longitude);
   const rawCost =
@@ -91,6 +102,7 @@ function mapLodging(rec: RecordModel): Lodging {
       typeof rec.currency === 'string' && rec.currency.trim()
         ? rec.currency.trim().toUpperCase()
         : DEFAULT_HOME_CURRENCY,
+    attributes: normalizeAttributes(rec.attributes),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
   };
 }
@@ -137,6 +149,7 @@ function mapTransit(rec: RecordModel): Transit {
       typeof rec.currency === 'string' && rec.currency.trim()
         ? rec.currency.trim().toUpperCase()
         : DEFAULT_HOME_CURRENCY,
+    attributes: normalizeAttributes(rec.attributes),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
   };
 }
@@ -181,6 +194,7 @@ export async function createLodging(payload: Omit<Lodging, 'id'>): Promise<Lodgi
       longitude: payload.longitude ?? null,
       estimated_cost: payload.estimated_cost ?? 0,
       currency: payload.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
+      attributes: normalizeAttributes(payload.attributes),
       notes: payload.notes.trim(),
     },
     { requestKey: null },
@@ -224,6 +238,9 @@ export async function updateLodging(
   if (patch.estimated_cost !== undefined) body.estimated_cost = patch.estimated_cost ?? 0;
   if (patch.currency !== undefined) {
     body.currency = patch.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY;
+  }
+  if (patch.attributes !== undefined) {
+    body.attributes = normalizeAttributes(patch.attributes);
   }
   if (patch.notes !== undefined) body.notes = patch.notes.trim();
 
@@ -283,6 +300,7 @@ export async function createTransit(payload: Omit<Transit, 'id'>): Promise<Trans
       url: payload.url.trim(),
       estimated_cost: payload.estimated_cost ?? 0,
       currency: payload.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
+      attributes: normalizeAttributes(payload.attributes),
       notes: payload.notes.trim(),
     },
     { requestKey: null },
@@ -337,6 +355,9 @@ export async function updateTransit(
   if (patch.estimated_cost !== undefined) body.estimated_cost = patch.estimated_cost ?? 0;
   if (patch.currency !== undefined) {
     body.currency = patch.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY;
+  }
+  if (patch.attributes !== undefined) {
+    body.attributes = normalizeAttributes(patch.attributes);
   }
   if (patch.notes !== undefined) body.notes = patch.notes.trim();
 

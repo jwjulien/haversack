@@ -811,6 +811,10 @@ export function TripDetailPage() {
                   trip={loaded().trip}
                   entries={loaded().entries}
                   catalog={loaded().snapshot}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
+                  visits={loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                  spots={loaded().spots}
                   members={tripMembers()}
                   usersById={usersById()}
                   onToggleDone={handleToggleDone}

@@ -31,6 +31,7 @@ export interface Lodging {
   longitude: number | null;
   estimated_cost: number | null;
   currency: string;
+  attributes?: Record<string, string>;
   notes: string;
 }
 
@@ -71,6 +72,7 @@ export interface Transit {
   url: string;
   estimated_cost: number | null;
   currency: string;
+  attributes?: Record<string, string>;
   notes: string;
 }
 
@@ -387,4 +389,128 @@ export function computeTripLogisticsCoverage(
     firstLodging,
     lastLodging,
   };
+}
+
+/**
+ * Resolves effective attributes for a Lodging by merging its linked Spot's attributes
+ * (if any) with stay-specific Lodging attributes. Stay-level keys override inherited
+ * Spot keys case-insensitively.
+ */
+export function resolveLodgingAttributes(
+  lodging: Pick<Lodging, 'attributes'>,
+  spot?: Pick<Spot, 'attributes'> | null,
+): Record<string, string> {
+  const merged = new Map<string, { key: string; value: string }>();
+
+  for (const [rawKey, rawVal] of Object.entries(spot?.attributes ?? {})) {
+    const key = rawKey.trim();
+    const value = String(rawVal ?? '').trim();
+    if (!key || !value) continue;
+    merged.set(key.toLowerCase(), { key, value });
+  }
+
+  for (const [rawKey, rawVal] of Object.entries(lodging.attributes ?? {})) {
+    const key = rawKey.trim();
+    const value = String(rawVal ?? '').trim();
+    if (!key) continue;
+    if (!value) {
+      merged.delete(key.toLowerCase());
+    } else {
+      merged.set(key.toLowerCase(), { key, value });
+    }
+  }
+
+  const out: Record<string, string> = {};
+  for (const { key, value } of merged.values()) {
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Suggests attribute keys for a Lodging, prioritizing:
+ * 1. Keys used on Lodgings of the same `kind`
+ * 2. Keys used on other Lodgings
+ * 3. Keys used on `lodging`-category Spots
+ * 4. Keys used on other Spots
+ */
+export function suggestLodgingAttributeKeys(
+  lodgings: Array<Pick<Lodging, 'kind' | 'attributes'>>,
+  spots: Array<Pick<Spot, 'category' | 'attributes'>>,
+  kind?: LodgingKind,
+): string[] {
+  const buckets = [
+    new Map<string, number>(), // same lodging kind
+    new Map<string, number>(), // other lodging kinds
+    new Map<string, number>(), // lodging-category spots
+    new Map<string, number>(), // other spots
+  ];
+
+  const bump = (bucketIdx: number, attrs?: Record<string, string>) => {
+    for (const rawKey of Object.keys(attrs ?? {})) {
+      const key = rawKey.trim();
+      if (!key) continue;
+      const map = buckets[bucketIdx];
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+  };
+
+  for (const l of lodgings) {
+    bump(kind && l.kind === kind ? 0 : 1, l.attributes);
+  }
+  for (const s of spots) {
+    bump(s.category === 'lodging' ? 2 : 3, s.attributes);
+  }
+
+  const seenLower = new Set<string>();
+  const ordered: string[] = [];
+  for (const map of buckets) {
+    const sorted = Array.from(map.entries()).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    );
+    for (const [key] of sorted) {
+      const lower = key.toLowerCase();
+      if (seenLower.has(lower)) continue;
+      seenLower.add(lower);
+      ordered.push(key);
+    }
+  }
+  return ordered;
+}
+
+/**
+ * Suggests previously used attribute values for a given attribute key (matched case-insensitively)
+ * across Lodgings and Spots, sorted by frequency descending then alphabetically.
+ */
+export function suggestAttributeValues(
+  key: string,
+  lodgings: Array<Pick<Lodging, 'attributes'>>,
+  spots: Array<Pick<Spot, 'attributes'>>,
+): string[] {
+  const normKey = key.trim().toLowerCase();
+  if (!normKey) return [];
+
+  const counts = new Map<string, { label: string; count: number }>();
+
+  const collect = (attrs?: Record<string, string>) => {
+    for (const [rawK, rawV] of Object.entries(attrs ?? {})) {
+      if (rawK.trim().toLowerCase() !== normKey) continue;
+      const val = String(rawV ?? '').trim();
+      if (!val) continue;
+      const lowerVal = val.toLowerCase();
+      const existing = counts.get(lowerVal);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(lowerVal, { label: val, count: 1 });
+      }
+    }
+  };
+
+  for (const l of lodgings) collect(l.attributes);
+  for (const s of spots) collect(s.attributes);
+
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .map((entry) => entry.label);
 }

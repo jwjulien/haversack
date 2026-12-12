@@ -26,6 +26,7 @@ import type {
   Module,
   Question,
   QuestionOption,
+  QuestionSuggestionRule,
   QuestionType,
   Rule,
   Setup,
@@ -120,6 +121,15 @@ function mapQuestion(rec: RecordModel): Question {
     }))
     .filter((o) => o.value !== '');
 
+  const rawSuggest = Array.isArray(rec.suggest_from) ? rec.suggest_from : [];
+  const suggest_from: QuestionSuggestionRule[] = rawSuggest.filter(
+    (r): r is QuestionSuggestionRule =>
+      Boolean(r) &&
+      typeof r === 'object' &&
+      ('source' in r) &&
+      (r.source === 'attribute' || r.source === 'lodging_kind' || r.source === 'transit_mode'),
+  );
+
   return {
     id: rec.id,
     key: String(rec.key ?? ''),
@@ -131,6 +141,7 @@ function mapQuestion(rec: RecordModel): Question {
     default_value: rec.default_value ?? undefined,
     order: typeof rec.order === 'number' ? rec.order : 0,
     show_when: rec.show_when ?? null,
+    suggest_from: suggest_from.length > 0 ? suggest_from : null,
   };
 }
 
@@ -396,6 +407,8 @@ export const pbCatalogGateway: CatalogGateway = {
       default_value: payload.default_value ?? null,
       order: payload.order,
       show_when: payload.show_when ?? null,
+      suggest_from:
+        payload.suggest_from && payload.suggest_from.length > 0 ? payload.suggest_from : null,
     });
     return mapQuestion(rec);
   },
@@ -409,6 +422,8 @@ export const pbCatalogGateway: CatalogGateway = {
       default_value: payload.default_value ?? null,
       order: payload.order,
       show_when: payload.show_when ?? null,
+      suggest_from:
+        payload.suggest_from && payload.suggest_from.length > 0 ? payload.suggest_from : null,
     });
     return mapQuestion(rec);
   },

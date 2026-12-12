@@ -1,11 +1,20 @@
+import { Sparkles } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import {
+  applySuggestionToAnswers,
+  computeItinerarySuggestions,
   diffRegenerate,
   generateTripEntries,
+  isSuggestionApplied,
   type AnswersMap,
   type GenerationCatalog,
+  type ItinerarySuggestion,
+  type Lodging,
   type RegenerateDiff,
+  type Spot,
+  type Transit,
   type TripEntry,
+  type Visit,
 } from '@/engine';
 import { applyRegenerateDiff, updateTrip, type TripRecord } from '@/lib/pb-trips';
 import { OrderFormFields } from './OrderFormFields';
@@ -14,6 +23,10 @@ export interface RegenerateTabProps {
   trip: TripRecord;
   entries: TripEntry[];
   catalog: GenerationCatalog;
+  lodgings?: Lodging[];
+  transits?: Transit[];
+  visits?: Visit[];
+  spots?: Spot[];
   onApplied: () => Promise<void>;
 }
 
@@ -55,6 +68,53 @@ export function RegenerateTab(props: RegenerateTabProps) {
   const taskCount = createMemo(
     () => generation().entries.filter((e) => e.kind === 'task').length,
   );
+
+  const questionsByKey = createMemo(
+    () => new Map(props.catalog.questions.map((q) => [q.key, q])),
+  );
+
+  const itinerarySuggestions = createMemo(() =>
+    computeItinerarySuggestions(props.catalog.questions, {
+      lodgings: props.lodgings ?? [],
+      transits: props.transits ?? [],
+      visits: props.visits ?? [],
+      spots: props.spots ?? [],
+    }),
+  );
+
+  const suggestionsByKey = createMemo(() => {
+    const map = new Map<string, ItinerarySuggestion>();
+    for (const s of itinerarySuggestions()) {
+      map.set(s.questionKey, s);
+    }
+    return map;
+  });
+
+  const pendingSuggestions = createMemo(() =>
+    itinerarySuggestions().filter((s) => {
+      const q = questionsByKey().get(s.questionKey);
+      return q ? !isSuggestionApplied(q, answers(), s) : false;
+    }),
+  );
+
+  const handleApplySuggestion = (suggestion: ItinerarySuggestion) => {
+    const q = questionsByKey().get(suggestion.questionKey);
+    if (!q) return;
+    setAnswers((prev) => applySuggestionToAnswers(q, prev, suggestion));
+  };
+
+  const handleApplyAllSuggestions = () => {
+    setAnswers((prev) => {
+      let next = prev;
+      for (const s of pendingSuggestions()) {
+        const q = questionsByKey().get(s.questionKey);
+        if (q) {
+          next = applySuggestionToAnswers(q, next, s);
+        }
+      }
+      return next;
+    });
+  };
 
   const toggleSet = (setter: (fn: (prev: Set<string>) => Set<string>) => void, id: string) => {
     setter((prev) => {
@@ -168,12 +228,36 @@ export function RegenerateTab(props: RegenerateTabProps) {
           </div>
         </div>
 
+        <Show when={pendingSuggestions().length > 0}>
+          <div class="suggestion-banner">
+            <div class="suggestion-banner-text">
+              <Sparkles size={15} aria-hidden="true" />
+              <span>
+                <strong>
+                  {pendingSuggestions().length} itinerary suggestion
+                  {pendingSuggestions().length === 1 ? '' : 's'}
+                </strong>{' '}
+                detected from your Lodging, Visits, and Transit.
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              onClick={handleApplyAllSuggestions}
+            >
+              Apply All Suggestions
+            </button>
+          </div>
+        </Show>
+
         <div class="editor-section">
           <div class="section-label">Order Form Answers</div>
           <OrderFormFields
             questions={props.catalog.questions}
             visibleKeys={generation().visibleQuestionKeys}
             answers={answers()}
+            suggestionsByKey={suggestionsByKey()}
+            onApplySuggestion={handleApplySuggestion}
             onChange={setAnswers}
           />
         </div>

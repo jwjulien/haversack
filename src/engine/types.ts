@@ -60,6 +60,29 @@ export interface QuestionOption {
 export type AnswerValue = boolean | string | string[] | number | null | undefined;
 export type AnswersMap = Record<string, AnswerValue>;
 
+export type AttributeSuggestionScope = 'any' | 'lodging' | 'visit';
+export type AttributeMatchOp = 'truthy' | 'equals' | 'contains';
+
+export type QuestionSuggestionRule =
+  | {
+      source: 'attribute';
+      scope: AttributeSuggestionScope;
+      key: string;
+      op: AttributeMatchOp;
+      match?: string;
+      suggest: boolean | string;
+    }
+  | {
+      source: 'lodging_kind';
+      kind: string;
+      suggest: boolean | string;
+    }
+  | {
+      source: 'transit_mode';
+      mode: string;
+      suggest: boolean | string;
+    };
+
 export interface Question {
   id: string;
   key: string;
@@ -69,6 +92,7 @@ export interface Question {
   default_value?: AnswerValue;
   order: number;
   show_when: Condition | null;
+  suggest_from?: QuestionSuggestionRule[] | null;
 }
 
 export type DerivedVariableName =

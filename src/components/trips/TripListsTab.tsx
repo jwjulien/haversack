@@ -3,7 +3,14 @@ import { Match, Switch, createMemo } from 'solid-js';
 import { PackingTab } from '@/components/trips/PackingTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
-import type { GenerationCatalog, TripEntry } from '@/engine';
+import type {
+  GenerationCatalog,
+  Lodging,
+  Spot,
+  Transit,
+  TripEntry,
+  Visit,
+} from '@/engine';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import type { TripRecord } from '@/lib/pb-trips';
 
@@ -17,6 +24,10 @@ export interface TripListsTabProps {
   trip: TripRecord;
   entries: TripEntry[];
   catalog: GenerationCatalog;
+  lodgings: Lodging[];
+  transits: Transit[];
+  visits: Visit[];
+  spots: Spot[];
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
   onToggleDone: (entry: TripEntry) => void;
@@ -116,6 +127,10 @@ export function TripListsTab(props: TripListsTabProps) {
             trip={props.trip}
             entries={props.entries}
             catalog={props.catalog}
+            lodgings={props.lodgings}
+            transits={props.transits}
+            visits={props.visits}
+            spots={props.spots}
             onApplied={async () => {
               await props.onOrderApplied();
               props.onSelectSection('packing');

@@ -13,6 +13,7 @@ import {
 } from 'lucide-solid';
 import {
   For,
+  Index,
   Show,
   createEffect,
   createMemo,
@@ -31,6 +32,7 @@ import {
   formatRelativeDate,
   parseCoordinatePair,
   suggestAttributeKeys,
+  suggestAttributeValues,
   type EstimatedCostUnit,
   type Spot,
   type SpotCategory,
@@ -676,47 +678,58 @@ export function DestinationDetailPage() {
                     </datalist>
 
                     <div class="condition-rows">
-                      <For each={spotAttrs()}>
-                        {(row, idx) => (
-                          <div class="inline-form">
-                            <input
-                              type="text"
-                              class="text-input compact-input"
-                              list="spot-attr-suggestions"
-                              placeholder="Key (e.g. Shade, Hammocks, Site)"
-                              value={row.key}
-                              onInput={(e) => {
-                                const val = e.currentTarget.value;
-                                setSpotAttrs((prev) =>
-                                  prev.map((r, i) => (i === idx() ? { ...r, key: val } : r)),
-                                );
-                              }}
-                            />
-                            <input
-                              type="text"
-                              class="text-input compact-input"
-                              placeholder="Value (e.g. Full, Yes, 64W)"
-                              value={row.value}
-                              onInput={(e) => {
-                                const val = e.currentTarget.value;
-                                setSpotAttrs((prev) =>
-                                  prev.map((r, i) => (i === idx() ? { ...r, value: val } : r)),
-                                );
-                              }}
-                            />
-                            <button
-                              type="button"
-                              class="icon-btn"
-                              aria-label="Remove attribute"
-                              onClick={() =>
-                                setSpotAttrs((prev) => prev.filter((_, i) => i !== idx()))
-                              }
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-                        )}
-                      </For>
+                      <Index each={spotAttrs()}>
+                        {(row, idx) => {
+                          const valListId = `spot-attr-val-${idx}`;
+                          const suggestedVals = () =>
+                            suggestAttributeValues(row().key, [], data()?.spots ?? []);
+                          return (
+                            <div class="inline-form">
+                              <input
+                                type="text"
+                                class="text-input compact-input"
+                                list="spot-attr-suggestions"
+                                placeholder="Key (e.g. Shade, Hammocks, Site)"
+                                value={row().key}
+                                onInput={(e) => {
+                                  const val = e.currentTarget.value;
+                                  setSpotAttrs((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, key: val } : r)),
+                                  );
+                                }}
+                              />
+                              <input
+                                type="text"
+                                class="text-input compact-input"
+                                list={valListId}
+                                placeholder="Value (e.g. Full, Yes, 64W)"
+                                value={row().value}
+                                onInput={(e) => {
+                                  const val = e.currentTarget.value;
+                                  setSpotAttrs((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, value: val } : r)),
+                                  );
+                                }}
+                              />
+                              <datalist id={valListId}>
+                                <For each={suggestedVals()}>
+                                  {(v) => <option value={v} />}
+                                </For>
+                              </datalist>
+                              <button
+                                type="button"
+                                class="icon-btn"
+                                aria-label="Remove attribute"
+                                onClick={() =>
+                                  setSpotAttrs((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <X size={15} />
+                              </button>
+                            </div>
+                          );
+                        }}
+                      </Index>
                     </div>
                   </div>
 

@@ -9,7 +9,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-solid';
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
@@ -22,9 +22,12 @@ import {
   normalizeCurrency,
   parseCoordinatePair,
   parseMoneyInput,
+  resolveLodgingAttributes,
   roundCents,
   sortLodgings,
   spotHref,
+  suggestAttributeValues,
+  suggestLodgingAttributeKeys,
   type Destination,
   type Expense,
   type ExpenseStatus,
@@ -98,9 +101,21 @@ export function LodgingTab(props: LodgingTabProps) {
   const [lCoords, setLCoords] = createSignal('');
   const [lCost, setLCost] = createSignal('');
   const [lCurrency, setLCurrency] = createSignal(props.trip.home_currency || 'USD');
+  const [lAttrs, setLAttrs] = createSignal<Array<{ key: string; value: string }>>([]);
   const [lNotes, setLNotes] = createSignal('');
   const [showLodgingCoords, setShowLodgingCoords] = createSignal(false);
   let lodgingNameInput: HTMLInputElement | undefined;
+
+  const suggestedAttrKeys = createMemo(() =>
+    suggestLodgingAttributeKeys(props.lodgings, props.spots, lKind()),
+  );
+
+  const selectedSpotInheritedAttrs = createMemo(() => {
+    const spotId = lSpot();
+    if (!spotId) return [] as Array<[string, string]>;
+    const s = spotsById().get(spotId);
+    return Object.entries(s?.attributes ?? {});
+  });
 
   // Split deposit state
   const [splittingLodgingId, setSplittingLodgingId] = createSignal<string | null>(null);
@@ -172,6 +187,7 @@ export function LodgingTab(props: LodgingTabProps) {
     setLCoords('');
     setLCost('');
     setLCurrency(homeCurrency());
+    setLAttrs([]);
     setLNotes('');
     setShowLodgingCoords(false);
     setError(null);
@@ -208,6 +224,7 @@ export function LodgingTab(props: LodgingTabProps) {
     );
     setLCost(l.estimated_cost !== null ? l.estimated_cost.toFixed(2) : '');
     setLCurrency(normalizeCurrency(l.currency, homeCurrency()));
+    setLAttrs(Object.entries(l.attributes ?? {}).map(([key, value]) => ({ key, value })));
     setLNotes(l.notes);
     setShowLodgingCoords(l.latitude !== null && l.longitude !== null);
     setError(null);
@@ -258,6 +275,13 @@ export function LodgingTab(props: LodgingTabProps) {
 
     setBusy(true);
     try {
+      const attributes: Record<string, string> = {};
+      for (const pair of lAttrs()) {
+        const k = pair.key.trim();
+        const v = pair.value.trim();
+        if (k && v) attributes[k] = v;
+      }
+
       const id = editingLodgingId();
       const payload = {
         spot: lSpot() || null,
@@ -276,6 +300,7 @@ export function LodgingTab(props: LodgingTabProps) {
         longitude,
         estimated_cost: estimatedCost,
         currency: lCurrency().trim().toUpperCase() || homeCurrency(),
+        attributes,
         notes: lNotes().trim(),
       };
       if (id) {
@@ -663,6 +688,94 @@ export function LodgingTab(props: LodgingTabProps) {
               </Show>
             </div>
 
+            <div class="editor-section">
+              <div class="toolbar">
+                <div class="section-label" style={{ margin: 0 }}>
+                  Stay Attributes (optional)
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => setLAttrs((prev) => [...prev, { key: '', value: '' }])}
+                >
+                  <Plus size={14} />
+                  Add Attribute
+                </button>
+              </div>
+              <Show when={selectedSpotInheritedAttrs().length > 0}>
+                <div class="chip-list" style={{ 'margin-top': '4px' }}>
+                  <span class="list-row-sub">Inherited from linked Spot:</span>
+                  <For each={selectedSpotInheritedAttrs()}>
+                    {([k, v]) => (
+                      <span class="pill">
+                        {k}: {v}
+                      </span>
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <datalist id="lodging-attr-key-suggestions">
+                <For each={suggestedAttrKeys()}>
+                  {(k) => <option value={k} />}
+                </For>
+              </datalist>
+              <Show when={lAttrs().length > 0}>
+                <div class="condition-rows" style={{ 'margin-top': '8px' }}>
+                  <Index each={lAttrs()}>
+                    {(pair, idx) => {
+                      const valListId = `lodging-attr-val-${idx}`;
+                      const suggestedVals = () =>
+                        suggestAttributeValues(pair().key, props.lodgings, props.spots);
+                      return (
+                        <div class="attr-row">
+                          <input
+                            type="text"
+                            class="text-input"
+                            list="lodging-attr-key-suggestions"
+                            placeholder="Key (e.g. Laundry, Kitchen, Pool)"
+                            value={pair().key}
+                            onInput={(e) => {
+                              const val = e.currentTarget.value;
+                              setLAttrs((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, key: val } : item)),
+                              );
+                            }}
+                          />
+                          <input
+                            type="text"
+                            class="text-input"
+                            list={valListId}
+                            placeholder="Value (e.g. In-unit, On-site, Full)"
+                            value={pair().value}
+                            onInput={(e) => {
+                              const val = e.currentTarget.value;
+                              setLAttrs((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, value: val } : item)),
+                              );
+                            }}
+                          />
+                          <datalist id={valListId}>
+                            <For each={suggestedVals()}>
+                              {(v) => <option value={v} />}
+                            </For>
+                          </datalist>
+                          <button
+                            type="button"
+                            class="icon-btn"
+                            title="Remove attribute"
+                            aria-label="Remove attribute"
+                            onClick={() => setLAttrs((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    }}
+                  </Index>
+                </div>
+              </Show>
+            </div>
+
             <div class="field">
               <label for="l-notes">Notes (Markdown supported)</label>
               <textarea
@@ -722,6 +835,8 @@ export function LodgingTab(props: LodgingTabProps) {
               {(l) => {
                 const nights = () => computeLodgingNights(l);
                 const linkedSpot = () => (l.spot ? spotsById().get(l.spot) : undefined);
+                const effectiveAttrEntries = () =>
+                  Object.entries(resolveLodgingAttributes(l, linkedSpot()));
                 const budgetInfo = () => lodgingBudgetById().get(l.id) ?? { count: 0, total: 0 };
                 const remainingCost = () =>
                   l.estimated_cost !== null && l.estimated_cost > 0
@@ -823,6 +938,17 @@ export function LodgingTab(props: LodgingTabProps) {
                                 Booking <ExternalLink size={12} />
                               </a>
                             </Show>
+                          </div>
+                        </Show>
+                        <Show when={effectiveAttrEntries().length > 0}>
+                          <div class="chip-list" style={{ 'margin-top': '4px' }}>
+                            <For each={effectiveAttrEntries()}>
+                              {([k, v]) => (
+                                <span class="pill">
+                                  {k}: {v}
+                                </span>
+                              )}
+                            </For>
                           </div>
                         </Show>
                       </div>

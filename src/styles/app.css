@@ -2302,3 +2302,79 @@ input:focus-visible {
   outline: none;
   box-shadow: none;
 }
+
+/* Itinerary Auto-Suggestions, Stay Attributes & Question Suggestion Builder */
+.attr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.attr-row .text-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.suggest-rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+}
+
+.suggest-rule-row .text-input,
+.suggest-rule-row .select-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.suggestion-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent-primary);
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
+  margin-bottom: 12px;
+}
+
+.suggestion-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.field-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-primary-soft);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.field-suggestion-applied {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 2px 0;
+}
+
+.field-suggestion-text {
+  flex: 1 1 160px;
+}

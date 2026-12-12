@@ -5,6 +5,7 @@ import type {
   ItemKind,
   LocationRef,
   QuestionOption,
+  QuestionSuggestionRule,
   QuestionType,
 } from '@/engine';
 
@@ -101,6 +102,7 @@ export interface QuestionCreatePayload {
   default_value?: AnswerValue;
   order: number;
   show_when: Condition | null;
+  suggest_from?: QuestionSuggestionRule[] | null;
 }
 
 export interface QuestionUpdatePayload extends QuestionCreatePayload {

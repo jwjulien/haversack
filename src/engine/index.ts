@@ -16,3 +16,4 @@ export * from './budget';
 export * from './markdown';
 export * from './logistics';
 export * from './itinerary';
+export * from './suggestions';

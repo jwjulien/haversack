@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 80282248-ce3d-4276-ba35-14092e9ba398
 modified_by: jared
-modified_on: "2026-12-05T13:36:00-05:00"
+modified_on: "2026-12-12T12:15:00-05:00"
 priority: high
 status: draft
 title: Trip Creation and List Generation
@@ -33,7 +33,7 @@ Decouples **Trip creation** from **list generation**: users can create a Trip wi
 ## User Flow
 
 1. User clicks **New Trip**, enters a name (plus optional dates, status, members, and notes), and clicks **Create Trip** to open the trip workspace immediately.
-2. Whenever ready, the user opens the trip's **Order Form & Generate** tab and answers the dynamic Order Form; conditional follow-up questions appear/disappear immediately as answers change.
+2. Whenever ready, the user opens the trip's **Lists → Order Form** subtab and answers the dynamic Order Form; conditional follow-up questions appear/disappear immediately as answers change, and any matching **Itinerary Suggestions** (derived from active Lodgings, linked/visited Spots, and active Transits) appear with provenance and one-click **Apply** / **Apply All** controls while preserving manual per-trip overrides.
 3. A live preview badge shows the active Setup and the count of packing items and punch-list tasks that will be generated.
 4. User clicks **Generate Lists** (on first generation) or **Preview & Reconcile Diff** (when entries already exist) to snapshot or merge results into `trip_entries`.
 
@@ -54,6 +54,7 @@ Decouples **Trip creation** from **list generation**: users can create a Trip wi
 - [ ] An item included by two modules appears once with both module names in `sources` and the higher quantity.
 - [ ] Packing an item stored inside a Container automatically injects that Container into the generated list.
 - [ ] Editing a template item or module later does not mutate already-generated `trip_entries`.
+- [ ] When a trip's active Lodgings, Visits, or Transits match a question's `suggest_from` rules, the Order Form surfaces provenance-backed suggestions for one-click apply without overwriting manual overrides.
 
 ## Open Questions
 

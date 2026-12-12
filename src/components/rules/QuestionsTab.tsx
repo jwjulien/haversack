@@ -1,20 +1,50 @@
-import { Pencil, Plus, Trash2 } from 'lucide-solid';
-import { For, Show, createSignal } from 'solid-js';
+import { Pencil, Plus, Sparkles, Trash2 } from 'lucide-solid';
+import { For, Index, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import {
   formatConditionSummary,
+  formatSuggestionRuleSummary,
+  type AttributeMatchOp,
+  type AttributeSuggestionScope,
   type Condition,
+  type LodgingKind,
   type Question,
   type QuestionOption,
+  type QuestionSuggestionRule,
   type QuestionType,
+  type TransitMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { ConditionBuilder } from './ConditionBuilder';
 
 export interface QuestionsTabProps {
   questions: Question[];
+  suggestedAttributeKeys?: string[];
+  suggestAttributeValuesForKey?: (key: string) => string[];
   onCommand: (cmd: CatalogCommand) => Promise<void>;
 }
+
+const LODGING_KIND_OPTIONS: Array<{ value: LodgingKind; label: string }> = [
+  { value: 'hotel', label: 'Hotel / Motel' },
+  { value: 'campground', label: 'Campground' },
+  { value: 'rental', label: 'Vacation Rental' },
+  { value: 'resort', label: 'Resort' },
+  { value: 'hostel', label: 'Hostel' },
+  { value: 'friends_family', label: 'Friends / Family' },
+  { value: 'other', label: 'Other' },
+];
+
+const TRANSIT_MODE_OPTIONS: Array<{ value: TransitMode; label: string }> = [
+  { value: 'flight', label: 'Flight' },
+  { value: 'drive', label: 'Drive' },
+  { value: 'rental_car', label: 'Rental Car' },
+  { value: 'ferry', label: 'Ferry' },
+  { value: 'train', label: 'Train' },
+  { value: 'bus', label: 'Bus' },
+  { value: 'shuttle', label: 'Shuttle / Rideshare' },
+  { value: 'parking', label: 'Parking' },
+  { value: 'other', label: 'Other' },
+];
 
 function parseOptionsText(raw: string): QuestionOption[] {
   return raw
@@ -47,9 +77,40 @@ export function QuestionsTab(props: QuestionsTabProps) {
   const [optionsText, setOptionsText] = createSignal('');
   const [order, setOrder] = createSignal(10);
   const [showWhen, setShowWhen] = createSignal<Condition | null>(null);
+  const [suggestRules, setSuggestRules] = createSignal<QuestionSuggestionRule[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   let labelInput: HTMLInputElement | undefined;
+
+  const parsedOptions = createMemo(() =>
+    type() === 'single' || type() === 'multi' ? parseOptionsText(optionsText()) : [],
+  );
+
+  const defaultSuggestTarget = (): boolean | string => {
+    if (type() === 'bool') return true;
+    return parsedOptions()[0]?.value ?? '';
+  };
+
+  const addSuggestRule = () => {
+    setSuggestRules((prev) => [
+      ...prev,
+      {
+        source: 'attribute',
+        scope: 'any',
+        key: '',
+        op: 'truthy',
+        suggest: defaultSuggestTarget(),
+      },
+    ]);
+  };
+
+  const updateSuggestRule = (index: number, nextRule: QuestionSuggestionRule) => {
+    setSuggestRules((prev) => prev.map((r, i) => (i === index ? nextRule : r)));
+  };
+
+  const removeSuggestRule = (index: number) => {
+    setSuggestRules((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const openCreate = () => {
     setEditingId(null);
@@ -59,6 +120,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setOptionsText('');
     setOrder((props.questions.length + 1) * 10);
     setShowWhen(null);
+    setSuggestRules([]);
     setError(null);
     setShowForm(true);
     focusField(labelInput);
@@ -72,6 +134,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setOptionsText(formatOptionsText(q.options));
     setOrder(q.order);
     setShowWhen(q.show_when);
+    setSuggestRules(q.suggest_from ? q.suggest_from.map((r) => ({ ...r })) : []);
     setError(null);
     setShowForm(true);
     focusField(labelInput);
@@ -82,6 +145,34 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setError(null);
     setBusy(true);
 
+    const cleanedSuggestRules: QuestionSuggestionRule[] =
+      type() === 'number'
+        ? []
+        : suggestRules().map((r) => {
+            const suggest =
+              type() === 'bool'
+                ? typeof r.suggest === 'boolean'
+                  ? r.suggest
+                  : true
+                : String(r.suggest ?? '');
+            if (r.source === 'attribute') {
+              return {
+                source: 'attribute',
+                scope: r.scope,
+                key: r.key.trim(),
+                op: r.op,
+                ...(r.op === 'equals' || r.op === 'contains'
+                  ? { match: (r.match ?? '').trim() }
+                  : {}),
+                suggest,
+              };
+            }
+            if (r.source === 'lodging_kind') {
+              return { source: 'lodging_kind', kind: r.kind, suggest };
+            }
+            return { source: 'transit_mode', mode: r.mode, suggest };
+          });
+
     const payload = {
       key: key().trim(),
       label: label().trim(),
@@ -90,6 +181,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
         type() === 'single' || type() === 'multi' ? parseOptionsText(optionsText()) : [],
       order: order(),
       show_when: showWhen(),
+      suggest_from: cleanedSuggestRules.length > 0 ? cleanedSuggestRules : null,
     };
 
     try {
@@ -235,6 +327,256 @@ export function QuestionsTab(props: QuestionsTabProps) {
             />
           </div>
 
+          <Show when={type() !== 'number'}>
+            <div class="editor-section">
+              <div class="toolbar">
+                <div>
+                  <div class="section-label" style={{ margin: 0 }}>
+                    Itinerary Auto-Suggestions (optional)
+                  </div>
+                  <p class="list-row-sub" style={{ margin: '2px 0 0' }}>
+                    Suggest an answer on the Trip Order Form from Lodging/Spot attributes, Lodging
+                    kind, or Transit mode.
+                  </p>
+                </div>
+                <button type="button" class="btn btn-sm" onClick={addSuggestRule}>
+                  <Plus size={14} />
+                  Add Suggestion
+                </button>
+              </div>
+
+              <datalist id="question-suggest-attr-keys">
+                <For each={props.suggestedAttributeKeys ?? []}>
+                  {(k) => <option value={k} />}
+                </For>
+              </datalist>
+
+              <Show when={suggestRules().length > 0}>
+                <div class="condition-rows" style={{ 'margin-top': '8px' }}>
+                  <Index each={suggestRules()}>
+                    {(rule, idx) => {
+                      const attrRule = () =>
+                        rule().source === 'attribute'
+                          ? (rule() as Extract<QuestionSuggestionRule, { source: 'attribute' }>)
+                          : null;
+                      return (
+                        <div class="suggest-rule-row">
+                          <select
+                            class="select-input"
+                            aria-label="Suggestion source"
+                            value={rule().source}
+                            onChange={(e) => {
+                              const nextSource = e.currentTarget.value as QuestionSuggestionRule['source'];
+                              if (nextSource === 'attribute') {
+                                updateSuggestRule(idx, {
+                                  source: 'attribute',
+                                  scope: 'any',
+                                  key: '',
+                                  op: 'truthy',
+                                  suggest: defaultSuggestTarget(),
+                                });
+                              } else if (nextSource === 'lodging_kind') {
+                                updateSuggestRule(idx, {
+                                  source: 'lodging_kind',
+                                  kind: 'campground',
+                                  suggest: defaultSuggestTarget(),
+                                });
+                              } else {
+                                updateSuggestRule(idx, {
+                                  source: 'transit_mode',
+                                  mode: 'flight',
+                                  suggest: defaultSuggestTarget(),
+                                });
+                              }
+                            }}
+                          >
+                            <option value="attribute">Place / Lodging Attribute</option>
+                            <option value="lodging_kind">Lodging Kind</option>
+                            <option value="transit_mode">Transit Mode</option>
+                          </select>
+
+                          <Show when={rule().source === 'attribute'}>
+                            <select
+                              class="select-input"
+                              aria-label="Attribute scope"
+                              value={attrRule()?.scope ?? 'any'}
+                              onChange={(e) => {
+                                const cur = attrRule();
+                                if (!cur) return;
+                                updateSuggestRule(idx, {
+                                  ...cur,
+                                  scope: e.currentTarget.value as AttributeSuggestionScope,
+                                });
+                              }}
+                            >
+                              <option value="any">Any Place or Lodging</option>
+                              <option value="lodging">Lodging only</option>
+                              <option value="visit">Planned Visits only</option>
+                            </select>
+
+                            <input
+                              type="text"
+                              class="text-input"
+                              list="question-suggest-attr-keys"
+                              placeholder="Attribute key (e.g. Laundry)"
+                              value={attrRule()?.key ?? ''}
+                              onInput={(e) => {
+                                const cur = attrRule();
+                                if (!cur) return;
+                                updateSuggestRule(idx, {
+                                  ...cur,
+                                  key: e.currentTarget.value,
+                                });
+                              }}
+                            />
+
+                            <select
+                              class="select-input"
+                              aria-label="Attribute match operator"
+                              value={attrRule()?.op ?? 'truthy'}
+                              onChange={(e) => {
+                                const cur = attrRule();
+                                if (!cur) return;
+                                updateSuggestRule(idx, {
+                                  ...cur,
+                                  op: e.currentTarget.value as AttributeMatchOp,
+                                });
+                              }}
+                            >
+                              <option value="truthy">is available / yes</option>
+                              <option value="contains">contains</option>
+                              <option value="equals">equals</option>
+                            </select>
+
+                            <Show when={attrRule()?.op === 'equals' || attrRule()?.op === 'contains'}>
+                              <input
+                                type="text"
+                                class="text-input"
+                                list={`question-suggest-val-${idx}`}
+                                placeholder="Match text (e.g. kayak)"
+                                value={attrRule()?.match ?? ''}
+                                onInput={(e) => {
+                                  const cur = attrRule();
+                                  if (!cur) return;
+                                  updateSuggestRule(idx, {
+                                    ...cur,
+                                    match: e.currentTarget.value,
+                                  });
+                                }}
+                              />
+                              <datalist id={`question-suggest-val-${idx}`}>
+                                <For
+                                  each={
+                                    props.suggestAttributeValuesForKey?.(attrRule()?.key ?? '') ?? []
+                                  }
+                                >
+                                  {(v) => <option value={v} />}
+                                </For>
+                              </datalist>
+                            </Show>
+                          </Show>
+
+                          <Show when={rule().source === 'lodging_kind'}>
+                            <select
+                              class="select-input"
+                              aria-label="Lodging kind"
+                              value={
+                                rule().source === 'lodging_kind'
+                                  ? (rule() as Extract<QuestionSuggestionRule, { source: 'lodging_kind' }>).kind
+                                  : 'campground'
+                              }
+                              onChange={(e) =>
+                                updateSuggestRule(idx, {
+                                  source: 'lodging_kind',
+                                  kind: e.currentTarget.value,
+                                  suggest: rule().suggest,
+                                })
+                              }
+                            >
+                              <For each={LODGING_KIND_OPTIONS}>
+                                {(opt) => <option value={opt.value}>{opt.label}</option>}
+                              </For>
+                            </select>
+                          </Show>
+
+                          <Show when={rule().source === 'transit_mode'}>
+                            <select
+                              class="select-input"
+                              aria-label="Transit mode"
+                              value={
+                                rule().source === 'transit_mode'
+                                  ? (rule() as Extract<QuestionSuggestionRule, { source: 'transit_mode' }>).mode
+                                  : 'flight'
+                              }
+                              onChange={(e) =>
+                                updateSuggestRule(idx, {
+                                  source: 'transit_mode',
+                                  mode: e.currentTarget.value,
+                                  suggest: rule().suggest,
+                                })
+                              }
+                            >
+                              <For each={TRANSIT_MODE_OPTIONS}>
+                                {(opt) => <option value={opt.value}>{opt.label}</option>}
+                              </For>
+                            </select>
+                          </Show>
+
+                          <Show
+                            when={type() === 'bool'}
+                            fallback={
+                              <select
+                                class="select-input"
+                                aria-label="Suggested option"
+                                value={String(rule().suggest ?? '')}
+                                onChange={(e) =>
+                                  updateSuggestRule(idx, {
+                                    ...rule(),
+                                    suggest: e.currentTarget.value,
+                                  })
+                                }
+                              >
+                                <option value="">Suggest option…</option>
+                                <For each={parsedOptions()}>
+                                  {(opt) => <option value={opt.value}>→ {opt.label}</option>}
+                                </For>
+                              </select>
+                            }
+                          >
+                            <select
+                              class="select-input"
+                              aria-label="Suggested boolean value"
+                              value={rule().suggest === false ? 'false' : 'true'}
+                              onChange={(e) =>
+                                updateSuggestRule(idx, {
+                                  ...rule(),
+                                  suggest: e.currentTarget.value === 'true',
+                                })
+                              }
+                            >
+                              <option value="true">→ Yes</option>
+                              <option value="false">→ No</option>
+                            </select>
+                          </Show>
+
+                          <button
+                            type="button"
+                            class="icon-btn"
+                            title="Remove suggestion rule"
+                            aria-label="Remove suggestion rule"
+                            onClick={() => removeSuggestRule(idx)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    }}
+                  </Index>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
           <div class="editor-actions">
             <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
               Cancel
@@ -272,6 +614,18 @@ export function QuestionsTab(props: QuestionsTabProps) {
                   <Show when={(q.options?.length ?? 0) > 0}>
                     <div class="list-row-sub">
                       Options: {q.options!.map((o) => o.label).join(', ')}
+                    </div>
+                  </Show>
+                  <Show when={(q.suggest_from?.length ?? 0) > 0}>
+                    <div class="chip-list" style={{ 'margin-top': '4px' }}>
+                      <For each={q.suggest_from ?? []}>
+                        {(r) => (
+                          <span class="pill pill-accent">
+                            <Sparkles size={11} style={{ 'margin-right': '4px' }} />
+                            {formatSuggestionRuleSummary(r, q)}
+                          </span>
+                        )}
+                      </For>
                     </div>
                   </Show>
                 </div>

@@ -1,11 +1,34 @@
+import { Sparkles } from 'lucide-solid';
 import { For, Show, createMemo } from 'solid-js';
-import type { AnswersMap, AnswerValue, Question } from '@/engine';
+import {
+  isSuggestionApplied,
+  type AnswersMap,
+  type AnswerValue,
+  type ItinerarySuggestion,
+  type Question,
+} from '@/engine';
 
 export interface OrderFormFieldsProps {
   questions: Question[];
   visibleKeys: string[];
   answers: AnswersMap;
+  suggestionsByKey?: Map<string, ItinerarySuggestion>;
+  onApplySuggestion?: (suggestion: ItinerarySuggestion) => void;
   onChange: (next: AnswersMap) => void;
+}
+
+function formatSuggestedValue(q: Question, value: AnswerValue): string {
+  if (q.type === 'bool') return value === true ? 'Yes' : 'No';
+  if (q.type === 'single') {
+    const opt = (q.options ?? []).find((o) => o.value === value);
+    return opt ? opt.label : String(value ?? '');
+  }
+  if (q.type === 'multi' && Array.isArray(value)) {
+    return value
+      .map((v) => (q.options ?? []).find((o) => o.value === v)?.label ?? v)
+      .join(', ');
+  }
+  return String(value ?? '');
 }
 
 export function OrderFormFields(props: OrderFormFieldsProps) {
@@ -101,6 +124,41 @@ export function OrderFormFields(props: OrderFormFieldsProps) {
                     )
                   }
                 />
+              </Show>
+
+              <Show when={props.suggestionsByKey?.get(q.key)}>
+                {(sug) => {
+                  const applied = () => isSuggestionApplied(q, props.answers, sug());
+                  return (
+                    <div
+                      class="field-suggestion"
+                      classList={{ 'field-suggestion-applied': applied() }}
+                    >
+                      <Sparkles size={12} aria-hidden="true" />
+                      <span class="field-suggestion-text">
+                        {applied() ? (
+                          <>Matches itinerary: {sug().reasons.join('; ')}</>
+                        ) : (
+                          <>
+                            Suggested:{' '}
+                            <strong>{formatSuggestedValue(q, sug().suggestedValue)}</strong> — from{' '}
+                            {sug().reasons.join('; ')}
+                          </>
+                        )}
+                      </span>
+                      <Show when={!applied() && props.onApplySuggestion}>
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          style={{ padding: '2px 8px', 'font-size': '12px' }}
+                          onClick={() => props.onApplySuggestion?.(sug())}
+                        >
+                          Apply
+                        </button>
+                      </Show>
+                    </div>
+                  );
+                }}
               </Show>
             </div>
           )}

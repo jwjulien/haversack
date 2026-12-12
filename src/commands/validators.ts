@@ -323,6 +323,39 @@ export function validateCatalogCommand(
           'Single-choice and multi-choice questions require at least one option.',
         );
       }
+      if (p.suggest_from && p.suggest_from.length > 0) {
+        if (p.type === 'number') {
+          throw new CommandValidationError(
+            'Itinerary auto-suggestions are supported for boolean, single-choice, and multi-choice questions only.',
+          );
+        }
+        const optionValues = new Set((p.options ?? []).map((o) => o.value));
+        for (const rule of p.suggest_from) {
+          if (rule.source === 'attribute') {
+            if (!rule.key.trim()) {
+              throw new CommandValidationError(
+                'Attribute auto-suggestion rules require an attribute key.',
+              );
+            }
+            if ((rule.op === 'equals' || rule.op === 'contains') && !rule.match?.trim()) {
+              throw new CommandValidationError(
+                `Attribute auto-suggestion rule for "${rule.key}" requires a match value.`,
+              );
+            }
+          } else if (rule.source === 'lodging_kind' && !rule.kind.trim()) {
+            throw new CommandValidationError('Lodging kind auto-suggestion requires a lodging kind.');
+          } else if (rule.source === 'transit_mode' && !rule.mode.trim()) {
+            throw new CommandValidationError('Transit mode auto-suggestion requires a transit mode.');
+          }
+          if (p.type === 'single' || p.type === 'multi') {
+            if (typeof rule.suggest !== 'string' || !optionValues.has(rule.suggest)) {
+              throw new CommandValidationError(
+                `Auto-suggestion target "${String(rule.suggest)}" must match one of the question's options.`,
+              );
+            }
+          }
+        }
+      }
       if (command.type === 'question.update') {
         const existing = snapshot.questions.find((q) => q.id === command.payload.id);
         if (existing && existing.key !== key) {

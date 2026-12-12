@@ -7,7 +7,7 @@ created_by: jared
 created_on: "2026-12-09T21:12:00-05:00"
 id: 7a3f1e92-4b61-4d85-9c12-6e8b5f2a1041
 modified_by: jared
-modified_on: "2026-12-09T21:12:00-05:00"
+modified_on: "2026-12-12T12:15:00-05:00"
 status: draft
 title: Lodging
 ---
@@ -40,6 +40,7 @@ A **Lodging** is a first-class, trip-scoped overnight stay—such as a hotel, mo
 | `longitude` | number \| null | Optional WGS84 longitude (falls back to linked Spot or Destination) |
 | `estimated_cost` | number \| null | Optional total stay cost for quick promotion to Budget |
 | `currency` | string | ISO 4217 currency code (defaults to trip home currency) |
+| `attributes` | JSON (`Record<string, string>`) | Optional sparse key-value traits for this stay (e.g. `Laundry: In-unit`, `Kitchen: Full`, `Pool: Yes`); inherits from linked Spot when set |
 | `notes` | string | Markdown notes (check-in instructions, site details, parking, Wi-Fi) |
 
 ## Behavior and Invariants
@@ -47,6 +48,7 @@ A **Lodging** is a first-class, trip-scoped overnight stay—such as a hotel, mo
 - Non-cancelled Lodgings drive **Home-Base routing** on the Trip Route Map (no longer inferred from `Visit.end_date` or `Spot.category`).
 - For dated Trips (`trip.start` → `trip.end`), the planning coverage checker verifies that every night (`trip.start` through `trip.end - 1`) is covered by at least one non-cancelled Lodging and flags uncovered or overlapping nights.
 - Coordinates resolve in priority order: `lodging.latitude/longitude` → linked `spot` → linked `destination`.
+- Effective `attributes` merge the linked `spot.attributes` (if any) with `lodging.attributes`, with stay-level keys overriding inherited Spot keys (case-insensitively). The UI suggests existing keys prioritized by `lodging.kind` so each stay stays sparse and relevant.
 - One or more **Expenses** can link directly to a Lodging (`expense.lodging`).
 
 ## Examples

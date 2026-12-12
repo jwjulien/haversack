@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 55655aa1-83b7-494b-b15b-ae5e3bb29b92
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T12:15:00-05:00"
 priority: high
 status: draft
 title: Order Form and Rule Editor
@@ -29,7 +29,7 @@ Provides a visual, no-code editor for configuring the **Order Form** questions (
 
 ## User Flow
 
-1. In the **Questions** tab, the user adds, edits, and reorders order-form questions (`bool`, `single`, `multi`, `number`), defines options, and optionally attaches a `show_when` condition.
+1. In the **Questions** tab, the user adds, edits, and reorders order-form questions (`bool`, `single`, `multi`, `number`), defines options, optionally attaches a `show_when` condition, and optionally configures **Itinerary Auto-Suggestions** (`suggest_from`) mapping Place/Lodging attributes, Lodging kinds, or Transit modes to suggested answers.
 2. In the **Rules** tab, the user creates a rule using a visual condition builder (dropdowns for Question or Derived Variable, operator, and value; combinable with `ALL` / `ANY` groups).
 3. The user picks the rule's outcome: include a Module, include a single Item directly, set the active Setup, and/or set a quantity override.
 4. User can toggle a rule's `enabled` switch without deleting it.
@@ -43,6 +43,7 @@ Provides a visual, no-code editor for configuring the **Order Form** questions (
 ## Acceptance Criteria
 
 - [ ] Users can create, reorder, and configure `bool`, `single`, `multi`, and `number` questions with optional `show_when` conditions.
+- [ ] Users can configure optional itinerary auto-suggestion rules (`suggest_from`) on `bool`, `single`, and `multi` questions using Place/Lodging attributes (with key auto-suggestions), Lodging kinds, or Transit modes.
 - [ ] Users can author nested `ALL`/`ANY` rules referencing both Question answers and Derived Variables without writing raw JSON.
 - [ ] A rule can target a Module, a single Item, a Setup, or a combination thereof.
 - [ ] Disabled rules are preserved in storage but skipped during list generation.
