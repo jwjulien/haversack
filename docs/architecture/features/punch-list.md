@@ -7,9 +7,9 @@ depends_on:
 horizon: core
 id: 3e157d9a-786f-4fcc-86a3-35afb825ee97
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Punch List
 uses_concepts:
   - 1d854d3d-1da7-4b01-99f4-21e180082571

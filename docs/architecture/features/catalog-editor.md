@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: 602c5f66-a2f8-4686-94fd-e2013996b97a
 modified_by: jared
-modified_on: "2026-12-05T14:57:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Catalog Editor
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855

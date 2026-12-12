@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 665076ef-4efb-41e0-893b-8e78046b3ba8
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: planned
 title: AI Planning Assistant
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855

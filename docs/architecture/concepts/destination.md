@@ -3,8 +3,8 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: 65893ff8-cd10-4230-a3c1-216c9b171f5d
 modified_by: jared
-modified_on: "2026-12-04T15:46:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Destination
 ---
 

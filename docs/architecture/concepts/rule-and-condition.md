@@ -9,8 +9,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: da01d8f4-da35-4be1-a1d0-1920a4fe12a4
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Rule and Condition
 ---
 

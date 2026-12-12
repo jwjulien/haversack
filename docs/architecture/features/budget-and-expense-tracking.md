@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 81997e3c-6317-4b0e-afd9-1ea29619d287
 modified_by: jared
-modified_on: "2026-12-06T22:57:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: active
+status: completed
 title: Budget and Expense Tracking
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

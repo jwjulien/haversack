@@ -7,9 +7,9 @@ depends_on:
 horizon: core
 id: 0baba242-3211-43e9-a99f-1bb79b0f89e2
 modified_by: jared
-modified_on: "2026-12-07T22:02:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Trip Notes and Visit History
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855

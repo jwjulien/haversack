@@ -3,12 +3,12 @@ created_by: jared
 created_on: "2026-12-04T17:53:00-05:00"
 depends_on:
   - 0baba242-3211-43e9-a99f-1bb79b0f89e2
-horizon: now
+horizon: next
 id: ce250f7b-8e40-4a52-8963-1ad9b8e724cb
 modified_by: jared
-modified_on: "2026-12-12T15:08:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: in_progress
+status: completed
 title: Trip Documents and Reservations
 uses_concepts:
   - 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b

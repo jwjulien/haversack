@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: b63cdbb5-39c7-48d3-acde-6b9e9db5293e
 modified_by: jared
-modified_on: "2026-12-06T21:47:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: low
-status: draft
+status: completed
 title: Legacy Places Import
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

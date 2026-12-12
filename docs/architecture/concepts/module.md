@@ -5,8 +5,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 69be84f2-4e0f-446c-b89b-9de0fcf49283
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Module
 ---
 

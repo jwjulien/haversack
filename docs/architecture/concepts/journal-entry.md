@@ -5,8 +5,8 @@ created_by: jared
 created_on: "2026-12-04T16:51:00-05:00"
 id: b1bcf719-b548-4fa5-89cc-66eb86e7e3ad
 modified_by: jared
-modified_on: "2026-12-04T16:51:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Journal Entry
 ---
 

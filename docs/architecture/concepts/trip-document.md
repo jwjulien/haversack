@@ -8,8 +8,8 @@ created_by: jared
 created_on: "2026-12-04T17:53:00-05:00"
 id: 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b
 modified_by: jared
-modified_on: "2026-12-12T15:08:00-05:00"
-status: active
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Trip Document
 ---
 

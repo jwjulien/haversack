@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 385e4a78-3a76-49c6-84ef-b9f216ce681a
 modified_by: jared
-modified_on: "2026-12-12T14:32:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Itinerary and Trip Map
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

@@ -9,8 +9,8 @@ created_by: jared
 created_on: "2026-12-04T17:44:00-05:00"
 id: 4f4bea87-4769-4f71-8fd5-ce5e76da3a55
 modified_by: jared
-modified_on: "2026-12-09T21:12:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Expense
 ---
 

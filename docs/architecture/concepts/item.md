@@ -6,8 +6,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: f5f06e59-9836-4cf1-a813-e1f7b488a516
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Item
 ---
 

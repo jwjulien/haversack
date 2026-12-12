@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: 90eacd9a-e88d-48df-adbc-606a3caf8287
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Deployment and Backups
 ---
 

@@ -6,9 +6,9 @@ depends_on:
 horizon: next
 id: dee79ef7-5190-4a78-9209-7112429da041
 modified_by: jared
-modified_on: "2026-12-06T22:48:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Trip Photos and Media
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

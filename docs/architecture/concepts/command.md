@@ -3,8 +3,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 060487ba-17b3-4ede-b283-edcb90a0d855
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Command
 ---
 

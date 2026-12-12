@@ -3,8 +3,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 2f0d06cb-e82c-4e38-99cd-5a8e2b6d6f98
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Setup
 ---
 

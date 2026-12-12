@@ -7,8 +7,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 5d40e491-1480-40c8-878a-07071727c1ab
 modified_by: jared
-modified_on: "2026-12-06T22:57:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Trip
 ---
 

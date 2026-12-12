@@ -4,9 +4,9 @@ created_on: "2026-12-04T14:05:00-05:00"
 horizon: core
 id: e75c5103-14d6-47cb-b913-65e0583c67a6
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Authentication and Trip Membership
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab

@@ -5,8 +5,8 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: 19bab819-dd2f-404f-ba42-8f473bd9e190
 modified_by: jared
-modified_on: "2026-12-04T17:44:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Spot
 ---
 

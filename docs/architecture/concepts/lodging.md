@@ -7,8 +7,8 @@ created_by: jared
 created_on: "2026-12-09T21:12:00-05:00"
 id: 7a3f1e92-4b61-4d85-9c12-6e8b5f2a1041
 modified_by: jared
-modified_on: "2026-12-12T12:15:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Lodging
 ---
 

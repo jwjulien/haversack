@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: cff31c8c-fc38-4c1c-9d58-a9402fb5bad1
 modified_by: jared
-modified_on: "2026-12-09T22:53:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Packing List Views
 uses_concepts:
   - 1d854d3d-1da7-4b01-99f4-21e180082571

@@ -5,12 +5,12 @@ depends_on:
   - 4180fc5c-5902-4942-b72f-06ea43c4cc26
   - 81997e3c-6317-4b0e-afd9-1ea29619d287
   - e3376d51-0574-46c2-a89d-24dce8e08176
-horizon: now
+horizon: next
 id: 9b2b4244-ac61-404e-85c1-959704b3b893
 modified_by: jared
-modified_on: "2026-12-12T14:32:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: in_progress
+status: completed
 title: Offline Journal and Receipts
 uses_concepts:
   - 4f4bea87-4769-4f71-8fd5-ce5e76da3a55

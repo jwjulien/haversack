@@ -6,8 +6,8 @@ created_by: jared
 created_on: "2026-12-09T21:12:00-05:00"
 id: c4d92b18-7e30-4a56-8f21-3b7e9d4c2052
 modified_by: jared
-modified_on: "2026-12-09T21:12:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Transit
 ---
 

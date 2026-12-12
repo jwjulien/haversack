@@ -6,8 +6,8 @@ created_by: jared
 created_on: "2026-12-04T17:44:00-05:00"
 id: 9a6f5090-9e8c-462e-9e54-fa1929388e81
 modified_by: jared
-modified_on: "2026-12-04T17:44:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Budget Category
 ---
 

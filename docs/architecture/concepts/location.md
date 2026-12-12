@@ -3,8 +3,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 44191e14-6501-4672-86a7-156203e4a1d3
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Location
 ---
 

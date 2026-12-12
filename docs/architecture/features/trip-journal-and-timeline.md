@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: e3376d51-0574-46c2-a89d-24dce8e08176
 modified_by: jared
-modified_on: "2026-12-09T21:12:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Trip Journal and Timeline
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab

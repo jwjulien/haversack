@@ -7,9 +7,9 @@ depends_on:
 horizon: core
 id: fb9eb961-c1f1-40ce-844e-70cd76f5dfd3
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Post-Trip Review and Promote to Template
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855

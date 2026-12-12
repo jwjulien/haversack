@@ -5,8 +5,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: cf913b29-7609-46f7-8dc1-5a51e8d7142c
 modified_by: jared
-modified_on: "2026-12-04T15:15:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Derived Variable
 ---
 

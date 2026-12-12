@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: 12a5c232-0115-4c5c-a5ae-8f2631421724
 modified_by: jared
-modified_on: "2026-12-07T20:56:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Destinations and Spots Library
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855

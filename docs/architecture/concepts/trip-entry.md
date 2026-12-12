@@ -10,8 +10,8 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 1d854d3d-1da7-4b01-99f4-21e180082571
 modified_by: jared
-modified_on: "2026-12-04T14:05:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Trip Entry
 ---
 

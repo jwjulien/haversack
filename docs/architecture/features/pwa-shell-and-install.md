@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: 4180fc5c-5902-4942-b72f-06ea43c4cc26
 modified_by: jared
-modified_on: "2026-12-06T22:48:00-05:00"
+modified_on: "2026-12-12T16:45:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: PWA Shell and Install
 ---
 

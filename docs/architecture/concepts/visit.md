@@ -6,8 +6,8 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
 modified_by: jared
-modified_on: "2026-12-09T21:12:00-05:00"
-status: draft
+modified_on: "2026-12-12T16:45:00-05:00"
+status: completed
 title: Visit
 ---
 
