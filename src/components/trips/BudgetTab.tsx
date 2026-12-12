@@ -43,6 +43,11 @@ import {
 import { focusField } from '@/lib/focus';
 import { enqueueExpense } from '@/lib/offline-sync';
 import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
+import {
   createBudgetCategory,
   createExpense,
   deleteBudgetCategory,
@@ -335,33 +340,53 @@ export function BudgetTab(props: BudgetTabProps) {
   };
 
   // --- Category CRUD ---
+  const catDirty = createFormDirtyTracker(() => ({
+    name: catName(),
+    mode: catMode(),
+    amount: catAmount(),
+  }));
+
+  const closeCategoryEditor = () => {
+    setEditingCatId(null);
+    catDirty.clearBaseline();
+  };
+
   const openNewCategory = () => {
-    setEditingCatId('new');
-    setCatName('');
-    setCatMode('none');
-    setCatAmount('');
-    focusField(catNameInput);
+    guardNavigation(() => {
+      setEditingCatId('new');
+      setCatName('');
+      setCatMode('none');
+      setCatAmount('');
+      catDirty.captureBaseline();
+      focusField(catNameInput);
+    });
   };
 
   const openEditCategory = (cat: BudgetCategory) => {
-    setEditingCatId(cat.id);
-    setCatName(cat.name);
-    setCatMode(cat.allowance_mode);
-    setCatAmount(cat.allowance_amount !== null ? cat.allowance_amount.toFixed(2) : '');
-    focusField(catNameInput);
+    guardNavigation(() => {
+      setEditingCatId(cat.id);
+      setCatName(cat.name);
+      setCatMode(cat.allowance_mode);
+      setCatAmount(cat.allowance_amount !== null ? cat.allowance_amount.toFixed(2) : '');
+      catDirty.captureBaseline();
+      focusField(catNameInput);
+    });
   };
 
-  const handleSaveCategory = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveCategory = async (): Promise<boolean> => {
     const id = editingCatId();
-    if (!id) return;
+    if (!id) return true;
     setError(null);
+    if (!catName().trim()) {
+      setError('Category name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const amountNum = catMode() === 'none' ? null : parseMoneyInput(catAmount() || '0');
       if (catMode() !== 'none' && (!Number.isFinite(amountNum) || (amountNum ?? 0) < 0)) {
         setError('Allowance amount must be zero or positive.');
-        return;
+        return false;
       }
       if (id === 'new') {
         const nextOrder =
@@ -380,14 +405,28 @@ export function BudgetTab(props: BudgetTabProps) {
           allowance_amount: amountNum,
         });
       }
-      setEditingCatId(null);
+      closeCategoryEditor();
       await props.onRefresh();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save category.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveCategory = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveCategory();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingCatId() === 'new' ? 'Add Budget Category' : 'Edit Budget Category'),
+    isDirty: () => editingCatId() !== null && catDirty.isDirty(),
+    save: saveCategory,
+    discard: closeCategoryEditor,
+  });
 
   const handleDeleteCategory = async (cat: BudgetCategory, expenseCount: number) => {
     if (expenseCount > 0) {
@@ -410,57 +449,87 @@ export function BudgetTab(props: BudgetTabProps) {
   };
 
   // --- Expense CRUD ---
-  const openNewExpense = (presetCategoryId?: string) => {
-    setEditingExpId('new');
-    setExpTitle('');
-    setExpCategory(
-      presetCategoryId ||
-        (filterCatId() !== 'all' ? filterCatId() : props.categories[0]?.id ?? ''),
-    );
-    setExpStatus('estimated');
-    setExpAmount('');
-    setExpCurrency(summary().homeCurrency);
-    setExpHomeAmount('');
-    setExpDate('');
-    setExpVisit('');
-    setExpLodging('');
-    setExpTransit('');
-    setExpNotes('');
+  const expDirty = createFormDirtyTracker(() => ({
+    title: expTitle(),
+    category: expCategory(),
+    status: expStatus(),
+    amount: expAmount(),
+    currency: expCurrency(),
+    homeAmount: expHomeAmount(),
+    date: expDate(),
+    visit: expVisit(),
+    lodging: expLodging(),
+    transit: expTransit(),
+    notes: expNotes(),
+    pendingFiles: pendingFiles().map((f) => f.name),
+  }));
+
+  const closeExpenseEditor = () => {
+    setEditingExpId(null);
     setPendingFiles([]);
-    focusField(expTitleInput);
+    expDirty.clearBaseline();
+  };
+
+  const openNewExpense = (presetCategoryId?: string) => {
+    guardNavigation(() => {
+      setEditingExpId('new');
+      setExpTitle('');
+      setExpCategory(
+        presetCategoryId ||
+          (filterCatId() !== 'all' ? filterCatId() : props.categories[0]?.id ?? ''),
+      );
+      setExpStatus('estimated');
+      setExpAmount('');
+      setExpCurrency(summary().homeCurrency);
+      setExpHomeAmount('');
+      setExpDate('');
+      setExpVisit('');
+      setExpLodging('');
+      setExpTransit('');
+      setExpNotes('');
+      setPendingFiles([]);
+      expDirty.captureBaseline();
+      focusField(expTitleInput);
+    });
   };
 
   const openEditExpense = (exp: Expense) => {
-    setEditingExpId(exp.id);
-    setExpTitle(exp.title);
-    setExpCategory(exp.category);
-    setExpStatus(exp.status);
-    setExpAmount(exp.amount.toFixed(2));
-    setExpCurrency(exp.currency || summary().homeCurrency);
-    setExpHomeAmount(exp.home_amount !== null ? exp.home_amount.toFixed(2) : '');
-    setExpDate(exp.date ?? '');
-    setExpVisit(exp.visit ?? '');
-    setExpLodging(exp.lodging ?? '');
-    setExpTransit(exp.transit ?? '');
-    setExpNotes(exp.notes);
-    setPendingFiles([]);
-    focusField(expTitleInput);
+    guardNavigation(() => {
+      setEditingExpId(exp.id);
+      setExpTitle(exp.title);
+      setExpCategory(exp.category);
+      setExpStatus(exp.status);
+      setExpAmount(exp.amount.toFixed(2));
+      setExpCurrency(exp.currency || summary().homeCurrency);
+      setExpHomeAmount(exp.home_amount !== null ? exp.home_amount.toFixed(2) : '');
+      setExpDate(exp.date ?? '');
+      setExpVisit(exp.visit ?? '');
+      setExpLodging(exp.lodging ?? '');
+      setExpTransit(exp.transit ?? '');
+      setExpNotes(exp.notes);
+      setPendingFiles([]);
+      expDirty.captureBaseline();
+      focusField(expTitleInput);
+    });
   };
 
-  const handleSaveExpense = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveExpense = async (): Promise<boolean> => {
     const id = editingExpId();
-    if (!id) return;
+    if (!id) return true;
     setError(null);
+    if (!expTitle().trim()) {
+      setError('Expense title is required.');
+      return false;
+    }
     const amountNum = parseMoneyInput(expAmount());
     if (!Number.isFinite(amountNum) || amountNum < 0) {
       setError('Enter a valid amount.');
-      return;
+      return false;
     }
     const homeNum = expHomeAmount().trim() ? parseMoneyInput(expHomeAmount()) : null;
     if (homeNum !== null && (!Number.isFinite(homeNum) || homeNum < 0)) {
       setError('Manual home amount must be zero or positive.');
-      return;
+      return false;
     }
 
     setBusy(true);
@@ -501,17 +570,30 @@ export function BudgetTab(props: BudgetTabProps) {
         }
       }
 
-      setEditingExpId(null);
-      setPendingFiles([]);
+      closeExpenseEditor();
       if (!offline) {
         await props.onRefresh();
       }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save expense.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveExpense = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveExpense();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingExpId() === 'new' ? 'Add Expense' : 'Edit Expense'),
+    isDirty: () => editingExpId() !== null && expDirty.isDirty(),
+    save: saveExpense,
+    discard: closeExpenseEditor,
+  });
 
   const handleAdvanceStatus = async (exp: Expense) => {
     const next = nextExpenseStatus(exp.status);
@@ -574,6 +656,327 @@ export function BudgetTab(props: BudgetTabProps) {
     link.remove();
     URL.revokeObjectURL(url);
   };
+
+  const renderCategoryForm = (inline: boolean) => (
+<form
+            class={inline ? "inline-edit-form" : "editor-section budget-inline-editor"}
+            onSubmit={(e) => void handleSaveCategory(e)}
+          >
+            <div class="editor-grid">
+              <div class="field">
+                <label>Category Name</label>
+                <input
+                  ref={catNameInput}
+                  type="text"
+                  required
+                  placeholder="e.g. Food & Drink"
+                  value={catName()}
+                  onInput={(e) => setCatName(e.currentTarget.value)}
+                />
+              </div>
+              <div class="field">
+                <label>Allowance Mode</label>
+                <select
+                  class="select-input"
+                  value={catMode()}
+                  onChange={(e) => setCatMode(e.currentTarget.value as AllowanceMode)}
+                >
+                  <For each={Object.entries(ALLOWANCE_LABELS)}>
+                    {([val, label]) => <option value={val}>{label}</option>}
+                  </For>
+                </select>
+              </div>
+              <Show when={catMode() !== 'none'}>
+                <div class="field">
+                  <label>Amount ({summary().homeCurrency})</label>
+                  <div class="currency-input-group">
+                    <span class="currency-prefix-static" aria-hidden="true">
+                      {getCurrencySymbol(summary().homeCurrency)}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={catAmount()}
+                      onInput={(e) => setCatAmount(e.currentTarget.value)}
+                      onBlur={() => setCatAmount(formatMoneyInput(catAmount()))}
+                    />
+                  </div>
+                </div>
+              </Show>
+            </div>
+            <div class="editor-actions">
+              <button type="button" class="btn btn-sm" onClick={closeCategoryEditor}>
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                {editingCatId() === 'new' ? 'Create Category' : 'Save Category'}
+              </button>
+            </div>
+          </form>
+  );
+
+  const renderExpenseForm = (inline: boolean) => (
+<form
+            class={inline ? "inline-edit-form" : "editor-section budget-inline-editor"}
+            onSubmit={(e) => void handleSaveExpense(e)}
+          >
+            <div class="editor-grid">
+              <div class="field">
+                <label>Title</label>
+                <input
+                  ref={expTitleInput}
+                  type="text"
+                  required
+                  placeholder="e.g. Delta Flights, Bertie's Fish & Chips"
+                  value={expTitle()}
+                  onInput={(e) => setExpTitle(e.currentTarget.value)}
+                />
+              </div>
+              <div class="field">
+                <label>Category</label>
+                <select
+                  class="select-input"
+                  required
+                  value={expCategory()}
+                  onChange={(e) => setExpCategory(e.currentTarget.value)}
+                >
+                  <For each={props.categories}>
+                    {(c) => <option value={c.id}>{c.name}</option>}
+                  </For>
+                </select>
+              </div>
+              <div class="field">
+                <label>Status</label>
+                <select
+                  class="select-input"
+                  value={expStatus()}
+                  onChange={(e) => setExpStatus(e.currentTarget.value as ExpenseStatus)}
+                >
+                  <option value="estimated">Estimated</option>
+                  <option value="booked">Booked</option>
+                  <option value="spent">Spent</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Amount</label>
+                <div class="currency-input-group">
+                  <select
+                    class="currency-prefix-select"
+                    aria-label="Currency"
+                    value={normalizeCurrency(expCurrency(), summary().homeCurrency)}
+                    onChange={(e) => setExpCurrency(e.currentTarget.value)}
+                  >
+                    <For each={currencyChoices()}>
+                      {(code) => (
+                        <option value={code}>
+                          {getCurrencySymbol(code)} {code}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    placeholder="0.00"
+                    value={expAmount()}
+                    onInput={(e) => setExpAmount(e.currentTarget.value)}
+                    onBlur={() => setExpAmount(formatMoneyInput(expAmount()))}
+                  />
+                </div>
+              </div>
+              <Show when={isForeignDraft()}>
+                <div class="field">
+                  <label>
+                    Manual {summary().homeCurrency} Amount (optional)
+                  </label>
+                  <div class="currency-input-group">
+                    <span class="currency-prefix-static" aria-hidden="true">
+                      {getCurrencySymbol(summary().homeCurrency)}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Leave blank to use trip rate"
+                      value={expHomeAmount()}
+                      onInput={(e) => setExpHomeAmount(e.currentTarget.value)}
+                      onBlur={() => setExpHomeAmount(formatMoneyInput(expHomeAmount()))}
+                    />
+                  </div>
+                  <Show when={draftRatePreview()}>
+                    {(prev) => (
+                      <span class="list-row-sub">
+                        {prev().amount !== null
+                          ? `Resolves to ${formatCurrency(prev().amount!, summary().homeCurrency)} (${prev().source})`
+                          : `No ${normalizeCurrency(expCurrency())} rate set on trip`}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              </Show>
+              <div class="field">
+                <label>Date (optional)</label>
+                <input
+                  type="date"
+                  value={expDate()}
+                  onInput={(e) => setExpDate(e.currentTarget.value)}
+                />
+              </div>
+              <div class="field">
+                <label>Linked Visit (optional)</label>
+                <select
+                  class="select-input"
+                  value={expVisit()}
+                  onChange={(e) => setExpVisit(e.currentTarget.value)}
+                >
+                  <option value="">None</option>
+                  <For each={props.visits}>
+                    {(v) => (
+                      <option value={v.id}>{visitNamesById().get(v.id) ?? 'Visit'}</option>
+                    )}
+                  </For>
+                </select>
+              </div>
+              <Show when={props.lodgings.length > 0}>
+                <div class="field">
+                  <label>Linked Lodging (optional)</label>
+                  <select
+                    class="select-input"
+                    value={expLodging()}
+                    onChange={(e) => setExpLodging(e.currentTarget.value)}
+                  >
+                    <option value="">None</option>
+                    <For each={props.lodgings}>
+                      {(l) => (
+                        <option value={l.id}>
+                          {l.name} ({l.check_in})
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              </Show>
+              <Show when={props.transits.length > 0}>
+                <div class="field">
+                  <label>Linked Transit (optional)</label>
+                  <select
+                    class="select-input"
+                    value={expTransit()}
+                    onChange={(e) => setExpTransit(e.currentTarget.value)}
+                  >
+                    <option value="">None</option>
+                    <For each={props.transits}>
+                      {(t) => (
+                        <option value={t.id}>
+                          {t.title}
+                          {t.departure_date ? ` (${t.departure_date})` : ''}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              </Show>
+            </div>
+
+            <div class="field">
+              <label>Notes (optional)</label>
+              <textarea
+                class="textarea-input"
+                rows={2}
+                placeholder="Confirmation #, payment method, split notes…"
+                value={expNotes()}
+                onInput={(e) => setExpNotes(e.currentTarget.value)}
+              />
+            </div>
+
+            <div class="field">
+              <label>Receipts (Images or PDFs — stored privately)</label>
+              <input
+                type="file"
+                multiple
+                accept="image/*,application/pdf"
+                onChange={(e) => {
+                  const files = Array.from(e.currentTarget.files ?? []);
+                  setPendingFiles(files);
+                }}
+              />
+              <Show when={pendingFiles().length > 0}>
+                <div class="list-row-sub">
+                  Ready to upload: {pendingFiles().map((f) => f.name).join(', ')}
+                </div>
+              </Show>
+
+              <Show when={editingExpenseRecord() && editingExpenseRecord()!.receipts.length > 0}>
+                <div class="chip-list" style={{ 'margin-top': '8px' }}>
+                  <For each={editingExpenseRecord()!.receipts}>
+                    {(filename) => {
+                      const exp = () => editingExpenseRecord()!;
+                      const url = () => getReceiptUrl(exp(), filename, props.fileToken);
+                      return (
+                        <span class="receipt-chip">
+                          <Show
+                            when={isPdfReceipt(filename)}
+                            fallback={
+                              <button
+                                type="button"
+                                class="receipt-link-btn"
+                                onClick={() =>
+                                  setPreviewReceipt({
+                                    url: getReceiptUrl(exp(), filename, props.fileToken, '1200x0'),
+                                    title: exp().title,
+                                    filename,
+                                  })
+                                }
+                              >
+                                <Receipt size={13} />
+                                {filename}
+                              </button>
+                            }
+                          >
+                            <a
+                              href={url()}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="receipt-link-btn"
+                            >
+                              <FileText size={13} />
+                              {filename}
+                            </a>
+                          </Show>
+                          <button
+                            type="button"
+                            class="icon-btn"
+                            style={{ padding: '0 2px' }}
+                            title="Remove receipt"
+                            aria-label={`Remove receipt ${filename}`}
+                            disabled={busy()}
+                            onClick={() => void handleRemoveReceipt(exp(), filename)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      );
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
+
+            <div class="editor-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={closeExpenseEditor}
+              >
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                {editingExpId() === 'new' ? 'Add Expense' : 'Save Expense'}
+              </button>
+            </div>
+          </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -839,64 +1242,7 @@ export function BudgetTab(props: BudgetTabProps) {
           </button>
         </div>
 
-        <Show when={editingCatId() !== null}>
-          <form
-            class="editor-section budget-inline-editor"
-            onSubmit={(e) => void handleSaveCategory(e)}
-          >
-            <div class="editor-grid">
-              <div class="field">
-                <label>Category Name</label>
-                <input
-                  ref={catNameInput}
-                  type="text"
-                  required
-                  placeholder="e.g. Food & Drink"
-                  value={catName()}
-                  onInput={(e) => setCatName(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label>Allowance Mode</label>
-                <select
-                  class="select-input"
-                  value={catMode()}
-                  onChange={(e) => setCatMode(e.currentTarget.value as AllowanceMode)}
-                >
-                  <For each={Object.entries(ALLOWANCE_LABELS)}>
-                    {([val, label]) => <option value={val}>{label}</option>}
-                  </For>
-                </select>
-              </div>
-              <Show when={catMode() !== 'none'}>
-                <div class="field">
-                  <label>Amount ({summary().homeCurrency})</label>
-                  <div class="currency-input-group">
-                    <span class="currency-prefix-static" aria-hidden="true">
-                      {getCurrencySymbol(summary().homeCurrency)}
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                      value={catAmount()}
-                      onInput={(e) => setCatAmount(e.currentTarget.value)}
-                      onBlur={() => setCatAmount(formatMoneyInput(catAmount()))}
-                    />
-                  </div>
-                </div>
-              </Show>
-            </div>
-            <div class="editor-actions">
-              <button type="button" class="btn btn-sm" onClick={() => setEditingCatId(null)}>
-                Cancel
-              </button>
-              <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                {editingCatId() === 'new' ? 'Create Category' : 'Save Category'}
-              </button>
-            </div>
-          </form>
-        </Show>
+        <Show when={editingCatId() === "new"}>{renderCategoryForm(false)}</Show>
 
         <div class="list-stack" style={{ 'margin-top': '10px' }}>
           <For each={summary().categories}>
@@ -904,6 +1250,7 @@ export function BudgetTab(props: BudgetTabProps) {
               const pct = () =>
                 row.target > 0 ? Math.min(100, Math.round((row.committed / row.target) * 100)) : 0;
               return (
+                <Show when={editingCatId() === row.category.id} fallback={
                 <div class="budget-cat-row">
                   <div class="budget-cat-top">
                     <div class="list-row-title-line">
@@ -988,6 +1335,7 @@ export function BudgetTab(props: BudgetTabProps) {
                     </span>
                   </div>
                 </div>
+                }>{renderCategoryForm(true)}</Show>
               );
             }}
           </For>
@@ -1042,270 +1390,7 @@ export function BudgetTab(props: BudgetTabProps) {
         </div>
 
         {/* Add / Edit Expense Form */}
-        <Show when={editingExpId() !== null}>
-          <form
-            class="editor-section budget-inline-editor"
-            onSubmit={(e) => void handleSaveExpense(e)}
-          >
-            <div class="editor-grid">
-              <div class="field">
-                <label>Title</label>
-                <input
-                  ref={expTitleInput}
-                  type="text"
-                  required
-                  placeholder="e.g. Delta Flights, Bertie's Fish & Chips"
-                  value={expTitle()}
-                  onInput={(e) => setExpTitle(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label>Category</label>
-                <select
-                  class="select-input"
-                  required
-                  value={expCategory()}
-                  onChange={(e) => setExpCategory(e.currentTarget.value)}
-                >
-                  <For each={props.categories}>
-                    {(c) => <option value={c.id}>{c.name}</option>}
-                  </For>
-                </select>
-              </div>
-              <div class="field">
-                <label>Status</label>
-                <select
-                  class="select-input"
-                  value={expStatus()}
-                  onChange={(e) => setExpStatus(e.currentTarget.value as ExpenseStatus)}
-                >
-                  <option value="estimated">Estimated</option>
-                  <option value="booked">Booked</option>
-                  <option value="spent">Spent</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Amount</label>
-                <div class="currency-input-group">
-                  <select
-                    class="currency-prefix-select"
-                    aria-label="Currency"
-                    value={normalizeCurrency(expCurrency(), summary().homeCurrency)}
-                    onChange={(e) => setExpCurrency(e.currentTarget.value)}
-                  >
-                    <For each={currencyChoices()}>
-                      {(code) => (
-                        <option value={code}>
-                          {getCurrencySymbol(code)} {code}
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    placeholder="0.00"
-                    value={expAmount()}
-                    onInput={(e) => setExpAmount(e.currentTarget.value)}
-                    onBlur={() => setExpAmount(formatMoneyInput(expAmount()))}
-                  />
-                </div>
-              </div>
-              <Show when={isForeignDraft()}>
-                <div class="field">
-                  <label>
-                    Manual {summary().homeCurrency} Amount (optional)
-                  </label>
-                  <div class="currency-input-group">
-                    <span class="currency-prefix-static" aria-hidden="true">
-                      {getCurrencySymbol(summary().homeCurrency)}
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Leave blank to use trip rate"
-                      value={expHomeAmount()}
-                      onInput={(e) => setExpHomeAmount(e.currentTarget.value)}
-                      onBlur={() => setExpHomeAmount(formatMoneyInput(expHomeAmount()))}
-                    />
-                  </div>
-                  <Show when={draftRatePreview()}>
-                    {(prev) => (
-                      <span class="list-row-sub">
-                        {prev().amount !== null
-                          ? `Resolves to ${formatCurrency(prev().amount!, summary().homeCurrency)} (${prev().source})`
-                          : `No ${normalizeCurrency(expCurrency())} rate set on trip`}
-                      </span>
-                    )}
-                  </Show>
-                </div>
-              </Show>
-              <div class="field">
-                <label>Date (optional)</label>
-                <input
-                  type="date"
-                  value={expDate()}
-                  onInput={(e) => setExpDate(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label>Linked Visit (optional)</label>
-                <select
-                  class="select-input"
-                  value={expVisit()}
-                  onChange={(e) => setExpVisit(e.currentTarget.value)}
-                >
-                  <option value="">None</option>
-                  <For each={props.visits}>
-                    {(v) => (
-                      <option value={v.id}>{visitNamesById().get(v.id) ?? 'Visit'}</option>
-                    )}
-                  </For>
-                </select>
-              </div>
-              <Show when={props.lodgings.length > 0}>
-                <div class="field">
-                  <label>Linked Lodging (optional)</label>
-                  <select
-                    class="select-input"
-                    value={expLodging()}
-                    onChange={(e) => setExpLodging(e.currentTarget.value)}
-                  >
-                    <option value="">None</option>
-                    <For each={props.lodgings}>
-                      {(l) => (
-                        <option value={l.id}>
-                          {l.name} ({l.check_in})
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
-              </Show>
-              <Show when={props.transits.length > 0}>
-                <div class="field">
-                  <label>Linked Transit (optional)</label>
-                  <select
-                    class="select-input"
-                    value={expTransit()}
-                    onChange={(e) => setExpTransit(e.currentTarget.value)}
-                  >
-                    <option value="">None</option>
-                    <For each={props.transits}>
-                      {(t) => (
-                        <option value={t.id}>
-                          {t.title}
-                          {t.departure_date ? ` (${t.departure_date})` : ''}
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
-              </Show>
-            </div>
-
-            <div class="field">
-              <label>Notes (optional)</label>
-              <textarea
-                class="textarea-input"
-                rows={2}
-                placeholder="Confirmation #, payment method, split notes…"
-                value={expNotes()}
-                onInput={(e) => setExpNotes(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="field">
-              <label>Receipts (Images or PDFs — stored privately)</label>
-              <input
-                type="file"
-                multiple
-                accept="image/*,application/pdf"
-                onChange={(e) => {
-                  const files = Array.from(e.currentTarget.files ?? []);
-                  setPendingFiles(files);
-                }}
-              />
-              <Show when={pendingFiles().length > 0}>
-                <div class="list-row-sub">
-                  Ready to upload: {pendingFiles().map((f) => f.name).join(', ')}
-                </div>
-              </Show>
-
-              <Show when={editingExpenseRecord() && editingExpenseRecord()!.receipts.length > 0}>
-                <div class="chip-list" style={{ 'margin-top': '8px' }}>
-                  <For each={editingExpenseRecord()!.receipts}>
-                    {(filename) => {
-                      const exp = () => editingExpenseRecord()!;
-                      const url = () => getReceiptUrl(exp(), filename, props.fileToken);
-                      return (
-                        <span class="receipt-chip">
-                          <Show
-                            when={isPdfReceipt(filename)}
-                            fallback={
-                              <button
-                                type="button"
-                                class="receipt-link-btn"
-                                onClick={() =>
-                                  setPreviewReceipt({
-                                    url: getReceiptUrl(exp(), filename, props.fileToken, '1200x0'),
-                                    title: exp().title,
-                                    filename,
-                                  })
-                                }
-                              >
-                                <Receipt size={13} />
-                                {filename}
-                              </button>
-                            }
-                          >
-                            <a
-                              href={url()}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="receipt-link-btn"
-                            >
-                              <FileText size={13} />
-                              {filename}
-                            </a>
-                          </Show>
-                          <button
-                            type="button"
-                            class="icon-btn"
-                            style={{ padding: '0 2px' }}
-                            title="Remove receipt"
-                            aria-label={`Remove receipt ${filename}`}
-                            disabled={busy()}
-                            onClick={() => void handleRemoveReceipt(exp(), filename)}
-                          >
-                            <X size={12} />
-                          </button>
-                        </span>
-                      );
-                    }}
-                  </For>
-                </div>
-              </Show>
-            </div>
-
-            <div class="editor-actions">
-              <button
-                type="button"
-                class="btn btn-sm"
-                onClick={() => {
-                  setEditingExpId(null);
-                  setPendingFiles([]);
-                }}
-              >
-                Cancel
-              </button>
-              <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                {editingExpId() === 'new' ? 'Add Expense' : 'Save Expense'}
-              </button>
-            </div>
-          </form>
-        </Show>
+        <Show when={editingExpId() === "new"}>{renderExpenseForm(false)}</Show>
 
         <Show
           when={filteredExpenses().length > 0}
@@ -1335,6 +1420,7 @@ export function BudgetTab(props: BudgetTabProps) {
                   summary().homeCurrency;
 
                 return (
+                  <Show when={editingExpId() === exp.id} fallback={
                   <div class="review-row">
                     <div class="list-row-main" style={{ flex: 1 }}>
                       <div class="list-row-title-line">
@@ -1488,6 +1574,7 @@ export function BudgetTab(props: BudgetTabProps) {
                       </button>
                     </div>
                   </div>
+                  }>{renderExpenseForm(true)}</Show>
                 );
               }}
             </For>

@@ -19,6 +19,11 @@ import {
   type TripRecord,
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 const EMPTY_CATALOG_SNAPSHOT = {
   items: [],
@@ -85,18 +90,36 @@ export function TripsPage() {
   const [busy, setBusy] = createSignal(false);
   let nameInput: HTMLInputElement | undefined;
 
+  const newTripDirty = createFormDirtyTracker(() => ({
+    name: name(),
+    status: status(),
+    start: start(),
+    end: end(),
+    destinations: selectedDestinations(),
+    members: members(),
+    notes: notes(),
+  }));
+
+  const closeNewTrip = () => {
+    setShowNewForm(false);
+    newTripDirty.clearBaseline();
+  };
+
   const openNewTrip = () => {
-    const me = currentUser()?.id;
-    setName('');
-    setStatus('planning');
-    setStart('');
-    setEnd('');
-    setSelectedDestinations([]);
-    setMembers(me ? [me] : []);
-    setNotes('');
-    setError(null);
-    setShowNewForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      const me = currentUser()?.id;
+      setName('');
+      setStatus('planning');
+      setStart('');
+      setEnd('');
+      setSelectedDestinations([]);
+      setMembers(me ? [me] : []);
+      setNotes('');
+      setError(null);
+      setShowNewForm(true);
+      newTripDirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const addDestinationId = (destId: string) => {
@@ -118,24 +141,23 @@ export function TripsPage() {
     });
   };
 
-  const handleCreateTrip = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveNewTrip = async (): Promise<boolean> => {
     setError(null);
 
     if (!name().trim()) {
       setError('Trip name is required.');
-      return;
+      return false;
     }
     if (start() && end() && end() < start()) {
       setError('Return date must be on or after departure date.');
-      return;
+      return false;
     }
 
     const me = currentUser()?.id;
     const memberIds = members().length > 0 ? members() : me ? [me] : [];
     if (memberIds.length === 0) {
       setError('At least one trip member is required.');
-      return;
+      return false;
     }
 
     setBusy(true);
@@ -154,14 +176,28 @@ export function TripsPage() {
         },
         [],
       );
-      setShowNewForm(false);
+      closeNewTrip();
       navigate(`/trips/${created.id}`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create trip.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleCreateTrip = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveNewTrip();
+  };
+
+  registerUnsavedForm({
+    label: () => 'New Trip',
+    isDirty: () => showNewForm() && newTripDirty.isDirty(),
+    save: saveNewTrip,
+    discard: closeNewTrip,
+  });
 
   const setupNameFor = (setupId: string | null) => {
     if (!setupId) return null;

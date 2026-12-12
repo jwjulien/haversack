@@ -3,6 +3,11 @@ import { For, Show, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import type { Setup } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface SetupsTabProps {
   setups: Setup[];
@@ -18,27 +23,47 @@ export function SetupsTab(props: SetupsTabProps) {
   const [busy, setBusy] = createSignal(false);
   let nameInput: HTMLInputElement | undefined;
 
-  const openCreate = () => {
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    description: description(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setDescription('');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = () => {
+    guardNavigation(() => {
+      setEditingId(null);
+      setName('');
+      setDescription('');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (setup: Setup) => {
-    setEditingId(setup.id);
-    setName(setup.name);
-    setDescription(setup.description ?? '');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      setEditingId(setup.id);
+      setName(setup.name);
+      setDescription(setup.description ?? '');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveSetup = async (): Promise<boolean> => {
     setError(null);
+    if (!name().trim()) {
+      setError('Setup name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const id = editingId();
@@ -55,13 +80,27 @@ export function SetupsTab(props: SetupsTabProps) {
           summary: `Create setup "${name().trim()}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save setup.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveSetup();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Setup' : 'New Setup'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveSetup,
+    discard: closeForm,
+  });
 
   const handleDelete = async (setup: Setup) => {
     setError(null);
@@ -78,6 +117,47 @@ export function SetupsTab(props: SetupsTabProps) {
       setBusy(false);
     }
   };
+
+  const renderForm = (inline: boolean) => (
+    <form class={inline ? 'inline-edit-form' : 'card editor-card'} onSubmit={handleSubmit}>
+      <h3 class="card-title">{editingId() ? 'Edit Setup' : 'New Setup'}</h3>
+      <div class="editor-grid">
+        <div class="field">
+          <label for="setup-name">Name</label>
+          <input
+            ref={(el) => {
+              nameInput = el;
+              focusField(el);
+            }}
+            id="setup-name"
+            type="text"
+            required
+            placeholder="e.g. Trailer, Tent, Fly"
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+        </div>
+        <div class="field">
+          <label for="setup-desc">Description</label>
+          <input
+            id="setup-desc"
+            type="text"
+            placeholder="When this setup applies"
+            value={description()}
+            onInput={(e) => setDescription(e.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="btn btn-sm" onClick={closeForm}>
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+          {busy() ? 'Saving…' : 'Save Setup'}
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -100,46 +180,7 @@ export function SetupsTab(props: SetupsTabProps) {
         )}
       </Show>
 
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
-          <h3 class="card-title">{editingId() ? 'Edit Setup' : 'New Setup'}</h3>
-          <div class="editor-grid">
-            <div class="field">
-              <label for="setup-name">Name</label>
-              <input
-                ref={(el) => {
-                  nameInput = el;
-                  focusField(el);
-                }}
-                id="setup-name"
-                type="text"
-                required
-                placeholder="e.g. Trailer, Tent, Fly"
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-              />
-            </div>
-            <div class="field">
-              <label for="setup-desc">Description</label>
-              <input
-                id="setup-desc"
-                type="text"
-                placeholder="When this setup applies"
-                value={description()}
-                onInput={(e) => setDescription(e.currentTarget.value)}
-              />
-            </div>
-          </div>
-          <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Saving…' : 'Save Setup'}
-            </button>
-          </div>
-        </form>
-      </Show>
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={props.setups.length > 0}
@@ -152,35 +193,42 @@ export function SetupsTab(props: SetupsTabProps) {
         <div class="list-stack">
           <For each={props.setups}>
             {(setup) => (
-              <div class="list-row">
-                <div class="list-row-main">
-                  <div class="list-row-title">{setup.name}</div>
-                  <Show when={setup.description}>
-                    <div class="list-row-sub">{setup.description}</div>
-                  </Show>
-                </div>
-                <div class="list-row-actions">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Edit setup"
-                    aria-label={`Edit ${setup.name}`}
-                    onClick={() => openEdit(setup)}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Delete setup"
-                    aria-label={`Delete ${setup.name}`}
-                    disabled={busy()}
-                    onClick={() => handleDelete(setup)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
+              <Show
+                when={showForm() && editingId() === setup.id}
+                fallback={
+                  <div class="list-row">
+                    <div class="list-row-main">
+                      <div class="list-row-title">{setup.name}</div>
+                      <Show when={setup.description}>
+                        <div class="list-row-sub">{setup.description}</div>
+                      </Show>
+                    </div>
+                    <div class="list-row-actions">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Edit setup"
+                        aria-label={`Edit ${setup.name}`}
+                        onClick={() => openEdit(setup)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Delete setup"
+                        aria-label={`Delete ${setup.name}`}
+                        disabled={busy()}
+                        onClick={() => handleDelete(setup)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                }
+              >
+                {renderForm(true)}
+              </Show>
             )}
           </For>
         </div>

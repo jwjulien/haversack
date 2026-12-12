@@ -4,6 +4,11 @@ import { dispatchCatalogCommand, type CatalogCommand } from '@/commands';
 import { formatConditionSummary, type Item, type ItemKind, type Module } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export function ModulesPage() {
   const [data, { refetch }] = createResource(fetchCatalogData);
@@ -86,30 +91,50 @@ export function ModulesPage() {
     }
   };
 
-  const openCreate = () => {
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    description: description(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setDescription('');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = () => {
+    guardNavigation(() => {
+      setEditingId(null);
+      setName('');
+      setDescription('');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (mod: Module) => {
-    setEditingId(mod.id);
-    setName(mod.name);
-    setDescription(mod.description ?? '');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      setEditingId(mod.id);
+      setName(mod.name);
+      setDescription(mod.description ?? '');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
-  const handleSaveModule = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveModule = async (): Promise<boolean> => {
+    if (!name().trim()) {
+      setError('Module name is required.');
+      return false;
+    }
     const id = editingId();
     if (id) {
       const existing = snapshot()?.modules.find((m) => m.id === id);
-      if (!existing) return;
+      if (!existing) return true;
       const res = await runCommand({
         type: 'module.update',
         payload: {
@@ -120,23 +145,40 @@ export function ModulesPage() {
         },
         summary: `Update module "${name().trim()}"`,
       });
-      if (res) setShowForm(false);
-    } else {
-      const created = (await runCommand({
-        type: 'module.create',
-        payload: {
-          name: name().trim(),
-          description: description().trim(),
-          items: [],
-        },
-        summary: `Create module "${name().trim()}"`,
-      })) as Module | null;
-      if (created) {
-        setSelectedId(created.id);
-        setShowForm(false);
+      if (res) {
+        closeForm();
+        return true;
       }
+      return false;
     }
+    const created = (await runCommand({
+      type: 'module.create',
+      payload: {
+        name: name().trim(),
+        description: description().trim(),
+        items: [],
+      },
+      summary: `Create module "${name().trim()}"`,
+    })) as Module | null;
+    if (created) {
+      setSelectedId(created.id);
+      closeForm();
+      return true;
+    }
+    return false;
   };
+
+  const handleSaveModule = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveModule();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Module' : 'New Module'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveModule,
+    discard: closeForm,
+  });
 
   const handleDeleteModule = async (mod: Module) => {
     const res = await runCommand({
@@ -220,6 +262,50 @@ export function ModulesPage() {
     }
   };
 
+  const renderForm = (inline: boolean) => (
+<form
+          class={inline ? "inline-edit-form" : "card editor-card"}
+          onSubmit={handleSaveModule}
+        >
+          <h3 class="card-title">{editingId() ? 'Edit Module' : 'New Module'}</h3>
+          <div class="editor-grid">
+            <div class="field">
+              <label for="mod-name">Name</label>
+              <input
+                ref={(el) => {
+                  nameInput = el;
+                  focusField(el);
+                }}
+                id="mod-name"
+                type="text"
+                required
+                placeholder="e.g. Personal Essentials, Dog – Traveling"
+                value={name()}
+                onInput={(e) => setName(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="mod-desc">Description</label>
+              <input
+                id="mod-desc"
+                type="text"
+                placeholder="Optional summary of what this module covers"
+                value={description()}
+                onInput={(e) => setDescription(e.currentTarget.value)}
+              />
+            </div>
+          </div>
+          <div class="editor-actions">
+            <button type="button" class="btn btn-sm" onClick={closeForm}>
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+              {busy() ? 'Saving…' : 'Save Module'}
+            </button>
+          </div>
+        </form>
+  );
+
   return (
     <section>
       <header class="page-header">
@@ -261,50 +347,7 @@ export function ModulesPage() {
         </div>
       </Show>
 
-      <Show when={showForm()}>
-        <form
-          class="card editor-card"
-          style={{ 'margin-bottom': '16px' }}
-          onSubmit={handleSaveModule}
-        >
-          <h3 class="card-title">{editingId() ? 'Edit Module' : 'New Module'}</h3>
-          <div class="editor-grid">
-            <div class="field">
-              <label for="mod-name">Name</label>
-              <input
-                ref={(el) => {
-                  nameInput = el;
-                  focusField(el);
-                }}
-                id="mod-name"
-                type="text"
-                required
-                placeholder="e.g. Personal Essentials, Dog – Traveling"
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-              />
-            </div>
-            <div class="field">
-              <label for="mod-desc">Description</label>
-              <input
-                id="mod-desc"
-                type="text"
-                placeholder="Optional summary of what this module covers"
-                value={description()}
-                onInput={(e) => setDescription(e.currentTarget.value)}
-              />
-            </div>
-          </div>
-          <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Saving…' : 'Save Module'}
-            </button>
-          </div>
-        </form>
-      </Show>
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show when={data.loading && !data()}>
         <div class="card empty-state">Loading modules…</div>
@@ -326,6 +369,7 @@ export function ModulesPage() {
                   {(mod) => {
                     const isSelected = () => selectedModule()?.id === mod.id;
                     return (
+                      <Show when={showForm() && editingId() === mod.id} fallback={
                       <div
                         class="list-row selectable-row"
                         classList={{ selected: isSelected() }}
@@ -366,6 +410,7 @@ export function ModulesPage() {
                           </button>
                         </div>
                       </div>
+                      }>{renderForm(true)}</Show>
                     );
                   }}
                 </For>

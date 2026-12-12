@@ -34,6 +34,11 @@ import {
   updateTripDocument,
 } from '@/lib/pb-documents';
 import type { TripRecord } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface DocumentsTabProps {
   trip: TripRecord;
@@ -51,12 +56,11 @@ export function DocumentsTab(props: DocumentsTabProps) {
   const [search, setSearch] = createSignal('');
   const [categoryFilter, setCategoryFilter] = createSignal<TripDocumentCategory | 'all'>('all');
 
-  // Editor state
   const [editingId, setEditingId] = createSignal<string | 'new' | null>(null);
   const [title, setTitle] = createSignal('');
   const [category, setCategory] = createSignal<TripDocumentCategory>('boarding_pass');
   const [confirmationCode, setConfirmationCode] = createSignal('');
-  const [linkRef, setLinkRef] = createSignal(''); // "", "lodging:<id>", "transit:<id>", "visit:<id>"
+  const [linkRef, setLinkRef] = createSignal('');
   const [notes, setNotes] = createSignal('');
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null);
   const [existingFileName, setExistingFileName] = createSignal<string | null>(null);
@@ -78,6 +82,22 @@ export function DocumentsTab(props: DocumentsTabProps) {
   );
   const grouped = createMemo(() => groupTripDocumentsByCategory(filtered()));
 
+  const dirtyTracker = createFormDirtyTracker(() => ({
+    title: title(),
+    category: category(),
+    confirmationCode: confirmationCode(),
+    linkRef: linkRef(),
+    notes: notes(),
+    selectedFile: selectedFile()?.name ?? null,
+    removeExistingFile: removeExistingFile(),
+  }));
+
+  const closeEditor = () => {
+    setEditingId(null);
+    setSelectedFile(null);
+    dirtyTracker.clearBaseline();
+  };
+
   const linkLabelFor = (doc: TripDocument): string | null => {
     if (doc.lodging) {
       const l = lodgingsById().get(doc.lodging);
@@ -96,34 +116,40 @@ export function DocumentsTab(props: DocumentsTabProps) {
   };
 
   const openNew = () => {
-    setEditingId('new');
-    setTitle('');
-    setCategory('boarding_pass');
-    setConfirmationCode('');
-    setLinkRef('');
-    setNotes('');
-    setSelectedFile(null);
-    setExistingFileName(null);
-    setRemoveExistingFile(false);
-    setError(null);
-    focusField(titleInput);
+    guardNavigation(() => {
+      setEditingId('new');
+      setTitle('');
+      setCategory('boarding_pass');
+      setConfirmationCode('');
+      setLinkRef('');
+      setNotes('');
+      setSelectedFile(null);
+      setExistingFileName(null);
+      setRemoveExistingFile(false);
+      setError(null);
+      dirtyTracker.captureBaseline();
+      focusField(titleInput);
+    });
   };
 
   const openEdit = (doc: TripDocument) => {
-    setEditingId(doc.id);
-    setTitle(doc.title);
-    setCategory(doc.category);
-    setConfirmationCode(doc.confirmation_code);
-    if (doc.lodging) setLinkRef(`lodging:${doc.lodging}`);
-    else if (doc.transit) setLinkRef(`transit:${doc.transit}`);
-    else if (doc.visit) setLinkRef(`visit:${doc.visit}`);
-    else setLinkRef('');
-    setNotes(doc.notes);
-    setSelectedFile(null);
-    setExistingFileName(doc.file);
-    setRemoveExistingFile(false);
-    setError(null);
-    focusField(titleInput);
+    guardNavigation(() => {
+      setEditingId(doc.id);
+      setTitle(doc.title);
+      setCategory(doc.category);
+      setConfirmationCode(doc.confirmation_code);
+      if (doc.lodging) setLinkRef(`lodging:${doc.lodging}`);
+      else if (doc.transit) setLinkRef(`transit:${doc.transit}`);
+      else if (doc.visit) setLinkRef(`visit:${doc.visit}`);
+      else setLinkRef('');
+      setNotes(doc.notes);
+      setSelectedFile(null);
+      setExistingFileName(doc.file);
+      setRemoveExistingFile(false);
+      setError(null);
+      dirtyTracker.captureBaseline();
+      focusField(titleInput);
+    });
   };
 
   const parseLinkRef = (ref: string) => {
@@ -135,10 +161,9 @@ export function DocumentsTab(props: DocumentsTabProps) {
     };
   };
 
-  const handleSave = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveDocument = async (): Promise<boolean> => {
     const id = editingId();
-    if (!id) return;
+    if (!id) return true;
     setError(null);
     setBusy(true);
 
@@ -172,15 +197,28 @@ export function DocumentsTab(props: DocumentsTabProps) {
           },
         );
       }
-      setEditingId(null);
-      setSelectedFile(null);
+      closeEditor();
       await props.onRefresh();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save document.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSave = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveDocument();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() === 'new' ? 'Add Trip Document' : 'Edit Trip Document'),
+    isDirty: () => editingId() !== null && dirtyTracker.isDirty(),
+    save: saveDocument,
+    discard: closeEditor,
+  });
 
   const handleDelete = async (docId: string) => {
     if (!window.confirm('Delete this document and any attached file permanently?')) return;
@@ -188,7 +226,7 @@ export function DocumentsTab(props: DocumentsTabProps) {
     setBusy(true);
     try {
       await deleteTripDocument(docId);
-      setEditingId(null);
+      closeEditor();
       await props.onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete document.');
@@ -222,6 +260,166 @@ export function DocumentsTab(props: DocumentsTabProps) {
       setPreview({ url, title: doc.title });
     }
   };
+
+  const renderDocumentForm = (id: string, inline: boolean) => (
+    <form
+      class={inline ? 'inline-edit-form' : 'card editor-card'}
+      style={inline ? undefined : { 'margin-bottom': '16px' }}
+      onSubmit={(e) => void handleSave(e)}
+    >
+      <h3 class="card-title">{id === 'new' ? 'Add Trip Document' : 'Edit Trip Document'}</h3>
+
+      <div class="field">
+        <label for="doc-title">Title</label>
+        <input
+          ref={(el) => {
+            titleInput = el;
+            focusField(el);
+          }}
+          id="doc-title"
+          type="text"
+          required
+          placeholder="e.g. Delta Boarding Passes, Caloosa Cove Confirmation, Park Map"
+          value={title()}
+          onInput={(e) => setTitle(e.currentTarget.value)}
+        />
+      </div>
+
+      <div class="editor-grid">
+        <div class="field">
+          <label for="doc-category">Category</label>
+          <select
+            id="doc-category"
+            class="select-input"
+            value={category()}
+            onChange={(e) => setCategory(e.currentTarget.value as TripDocumentCategory)}
+          >
+            <For each={DOCUMENT_CATEGORIES}>
+              {(cat) => <option value={cat}>{DOCUMENT_CATEGORY_LABELS[cat]}</option>}
+            </For>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="doc-code">Confirmation Code (optional)</label>
+          <input
+            id="doc-code"
+            type="text"
+            placeholder="e.g. DL8X92, MI-55102"
+            value={confirmationCode()}
+            onInput={(e) => setConfirmationCode(e.currentTarget.value)}
+          />
+        </div>
+
+        <div class="field">
+          <label for="doc-link">Link to Itinerary Item (optional)</label>
+          <select
+            id="doc-link"
+            class="select-input"
+            value={linkRef()}
+            onChange={(e) => setLinkRef(e.currentTarget.value)}
+          >
+            <option value="">Trip-wide (not linked)</option>
+            <Show when={props.lodgings.length > 0}>
+              <optgroup label="Lodging">
+                <For each={props.lodgings}>
+                  {(l) => <option value={`lodging:${l.id}`}>{l.name}</option>}
+                </For>
+              </optgroup>
+            </Show>
+            <Show when={props.transits.length > 0}>
+              <optgroup label="Transit">
+                <For each={props.transits}>
+                  {(t) => <option value={`transit:${t.id}`}>{t.title}</option>}
+                </For>
+              </optgroup>
+            </Show>
+            <Show when={props.visits.length > 0}>
+              <optgroup label="Visits">
+                <For each={props.visits}>
+                  {(v) => {
+                    const sp = spotsById().get(v.spot);
+                    return (
+                      <option value={`visit:${v.id}`}>
+                        {sp?.name ?? 'Visit'}
+                        {v.date ? ` (${v.date})` : ''}
+                      </option>
+                    );
+                  }}
+                </For>
+              </optgroup>
+            </Show>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="doc-file">PDF or Image File (optional, up to 20 MB)</label>
+        <input
+          id="doc-file"
+          type="file"
+          accept="application/pdf,image/*,.heic,.heif"
+          onChange={(e) => {
+            const f = e.currentTarget.files?.[0] ?? null;
+            setSelectedFile(f);
+            if (f) setRemoveExistingFile(false);
+          }}
+        />
+        <Show when={existingFileName() && !selectedFile() && !removeExistingFile()}>
+          <div class="doc-existing-file">
+            <Paperclip size={13} aria-hidden="true" />
+            <span>Current file: {existingFileName()}</span>
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost"
+              onClick={() => setRemoveExistingFile(true)}
+            >
+              Remove file
+            </button>
+          </div>
+        </Show>
+        <Show when={removeExistingFile() && !selectedFile()}>
+          <div class="doc-existing-file muted">
+            <span>Attached file will be removed when saved.</span>
+          </div>
+        </Show>
+      </div>
+
+      <div class="field">
+        <label for="doc-notes">Quick-Access Notes (Markdown supported)</label>
+        <textarea
+          id="doc-notes"
+          class="textarea-input"
+          rows={3}
+          placeholder="Check-in instructions, gate/terminal info, door code, pickup desk…"
+          value={notes()}
+          onInput={(e) => setNotes(e.currentTarget.value)}
+        />
+      </div>
+
+      <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
+        <Show when={id !== 'new'} fallback={<span />}>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            disabled={busy()}
+            onClick={() => void handleDelete(id)}
+          >
+            <Trash2 size={14} />
+            Delete Document
+          </button>
+        </Show>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" class="btn btn-sm" disabled={busy()} onClick={closeEditor}>
+            Cancel
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+            {busy() ? 'Saving…' : id === 'new' ? 'Add Document' : 'Save Document'}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -287,174 +485,7 @@ export function DocumentsTab(props: DocumentsTabProps) {
         )}
       </Show>
 
-      <Show when={editingId()}>
-        {(id) => (
-          <form
-            class="card editor-card"
-            style={{ 'margin-bottom': '16px' }}
-            onSubmit={(e) => void handleSave(e)}
-          >
-            <h3 class="card-title">
-              {id() === 'new' ? 'Add Trip Document' : 'Edit Trip Document'}
-            </h3>
-
-            <div class="field">
-              <label for="doc-title">Title</label>
-              <input
-                ref={(el) => {
-                  titleInput = el;
-                  focusField(el);
-                }}
-                id="doc-title"
-                type="text"
-                required
-                placeholder="e.g. Delta Boarding Passes, Caloosa Cove Confirmation, Park Map"
-                value={title()}
-                onInput={(e) => setTitle(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="editor-grid">
-              <div class="field">
-                <label for="doc-category">Category</label>
-                <select
-                  id="doc-category"
-                  class="select-input"
-                  value={category()}
-                  onChange={(e) => setCategory(e.currentTarget.value as TripDocumentCategory)}
-                >
-                  <For each={DOCUMENT_CATEGORIES}>
-                    {(cat) => <option value={cat}>{DOCUMENT_CATEGORY_LABELS[cat]}</option>}
-                  </For>
-                </select>
-              </div>
-
-              <div class="field">
-                <label for="doc-code">Confirmation Code (optional)</label>
-                <input
-                  id="doc-code"
-                  type="text"
-                  placeholder="e.g. DL8X92, MI-55102"
-                  value={confirmationCode()}
-                  onInput={(e) => setConfirmationCode(e.currentTarget.value)}
-                />
-              </div>
-
-              <div class="field">
-                <label for="doc-link">Link to Itinerary Item (optional)</label>
-                <select
-                  id="doc-link"
-                  class="select-input"
-                  value={linkRef()}
-                  onChange={(e) => setLinkRef(e.currentTarget.value)}
-                >
-                  <option value="">Trip-wide (not linked)</option>
-                  <Show when={props.lodgings.length > 0}>
-                    <optgroup label="Lodging">
-                      <For each={props.lodgings}>
-                        {(l) => <option value={`lodging:${l.id}`}>{l.name}</option>}
-                      </For>
-                    </optgroup>
-                  </Show>
-                  <Show when={props.transits.length > 0}>
-                    <optgroup label="Transit">
-                      <For each={props.transits}>
-                        {(t) => <option value={`transit:${t.id}`}>{t.title}</option>}
-                      </For>
-                    </optgroup>
-                  </Show>
-                  <Show when={props.visits.length > 0}>
-                    <optgroup label="Visits">
-                      <For each={props.visits}>
-                        {(v) => {
-                          const sp = spotsById().get(v.spot);
-                          return (
-                            <option value={`visit:${v.id}`}>
-                              {sp?.name ?? 'Visit'}
-                              {v.date ? ` (${v.date})` : ''}
-                            </option>
-                          );
-                        }}
-                      </For>
-                    </optgroup>
-                  </Show>
-                </select>
-              </div>
-            </div>
-
-            <div class="field">
-              <label for="doc-file">PDF or Image File (optional, up to 20 MB)</label>
-              <input
-                id="doc-file"
-                type="file"
-                accept="application/pdf,image/*,.heic,.heif"
-                onChange={(e) => {
-                  const f = e.currentTarget.files?.[0] ?? null;
-                  setSelectedFile(f);
-                  if (f) setRemoveExistingFile(false);
-                }}
-              />
-              <Show when={existingFileName() && !selectedFile() && !removeExistingFile()}>
-                <div class="doc-existing-file">
-                  <Paperclip size={13} aria-hidden="true" />
-                  <span>Current file: {existingFileName()}</span>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-ghost"
-                    onClick={() => setRemoveExistingFile(true)}
-                  >
-                    Remove file
-                  </button>
-                </div>
-              </Show>
-              <Show when={removeExistingFile() && !selectedFile()}>
-                <div class="doc-existing-file muted">
-                  <span>Attached file will be removed when saved.</span>
-                </div>
-              </Show>
-            </div>
-
-            <div class="field">
-              <label for="doc-notes">Quick-Access Notes (Markdown supported)</label>
-              <textarea
-                id="doc-notes"
-                class="textarea-input"
-                rows={3}
-                placeholder="Check-in instructions, gate/terminal info, door code, pickup desk…"
-                value={notes()}
-                onInput={(e) => setNotes(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
-              <Show when={id() !== 'new'} fallback={<span />}>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-danger"
-                  disabled={busy()}
-                  onClick={() => void handleDelete(id())}
-                >
-                  <Trash2 size={14} />
-                  Delete Document
-                </button>
-              </Show>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={busy()}
-                  onClick={() => setEditingId(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                  {busy() ? 'Saving…' : id() === 'new' ? 'Add Document' : 'Save Document'}
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
-      </Show>
+      <Show when={editingId() === 'new'}>{renderDocumentForm('new', false)}</Show>
 
       <Show
         when={grouped().length > 0}
@@ -479,76 +510,85 @@ export function DocumentsTab(props: DocumentsTabProps) {
                 <div class="list-stack">
                   <For each={group.documents}>
                     {(doc) => (
-                      <article class="doc-card">
-                        <div class="doc-card-header">
-                          <div class="list-row-main" style={{ flex: 1 }}>
-                            <div class="list-row-title-line">
-                              <span class="list-row-title">{doc.title}</span>
-                              <Show when={linkLabelFor(doc)}>
-                                {(label) => <span class="pill">{label()}</span>}
-                              </Show>
+                      <Show
+                        when={editingId() === doc.id}
+                        fallback={
+                          <article class="doc-card">
+                            <div class="doc-card-header">
+                              <div class="list-row-main" style={{ flex: 1 }}>
+                                <div class="list-row-title-line">
+                                  <span class="list-row-title">{doc.title}</span>
+                                  <Show when={linkLabelFor(doc)}>
+                                    {(label) => <span class="pill">{label()}</span>}
+                                  </Show>
+                                </div>
+                              </div>
+
+                              <div class="doc-card-actions">
+                                <Show when={doc.confirmation_code}>
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm doc-copy-btn"
+                                    title="Copy confirmation code"
+                                    onClick={() => void handleCopyCode(doc)}
+                                  >
+                                    <Show
+                                      when={copiedId() === doc.id}
+                                      fallback={<Copy size={13} aria-hidden="true" />}
+                                    >
+                                      <Check size={13} aria-hidden="true" />
+                                    </Show>
+                                    <span>
+                                      {copiedId() === doc.id ? 'Copied!' : doc.confirmation_code}
+                                    </span>
+                                  </button>
+                                </Show>
+
+                                <Show when={doc.file}>
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm"
+                                    onClick={() => void handleOpenFile(doc)}
+                                  >
+                                    <Show
+                                      when={isPdfDocumentFile(doc.file)}
+                                      fallback={<ImageIcon size={13} aria-hidden="true" />}
+                                    >
+                                      <FileText size={13} aria-hidden="true" />
+                                    </Show>
+                                    <span>
+                                      {isPdfDocumentFile(doc.file) ? 'Open PDF' : 'View Image'}
+                                    </span>
+                                    <Show when={isPdfDocumentFile(doc.file)}>
+                                      <ExternalLink size={12} aria-hidden="true" />
+                                    </Show>
+                                  </button>
+                                </Show>
+
+                                <Show when={props.isOnline}>
+                                  <button
+                                    type="button"
+                                    class="icon-btn"
+                                    title="Edit document"
+                                    aria-label="Edit document"
+                                    onClick={() => openEdit(doc)}
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                </Show>
+                              </div>
                             </div>
-                          </div>
 
-                          <div class="doc-card-actions">
-                            <Show when={doc.confirmation_code}>
-                              <button
-                                type="button"
-                                class="btn btn-sm doc-copy-btn"
-                                title="Copy confirmation code"
-                                onClick={() => void handleCopyCode(doc)}
-                              >
-                                <Show
-                                  when={copiedId() === doc.id}
-                                  fallback={<Copy size={13} aria-hidden="true" />}
-                                >
-                                  <Check size={13} aria-hidden="true" />
-                                </Show>
-                                <span>
-                                  {copiedId() === doc.id ? 'Copied!' : doc.confirmation_code}
-                                </span>
-                              </button>
+                            <Show when={doc.notes.trim()}>
+                              <div class="doc-card-notes">
+                                <MarkdownContent content={doc.notes} class="md-compact" />
+                              </div>
                             </Show>
-
-                            <Show when={doc.file}>
-                              <button
-                                type="button"
-                                class="btn btn-sm"
-                                onClick={() => void handleOpenFile(doc)}
-                              >
-                                <Show
-                                  when={isPdfDocumentFile(doc.file)}
-                                  fallback={<ImageIcon size={13} aria-hidden="true" />}
-                                >
-                                  <FileText size={13} aria-hidden="true" />
-                                </Show>
-                                <span>{isPdfDocumentFile(doc.file) ? 'Open PDF' : 'View Image'}</span>
-                                <Show when={isPdfDocumentFile(doc.file)}>
-                                  <ExternalLink size={12} aria-hidden="true" />
-                                </Show>
-                              </button>
-                            </Show>
-
-                            <Show when={props.isOnline}>
-                              <button
-                                type="button"
-                                class="icon-btn"
-                                title="Edit document"
-                                aria-label="Edit document"
-                                onClick={() => openEdit(doc)}
-                              >
-                                <Pencil size={14} />
-                              </button>
-                            </Show>
-                          </div>
-                        </div>
-
-                        <Show when={doc.notes.trim()}>
-                          <div class="doc-card-notes">
-                            <MarkdownContent content={doc.notes} class="md-compact" />
-                          </div>
-                        </Show>
-                      </article>
+                          </article>
+                        }
+                      >
+                        {renderDocumentForm(doc.id, true)}
+                      </Show>
                     )}
                   </For>
                 </div>

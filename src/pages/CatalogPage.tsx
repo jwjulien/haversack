@@ -6,11 +6,16 @@ import { LocationsTab } from '@/components/catalog/LocationsTab';
 import { SetupsTab } from '@/components/catalog/SetupsTab';
 import { TasksTab } from '@/components/catalog/TasksTab';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
+import { guardNavigation } from '@/lib/unsaved-guard';
 
 type CatalogTab = 'items' | 'tasks' | 'locations' | 'setups';
 
 export function CatalogPage() {
-  const [activeTab, setActiveTab] = createSignal<CatalogTab>('items');
+  const [activeTab, setActiveTabRaw] = createSignal<CatalogTab>('items');
+  const setActiveTab = (next: CatalogTab) => {
+    if (next === activeTab()) return;
+    guardNavigation(() => setActiveTabRaw(next));
+  };
   const [data, { refetch }] = createResource(fetchCatalogData);
 
   onMount(() => {

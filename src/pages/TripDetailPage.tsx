@@ -51,6 +51,11 @@ import {
 } from '@/lib/offline-packs';
 import { outboxItems, syncVersion } from '@/lib/offline-sync';
 import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
+import {
   createExpense,
   listBudgetCategories,
   listExpenses,
@@ -251,21 +256,30 @@ export function TripDetailPage() {
     parseTripListSection(searchParams.section, searchParams.tab),
   );
   const setActiveTab = (next: TripWorkspaceTab) => {
-    setSearchParams({
-      tab: next === 'itinerary' ? undefined : next,
-      section: undefined,
+    if (next === activeTab()) return;
+    guardNavigation(() => {
+      setSearchParams({
+        tab: next === 'itinerary' ? undefined : next,
+        section: undefined,
+      });
     });
   };
   const setItinerarySection = (next: ItinerarySection) => {
-    setSearchParams({
-      tab: undefined,
-      section: next === 'overview' ? undefined : next,
+    if (next === activeItinerarySection() && activeTab() === 'itinerary') return;
+    guardNavigation(() => {
+      setSearchParams({
+        tab: undefined,
+        section: next === 'overview' ? undefined : next,
+      });
     });
   };
   const setListSection = (next: TripListSection) => {
-    setSearchParams({
-      tab: 'lists',
-      section: next === 'packing' ? undefined : next,
+    if (next === activeListSection() && activeTab() === 'lists') return;
+    guardNavigation(() => {
+      setSearchParams({
+        tab: 'lists',
+        section: next === 'packing' ? undefined : next,
+      });
     });
   };
   const [actionError, setActionError] = createSignal<string | null>(null);
@@ -377,18 +391,35 @@ export function TripDetailPage() {
     }
   };
 
+  const detailsDirtyTracker = createFormDirtyTracker(() => ({
+    name: editName(),
+    status: editStatus(),
+    start: editStart(),
+    end: editEnd(),
+    members: editMembers(),
+    notes: editNotes(),
+  }));
+
+  const closeEditDetails = () => {
+    setEditingDetails(false);
+    detailsDirtyTracker.clearBaseline();
+  };
+
   const openEditDetails = () => {
     const trip = data()?.trip;
     if (!trip) return;
-    setEditName(trip.name);
-    setEditStatus(trip.status);
-    setEditStart(trip.start ?? '');
-    setEditEnd(trip.end ?? '');
-    setEditMembers([...trip.members]);
-    setEditNotes(trip.notes);
-    setActionError(null);
-    setEditingDetails(true);
-    focusField(editNameInput);
+    guardNavigation(() => {
+      setEditName(trip.name);
+      setEditStatus(trip.status);
+      setEditStart(trip.start ?? '');
+      setEditEnd(trip.end ?? '');
+      setEditMembers([...trip.members]);
+      setEditNotes(trip.notes);
+      setActionError(null);
+      setEditingDetails(true);
+      detailsDirtyTracker.captureBaseline();
+      focusField(editNameInput);
+    });
   };
 
   const toggleEditMember = (userId: string) => {
@@ -402,16 +433,15 @@ export function TripDetailPage() {
     });
   };
 
-  const handleSaveDetails = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveDetails = async (): Promise<boolean> => {
     setActionError(null);
     if (!editName().trim()) {
       setActionError('Trip name is required.');
-      return;
+      return false;
     }
     if (editStart() && editEnd() && editEnd() < editStart()) {
       setActionError('Return date must be on or after departure date.');
-      return;
+      return false;
     }
     setSavingDetails(true);
     try {
@@ -423,14 +453,28 @@ export function TripDetailPage() {
         members: editMembers(),
         notes: editNotes().trim(),
       });
-      setEditingDetails(false);
+      closeEditDetails();
       await refetch();
+      return true;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to save trip details.');
+      return false;
     } finally {
       setSavingDetails(false);
     }
   };
+
+  const handleSaveDetails = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveDetails();
+  };
+
+  registerUnsavedForm({
+    label: () => 'Edit Trip Details',
+    isDirty: () => editingDetails() && detailsDirtyTracker.isDirty(),
+    save: saveDetails,
+    discard: closeEditDetails,
+  });
 
   const handleDeleteTrip = async () => {
     const trip = data()?.trip;
@@ -873,7 +917,7 @@ export function TripDetailPage() {
                       type="button"
                       class="btn btn-sm"
                       disabled={savingDetails() || deletingTrip()}
-                      onClick={() => setEditingDetails(false)}
+                      onClick={() => closeEditDetails()}
                     >
                       Cancel
                     </button>

@@ -1,4 +1,4 @@
-import { A, type RouteSectionProps } from '@solidjs/router';
+import { A, useBeforeLeave, type RouteSectionProps } from '@solidjs/router';
 import {
   ClipboardList,
   Compass,
@@ -10,12 +10,18 @@ import {
   PanelLeftOpen,
   Settings,
 } from 'lucide-solid';
-import { For, Show, createSignal, onMount } from 'solid-js';
+import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { createOnlineStatus } from '@/lib/network';
 import { initOfflineRuntime } from '@/lib/offline-sync';
 import { currentUser, isAuthenticated, signOut } from '@/lib/pocketbase';
+import {
+  guardNavigation,
+  hasDirtyForm,
+  isBypassingUnsavedGuard,
+} from '@/lib/unsaved-guard';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
+import { UnsavedChangesDialog } from '@/components/UnsavedChangesDialog';
 
 const NAV_ITEMS = [
   { href: '/trips', label: 'Trips', icon: Compass },
@@ -30,6 +36,21 @@ export function AppShell(props: RouteSectionProps) {
 
   onMount(() => {
     initOfflineRuntime();
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasDirtyForm()) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    onCleanup(() => window.removeEventListener('beforeunload', handleBeforeUnload));
+  });
+
+  useBeforeLeave((e) => {
+    if (e.defaultPrevented || isBypassingUnsavedGuard()) return;
+    if (hasDirtyForm()) {
+      e.preventDefault();
+      guardNavigation(() => e.retry(true));
+    }
   });
 
   return (
@@ -139,6 +160,7 @@ export function AppShell(props: RouteSectionProps) {
       </div>
 
       <PwaUpdatePrompt />
+      <UnsavedChangesDialog />
     </div>
   );
 }

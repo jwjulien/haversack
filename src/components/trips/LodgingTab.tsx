@@ -41,6 +41,11 @@ import {
 import { focusField } from '@/lib/focus';
 import { createLodging, deleteLodging, updateLodging } from '@/lib/pb-logistics';
 import type { TripRecord } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface LodgingPrefill {
   check_in?: string;
@@ -174,29 +179,58 @@ export function LodgingTab(props: LodgingTabProps) {
     return map;
   });
 
-  const openNewLodging = (prefill?: LodgingPrefill) => {
+  const lodgingDirty = createFormDirtyTracker(() => ({
+    name: lName(),
+    spot: lSpot(),
+    dest: lDest(),
+    kind: lKind(),
+    status: lStatus(),
+    checkIn: lCheckIn(),
+    checkOut: lCheckOut(),
+    checkInTime: lCheckInTime(),
+    checkOutTime: lCheckOutTime(),
+    address: lAddress(),
+    conf: lConf(),
+    url: lUrl(),
+    coords: lCoords(),
+    cost: lCost(),
+    currency: lCurrency(),
+    attrs: lAttrs(),
+    notes: lNotes(),
+  }));
+
+  const closeLodgingForm = () => {
+    setShowLodgingForm(false);
     setEditingLodgingId(null);
-    setLName('');
-    setLSpot('');
-    setLDest(props.trip.destinations[0] ?? '');
-    setLKind('hotel');
-    setLStatus('planned');
-    setLCheckIn(prefill?.check_in ?? props.trip.start ?? '');
-    setLCheckOut(prefill?.check_out ?? props.trip.end ?? '');
-    setLCheckInTime('');
-    setLCheckOutTime('');
-    setLAddress('');
-    setLConf('');
-    setLUrl('');
-    setLCoords('');
-    setLCost('');
-    setLCurrency(homeCurrency());
-    setLAttrs([]);
-    setLNotes('');
-    setShowLodgingCoords(false);
-    setError(null);
-    setShowLodgingForm(true);
-    focusField(lodgingNameInput);
+    lodgingDirty.clearBaseline();
+  };
+
+  const openNewLodging = (prefill?: LodgingPrefill) => {
+    guardNavigation(() => {
+      setEditingLodgingId(null);
+      setLName('');
+      setLSpot('');
+      setLDest(props.trip.destinations[0] ?? '');
+      setLKind('hotel');
+      setLStatus('planned');
+      setLCheckIn(prefill?.check_in ?? props.trip.start ?? '');
+      setLCheckOut(prefill?.check_out ?? props.trip.end ?? '');
+      setLCheckInTime('');
+      setLCheckOutTime('');
+      setLAddress('');
+      setLConf('');
+      setLUrl('');
+      setLCoords('');
+      setLCost('');
+      setLCurrency(homeCurrency());
+      setLAttrs([]);
+      setLNotes('');
+      setShowLodgingCoords(false);
+      setError(null);
+      setShowLodgingForm(true);
+      lodgingDirty.captureBaseline();
+      focusField(lodgingNameInput);
+    });
   };
 
   createEffect(() => {
@@ -208,32 +242,35 @@ export function LodgingTab(props: LodgingTabProps) {
   });
 
   const openEditLodging = (l: Lodging) => {
-    setEditingLodgingId(l.id);
-    setLName(l.name);
-    setLSpot(l.spot ?? '');
-    setLDest(l.destination ?? '');
-    setLKind(l.kind);
-    setLStatus(l.status);
-    setLCheckIn(l.check_in);
-    setLCheckOut(l.check_out);
-    setLCheckInTime(l.check_in_time ?? '');
-    setLCheckOutTime(l.check_out_time ?? '');
-    setLAddress(l.address);
-    setLConf(l.confirmation_number);
-    setLUrl(l.url);
-    setLCoords(
-      l.latitude !== null && l.longitude !== null
-        ? `${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)}`
-        : '',
-    );
-    setLCost(l.estimated_cost !== null ? l.estimated_cost.toFixed(2) : '');
-    setLCurrency(normalizeCurrency(l.currency, homeCurrency()));
-    setLAttrs(Object.entries(l.attributes ?? {}).map(([key, value]) => ({ key, value })));
-    setLNotes(l.notes);
-    setShowLodgingCoords(l.latitude !== null && l.longitude !== null);
-    setError(null);
-    setShowLodgingForm(true);
-    focusField(lodgingNameInput);
+    guardNavigation(() => {
+      setEditingLodgingId(l.id);
+      setLName(l.name);
+      setLSpot(l.spot ?? '');
+      setLDest(l.destination ?? '');
+      setLKind(l.kind);
+      setLStatus(l.status);
+      setLCheckIn(l.check_in);
+      setLCheckOut(l.check_out);
+      setLCheckInTime(l.check_in_time ?? '');
+      setLCheckOutTime(l.check_out_time ?? '');
+      setLAddress(l.address);
+      setLConf(l.confirmation_number);
+      setLUrl(l.url);
+      setLCoords(
+        l.latitude !== null && l.longitude !== null
+          ? `${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)}`
+          : '',
+      );
+      setLCost(l.estimated_cost !== null ? l.estimated_cost.toFixed(2) : '');
+      setLCurrency(normalizeCurrency(l.currency, homeCurrency()));
+      setLAttrs(Object.entries(l.attributes ?? {}).map(([key, value]) => ({ key, value })));
+      setLNotes(l.notes);
+      setShowLodgingCoords(l.latitude !== null && l.longitude !== null);
+      setError(null);
+      setShowLodgingForm(true);
+      lodgingDirty.captureBaseline();
+      focusField(lodgingNameInput);
+    });
   };
 
   const handleSpotSelectForLodging = (spotId: string) => {
@@ -255,16 +292,19 @@ export function LodgingTab(props: LodgingTabProps) {
     }
   };
 
-  const handleSaveLodging = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveLodging = async (): Promise<boolean> => {
     setError(null);
+    if (!lName().trim()) {
+      setError('Lodging name is required.');
+      return false;
+    }
     let latitude: number | null = null;
     let longitude: number | null = null;
     if (lCoords().trim()) {
       const parsed = parseCoordinatePair(lCoords());
       if (!parsed) {
         setError('Lodging coordinates must be a valid "lat, lng" pair.');
-        return;
+        return false;
       }
       latitude = parsed.latitude;
       longitude = parsed.longitude;
@@ -274,7 +314,7 @@ export function LodgingTab(props: LodgingTabProps) {
     const estimatedCost = rawCost ? parseMoneyInput(rawCost) : null;
     if (estimatedCost !== null && (!Number.isFinite(estimatedCost) || estimatedCost < 0)) {
       setError('Estimated cost must be a valid non-negative number.');
-      return;
+      return false;
     }
 
     setBusy(true);
@@ -312,15 +352,28 @@ export function LodgingTab(props: LodgingTabProps) {
       } else {
         await createLodging({ trip: props.trip.id, ...payload });
       }
-      setShowLodgingForm(false);
-      setEditingLodgingId(null);
+      closeLodgingForm();
       await props.onRefresh();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save lodging.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveLodging = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveLodging();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingLodgingId() ? 'Edit Lodging' : 'New Lodging Stay'),
+    isDirty: () => showLodgingForm() && lodgingDirty.isDirty(),
+    save: saveLodging,
+    discard: closeLodgingForm,
+  });
 
   const handleDeleteLodging = async () => {
     const id = editingLodgingId();
@@ -330,8 +383,7 @@ export function LodgingTab(props: LodgingTabProps) {
     setBusy(true);
     try {
       await deleteLodging(id);
-      setShowLodgingForm(false);
-      setEditingLodgingId(null);
+      closeLodgingForm();
       await props.onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete lodging.');
@@ -401,99 +453,8 @@ export function LodgingTab(props: LodgingTabProps) {
     }
   };
 
-  return (
-    <div class="tab-panel">
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert">
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={coverage().totalNights > 0}>
-        <div class="readiness-list">
-          <Show
-            when={
-              coverage().uncoveredNights.length === 0 &&
-              coverage().overlappingNights.length === 0
-            }
-            fallback={
-              <>
-                <For each={coverage().uncoveredRanges}>
-                  {(range) => (
-                    <div class="readiness-item readiness-warn">
-                      <div class="readiness-text">
-                        <AlertTriangle size={15} aria-hidden="true" />
-                        <span>
-                          <strong>
-                            {range.nights} night{range.nights === 1 ? '' : 's'}
-                          </strong>{' '}
-                          without lodging ({range.start} → {range.end})
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        onClick={() =>
-                          openNewLodging({ check_in: range.start, check_out: range.end })
-                        }
-                      >
-                        <Plus size={13} />
-                        Add Lodging
-                      </button>
-                    </div>
-                  )}
-                </For>
-                <For each={coverage().overlappingNights}>
-                  {(ov) => (
-                    <div class="readiness-item readiness-danger">
-                      <div class="readiness-text">
-                        <AlertTriangle size={15} aria-hidden="true" />
-                        <span>
-                          Overlapping lodging on <strong>{ov.date}</strong>:{' '}
-                          {ov.lodgings.map((l) => l.name).join(' & ')}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </For>
-              </>
-            }
-          >
-            <div class="readiness-item readiness-ok">
-              <div class="readiness-text">
-                <CheckCircle2 size={15} aria-hidden="true" />
-                <span>
-                  All <strong>{coverage().totalNights}</strong> trip nights covered by lodging
-                </span>
-              </div>
-            </div>
-          </Show>
-        </div>
-      </Show>
-
-      <div class="card editor-card">
-        <div class="toolbar">
-          <h3 class="card-title" style={{ margin: 0 }}>
-            Lodging ({sortedLodgings().length})
-          </h3>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            onClick={() =>
-              showLodgingForm() && !editingLodgingId()
-                ? setShowLodgingForm(false)
-                : openNewLodging()
-            }
-          >
-            <Plus size={14} />
-            Add Lodging
-          </button>
-        </div>
-
-        <Show when={showLodgingForm()}>
-          <form class="spot-picker-drawer" onSubmit={handleSaveLodging}>
+  const renderLodgingForm = (inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "spot-picker-drawer"} onSubmit={handleSaveLodging}>
             <div class="section-label">
               {editingLodgingId() ? 'Edit Lodging' : 'New Lodging Stay'}
             </div>
@@ -811,8 +772,7 @@ export function LodgingTab(props: LodgingTabProps) {
                   type="button"
                   class="btn btn-sm"
                   onClick={() => {
-                    setShowLodgingForm(false);
-                    setEditingLodgingId(null);
+                    closeLodgingForm();
                   }}
                 >
                   Cancel
@@ -823,7 +783,100 @@ export function LodgingTab(props: LodgingTabProps) {
               </div>
             </div>
           </form>
-        </Show>
+  );
+
+  return (
+    <div class="tab-panel">
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
+      </Show>
+
+      <Show when={coverage().totalNights > 0}>
+        <div class="readiness-list">
+          <Show
+            when={
+              coverage().uncoveredNights.length === 0 &&
+              coverage().overlappingNights.length === 0
+            }
+            fallback={
+              <>
+                <For each={coverage().uncoveredRanges}>
+                  {(range) => (
+                    <div class="readiness-item readiness-warn">
+                      <div class="readiness-text">
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>
+                          <strong>
+                            {range.nights} night{range.nights === 1 ? '' : 's'}
+                          </strong>{' '}
+                          without lodging ({range.start} → {range.end})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        onClick={() =>
+                          openNewLodging({ check_in: range.start, check_out: range.end })
+                        }
+                      >
+                        <Plus size={13} />
+                        Add Lodging
+                      </button>
+                    </div>
+                  )}
+                </For>
+                <For each={coverage().overlappingNights}>
+                  {(ov) => (
+                    <div class="readiness-item readiness-danger">
+                      <div class="readiness-text">
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>
+                          Overlapping lodging on <strong>{ov.date}</strong>:{' '}
+                          {ov.lodgings.map((l) => l.name).join(' & ')}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </For>
+              </>
+            }
+          >
+            <div class="readiness-item readiness-ok">
+              <div class="readiness-text">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>
+                  All <strong>{coverage().totalNights}</strong> trip nights covered by lodging
+                </span>
+              </div>
+            </div>
+          </Show>
+        </div>
+      </Show>
+
+      <div class="card editor-card">
+        <div class="toolbar">
+          <h3 class="card-title" style={{ margin: 0 }}>
+            Lodging ({sortedLodgings().length})
+          </h3>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onClick={() =>
+              showLodgingForm() && !editingLodgingId()
+                ? closeLodgingForm()
+                : openNewLodging()
+            }
+          >
+            <Plus size={14} />
+            Add Lodging
+          </button>
+        </div>
+
+        <Show when={showLodgingForm() && !editingLodgingId()}>{renderLodgingForm(false)}</Show>
 
         <Show
           when={sortedLodgings().length > 0}
@@ -863,6 +916,7 @@ export function LodgingTab(props: LodgingTabProps) {
                   return roundCents(l.estimated_cost - dep);
                 };
                 return (
+                  <Show when={showLodgingForm() && editingLodgingId() === l.id} fallback={
                   <div class="visit-row">
                     <div class="visit-row-header">
                       <div class="list-row-main" style={{ flex: 1 }}>
@@ -1105,6 +1159,7 @@ export function LodgingTab(props: LodgingTabProps) {
                       <MarkdownContent content={l.notes} class="visit-row-notes" />
                     </Show>
                   </div>
+                  }>{renderLodgingForm(true)}</Show>
                 );
               }}
             </For>

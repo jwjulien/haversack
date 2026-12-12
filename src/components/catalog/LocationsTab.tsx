@@ -3,6 +3,11 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { CatalogCommand } from '@/commands';
 import type { Location } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 import { formatLocationPath } from './LocationSelect';
 
 export interface LocationsTabProps {
@@ -94,36 +99,57 @@ export function LocationsTab(props: LocationsTabProps) {
   const expandAll = () => setCollapsedIds(new Set<string>());
   const collapseAll = () => setCollapsedIds(new Set(treeData().parentIds));
 
-  const openCreate = (parentId: string | null = null) => {
-    if (parentId && collapsedIds().has(parentId)) {
-      setCollapsedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(parentId);
-        return next;
-      });
-    }
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    parent: parent(),
+    sortOrder: sortOrder(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setParent(parentId);
-    setSortOrder(0);
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = (parentId: string | null = null) => {
+    guardNavigation(() => {
+      if (parentId && collapsedIds().has(parentId)) {
+        setCollapsedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(parentId);
+          return next;
+        });
+      }
+      setEditingId(null);
+      setName('');
+      setParent(parentId);
+      setSortOrder(0);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (loc: Location) => {
-    setEditingId(loc.id);
-    setName(loc.name);
-    setParent(loc.parent);
-    setSortOrder(loc.sort_order);
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      setEditingId(loc.id);
+      setName(loc.name);
+      setParent(loc.parent);
+      setSortOrder(loc.sort_order);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveLocation = async (): Promise<boolean> => {
     setError(null);
+    if (!name().trim()) {
+      setError('Location name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const id = editingId();
@@ -149,13 +175,27 @@ export function LocationsTab(props: LocationsTabProps) {
           summary: `Create location "${name().trim()}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save location.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveLocation();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Location' : 'New Location'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveLocation,
+    discard: closeForm,
+  });
 
   const handleDelete = async (loc: Location) => {
     setError(null);
@@ -172,6 +212,63 @@ export function LocationsTab(props: LocationsTabProps) {
       setBusy(false);
     }
   };
+
+  const renderForm = (inline: boolean) => (
+    <form class={inline ? 'inline-edit-form' : 'card editor-card'} onSubmit={handleSubmit}>
+      <h3 class="card-title">{editingId() ? 'Edit Location' : 'New Location'}</h3>
+      <div class="editor-grid">
+        <div class="field">
+          <label for="loc-name">Name</label>
+          <input
+            ref={(el) => {
+              nameInput = el;
+              focusField(el);
+            }}
+            id="loc-name"
+            type="text"
+            required
+            placeholder="e.g. Truck, Back Seat, Bathroom Cabinet"
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+        </div>
+
+        <div class="field">
+          <label for="loc-parent">Parent Location</label>
+          <select
+            id="loc-parent"
+            class="select-input"
+            value={parent() ?? ''}
+            onChange={(e) => setParent(e.currentTarget.value || null)}
+          >
+            <option value="">None (Root location)</option>
+            <For each={props.locations}>
+              {(loc) => <option value={loc.id}>{formatLocationPath(loc.id, byId())}</option>}
+            </For>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="loc-order">Sort Order</label>
+          <input
+            id="loc-order"
+            type="number"
+            value={sortOrder()}
+            onInput={(e) => setSortOrder(Number(e.currentTarget.value) || 0)}
+          />
+        </div>
+      </div>
+
+      <div class="editor-actions">
+        <button type="button" class="btn btn-sm" onClick={closeForm}>
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+          {busy() ? 'Saving…' : 'Save Location'}
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -203,64 +300,7 @@ export function LocationsTab(props: LocationsTabProps) {
         )}
       </Show>
 
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
-          <h3 class="card-title">{editingId() ? 'Edit Location' : 'New Location'}</h3>
-          <div class="editor-grid">
-            <div class="field">
-              <label for="loc-name">Name</label>
-              <input
-                ref={(el) => {
-                  nameInput = el;
-                  focusField(el);
-                }}
-                id="loc-name"
-                type="text"
-                required
-                placeholder="e.g. Truck, Back Seat, Bathroom Cabinet"
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="field">
-              <label for="loc-parent">Parent Location</label>
-              <select
-                id="loc-parent"
-                class="select-input"
-                value={parent() ?? ''}
-                onChange={(e) => setParent(e.currentTarget.value || null)}
-              >
-                <option value="">None (Root location)</option>
-                <For each={props.locations}>
-                  {(loc) => (
-                    <option value={loc.id}>{formatLocationPath(loc.id, byId())}</option>
-                  )}
-                </For>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="loc-order">Sort Order</label>
-              <input
-                id="loc-order"
-                type="number"
-                value={sortOrder()}
-                onInput={(e) => setSortOrder(Number(e.currentTarget.value) || 0)}
-              />
-            </div>
-          </div>
-
-          <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Saving…' : 'Save Location'}
-            </button>
-          </div>
-        </form>
-      </Show>
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={treeData().rows.length > 0}
@@ -275,75 +315,80 @@ export function LocationsTab(props: LocationsTabProps) {
             {({ location, depth, childCount, descendantCount }) => {
               const isCollapsed = () => collapsedIds().has(location.id);
               return (
-                <div class="list-row" style={{ 'padding-left': `${12 + depth * 24}px` }}>
-                  <div class="list-row-title-line" style={{ 'min-width': 0, flex: 1 }}>
-                    <Show
-                      when={childCount > 0}
-                      fallback={<span style={{ width: '36px', 'flex-shrink': 0 }} />}
-                    >
-                      <button
-                        type="button"
-                        class="icon-btn"
-                        aria-label={
-                          isCollapsed()
-                            ? `Expand ${location.name}`
-                            : `Collapse ${location.name}`
-                        }
-                        aria-expanded={!isCollapsed()}
-                        onClick={() => toggleCollapse(location.id)}
-                      >
-                        <Show when={isCollapsed()} fallback={<ChevronDown size={16} />}>
-                          <ChevronRight size={16} />
+                <Show
+                  when={showForm() && editingId() === location.id}
+                  fallback={
+                    <div class="list-row" style={{ 'padding-left': `${12 + depth * 24}px` }}>
+                      <div class="list-row-title-line" style={{ 'min-width': 0, flex: 1 }}>
+                        <Show
+                          when={childCount > 0}
+                          fallback={<span style={{ width: '36px', 'flex-shrink': 0 }} />}
+                        >
+                          <button
+                            type="button"
+                            class="icon-btn"
+                            aria-label={
+                              isCollapsed()
+                                ? `Expand ${location.name}`
+                                : `Collapse ${location.name}`
+                            }
+                            aria-expanded={!isCollapsed()}
+                            onClick={() => toggleCollapse(location.id)}
+                          >
+                            <Show when={isCollapsed()} fallback={<ChevronDown size={16} />}>
+                              <ChevronRight size={16} />
+                            </Show>
+                          </button>
                         </Show>
-                      </button>
-                    </Show>
 
-                    <div class="list-row-main">
-                      <div class="list-row-title-line">
-                        <span class="list-row-title">{location.name}</span>
-                        <Show when={childCount > 0 && isCollapsed()}>
-                          <span class="pill">
-                            {descendantCount} nested
-                          </span>
-                        </Show>
+                        <div class="list-row-main">
+                          <div class="list-row-title-line">
+                            <span class="list-row-title">{location.name}</span>
+                            <Show when={childCount > 0 && isCollapsed()}>
+                              <span class="pill">{descendantCount} nested</span>
+                            </Show>
+                          </div>
+                          <div class="list-row-sub">
+                            {depth > 0 ? formatLocationPath(location.id, byId()) : 'Root'} · Order{' '}
+                            {location.sort_order}
+                          </div>
+                        </div>
                       </div>
-                      <div class="list-row-sub">
-                        {depth > 0 ? formatLocationPath(location.id, byId()) : 'Root'} · Order{' '}
-                        {location.sort_order}
+                      <div class="list-row-actions">
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          title="Add child location"
+                          aria-label={`Add child under ${location.name}`}
+                          onClick={() => openCreate(location.id)}
+                        >
+                          <FolderPlus size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          title="Edit location"
+                          aria-label={`Edit ${location.name}`}
+                          onClick={() => openEdit(location)}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          title="Delete location"
+                          aria-label={`Delete ${location.name}`}
+                          disabled={busy()}
+                          onClick={() => handleDelete(location)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </div>
-                  </div>
-                  <div class="list-row-actions">
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      title="Add child location"
-                      aria-label={`Add child under ${location.name}`}
-                      onClick={() => openCreate(location.id)}
-                    >
-                      <FolderPlus size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      title="Edit location"
-                      aria-label={`Edit ${location.name}`}
-                      onClick={() => openEdit(location)}
-                    >
-                      <Pencil size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      title="Delete location"
-                      aria-label={`Delete ${location.name}`}
-                      disabled={busy()}
-                      onClick={() => handleDelete(location)}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
+                  }
+                >
+                  {renderForm(true)}
+                </Show>
               );
             }}
           </For>

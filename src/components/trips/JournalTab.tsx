@@ -25,6 +25,11 @@ import {
 } from '@/lib/pb-journal';
 import { updateVisit } from '@/lib/pb-places';
 import { updateTrip, type TripRecord } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface JournalTabProps {
   trip: TripRecord;
@@ -97,30 +102,48 @@ export function JournalTab(props: JournalTabProps) {
     props.photos.filter((p) => !p.visit && !p.journal_entry),
   );
 
-  const openNewNote = (defaultDate?: string | null) => {
+  const noteDirty = createFormDirtyTracker(() => ({
+    date: noteDate(),
+    time: noteTime(),
+    title: noteTitle(),
+    body: noteBody(),
+  }));
+
+  const closeNoteForm = () => {
+    setShowNoteForm(false);
     setEditingEntryId(null);
-    setNoteDate(defaultDate || props.trip.start || new Date().toISOString().slice(0, 10));
-    setNoteTime('');
-    setNoteTitle('');
-    setNoteBody('');
-    setError(null);
-    setShowNoteForm(true);
-    focusField(titleInput);
+    noteDirty.clearBaseline();
+  };
+
+  const openNewNote = (defaultDate?: string | null) => {
+    guardNavigation(() => {
+      setEditingEntryId(null);
+      setNoteDate(defaultDate || props.trip.start || new Date().toISOString().slice(0, 10));
+      setNoteTime('');
+      setNoteTitle('');
+      setNoteBody('');
+      setError(null);
+      setShowNoteForm(true);
+      noteDirty.captureBaseline();
+      focusField(titleInput);
+    });
   };
 
   const openEditNote = (entry: JournalEntry) => {
-    setEditingEntryId(entry.id);
-    setNoteDate(entry.date);
-    setNoteTime(entry.time ?? '');
-    setNoteTitle(entry.title);
-    setNoteBody(entry.body);
-    setError(null);
-    setShowNoteForm(true);
-    focusField(titleInput);
+    guardNavigation(() => {
+      setEditingEntryId(entry.id);
+      setNoteDate(entry.date);
+      setNoteTime(entry.time ?? '');
+      setNoteTitle(entry.title);
+      setNoteBody(entry.body);
+      setError(null);
+      setShowNoteForm(true);
+      noteDirty.captureBaseline();
+      focusField(titleInput);
+    });
   };
 
-  const handleSaveNote = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveNote = async (): Promise<boolean> => {
     setError(null);
     setBusy(true);
     const offline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -156,16 +179,30 @@ export function JournalTab(props: JournalTabProps) {
           body: noteBody().trim(),
         });
       }
-      setShowNoteForm(false);
+      closeNoteForm();
       if (!offline) {
         await props.onRefresh();
       }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save journal entry.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveNote = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveNote();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingEntryId() ? 'Edit Journal Note' : 'New Journal Note'),
+    isDirty: () => showNoteForm() && noteDirty.isDirty(),
+    save: saveNote,
+    discard: closeNoteForm,
+  });
 
   const handleDeleteNote = async (entry: JournalEntry) => {
     setError(null);
@@ -216,6 +253,71 @@ export function JournalTab(props: JournalTabProps) {
       setBusy(false);
     }
   };
+
+  const renderNoteForm = (inline: boolean) => (
+    <form
+      class={inline ? 'inline-edit-form' : 'card editor-card'}
+      onSubmit={handleSaveNote}
+    >
+      <h3 class="card-title">{editingEntryId() ? 'Edit Journal Note' : 'New Journal Note'}</h3>
+      <div class="editor-grid">
+        <div class="field">
+          <label for="je-title">Headline (optional)</label>
+          <input
+            ref={(el) => {
+              titleInput = el;
+              focusField(el);
+            }}
+            id="je-title"
+            type="text"
+            placeholder="e.g. Driving through Glen Coe, Flat tire"
+            value={noteTitle()}
+            onInput={(e) => setNoteTitle(e.currentTarget.value)}
+          />
+        </div>
+        <div class="field">
+          <label for="je-date">Date</label>
+          <input
+            id="je-date"
+            type="date"
+            required
+            value={noteDate()}
+            onInput={(e) => setNoteDate(e.currentTarget.value)}
+          />
+        </div>
+        <div class="field">
+          <label for="je-time">Time (optional)</label>
+          <input
+            id="je-time"
+            type="text"
+            placeholder="e.g. 14:15"
+            value={noteTime()}
+            onInput={(e) => setNoteTime(e.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="je-body">Journal Entry</label>
+        <textarea
+          id="je-body"
+          class="textarea-input"
+          rows={4}
+          required
+          placeholder="Write what happened, weather, road stories, or reflections…"
+          value={noteBody()}
+          onInput={(e) => setNoteBody(e.currentTarget.value)}
+        />
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="btn btn-sm" onClick={closeNoteForm}>
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+          {busy() ? 'Saving…' : 'Save Note'}
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -302,70 +404,8 @@ export function JournalTab(props: JournalTabProps) {
         </div>
       </div>
 
-      {/* Add / Edit Journal Entry Form */}
-      <Show when={showNoteForm()}>
-        <form class="card editor-card" onSubmit={handleSaveNote}>
-          <h3 class="card-title">
-            {editingEntryId() ? 'Edit Journal Note' : 'New Journal Note'}
-          </h3>
-          <div class="editor-grid">
-            <div class="field">
-              <label for="je-title">Headline (optional)</label>
-              <input
-                ref={(el) => {
-                  titleInput = el;
-                  focusField(el);
-                }}
-                id="je-title"
-                type="text"
-                placeholder="e.g. Driving through Glen Coe, Flat tire"
-                value={noteTitle()}
-                onInput={(e) => setNoteTitle(e.currentTarget.value)}
-              />
-            </div>
-            <div class="field">
-              <label for="je-date">Date</label>
-              <input
-                id="je-date"
-                type="date"
-                required
-                value={noteDate()}
-                onInput={(e) => setNoteDate(e.currentTarget.value)}
-              />
-            </div>
-            <div class="field">
-              <label for="je-time">Time (optional)</label>
-              <input
-                id="je-time"
-                type="text"
-                placeholder="e.g. 14:15"
-                value={noteTime()}
-                onInput={(e) => setNoteTime(e.currentTarget.value)}
-              />
-            </div>
-          </div>
-          <div class="field">
-            <label for="je-body">Journal Entry</label>
-            <textarea
-              id="je-body"
-              class="textarea-input"
-              rows={4}
-              required
-              placeholder="Write what happened, weather, road stories, or reflections…"
-              value={noteBody()}
-              onInput={(e) => setNoteBody(e.currentTarget.value)}
-            />
-          </div>
-          <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowNoteForm(false)}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Saving…' : 'Save Note'}
-            </button>
-          </div>
-        </form>
-      </Show>
+      {/* Add New Journal Entry Form (Edit renders inline on the card) */}
+      <Show when={showNoteForm() && !editingEntryId()}>{renderNoteForm(false)}</Show>
 
       {/* Day-by-day Timeline */}
       <Show
@@ -619,54 +659,61 @@ export function JournalTab(props: JournalTabProps) {
                               const authorName = () =>
                                 entry.author ? props.usersById.get(entry.author)?.name : null;
                               return (
-                                <article class="timeline-card timeline-journal">
-                                  <div class="toolbar">
-                                    <div class="list-row-title-line">
-                                      <BookOpen size={15} class="kind-icon" aria-hidden="true" />
-                                      <strong>{entry.title || 'Journal Note'}</strong>
-                                      <Show when={entry.time}>
-                                        <span class="pill">{entry.time}</span>
-                                      </Show>
-                                      <Show when={authorName()}>
-                                        {(name) => <span class="pill">{name()}</span>}
-                                      </Show>
-                                      <Show when={props.pendingIds?.has(entry.id)}>
-                                        <span class="pending-sync-badge">Pending sync</span>
-                                      </Show>
-                                    </div>
-                                    <div class="list-row-actions">
-                                      <button
-                                        type="button"
-                                        class="icon-btn"
-                                        title="Edit note"
-                                        onClick={() => openEditNote(entry)}
-                                      >
-                                        <Pencil size={14} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        class="icon-btn"
-                                        title="Delete note"
-                                        disabled={busy()}
-                                        onClick={() => void handleDeleteNote(entry)}
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    </div>
-                                  </div>
+                                <Show
+                                  when={showNoteForm() && editingEntryId() === entry.id}
+                                  fallback={
+                                    <article class="timeline-card timeline-journal">
+                                      <div class="toolbar">
+                                        <div class="list-row-title-line">
+                                          <BookOpen size={15} class="kind-icon" aria-hidden="true" />
+                                          <strong>{entry.title || 'Journal Note'}</strong>
+                                          <Show when={entry.time}>
+                                            <span class="pill">{entry.time}</span>
+                                          </Show>
+                                          <Show when={authorName()}>
+                                            {(name) => <span class="pill">{name()}</span>}
+                                          </Show>
+                                          <Show when={props.pendingIds?.has(entry.id)}>
+                                            <span class="pending-sync-badge">Pending sync</span>
+                                          </Show>
+                                        </div>
+                                        <div class="list-row-actions">
+                                          <button
+                                            type="button"
+                                            class="icon-btn"
+                                            title="Edit note"
+                                            onClick={() => openEditNote(entry)}
+                                          >
+                                            <Pencil size={14} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            class="icon-btn"
+                                            title="Delete note"
+                                            disabled={busy()}
+                                            onClick={() => void handleDeleteNote(entry)}
+                                          >
+                                            <Trash2 size={14} />
+                                          </button>
+                                        </div>
+                                      </div>
 
-                                  <MarkdownContent content={entry.body} />
+                                      <MarkdownContent content={entry.body} />
 
-                                  <PhotoStrip
-                                    photos={entryPhotos()}
-                                    fileToken={props.fileToken}
-                                    uploadTarget={{
-                                      tripId: props.trip.id,
-                                      journalEntryId: entry.id,
-                                    }}
-                                    onChanged={props.onRefresh}
-                                  />
-                                </article>
+                                      <PhotoStrip
+                                        photos={entryPhotos()}
+                                        fileToken={props.fileToken}
+                                        uploadTarget={{
+                                          tripId: props.trip.id,
+                                          journalEntryId: entry.id,
+                                        }}
+                                        onChanged={props.onRefresh}
+                                      />
+                                    </article>
+                                  }
+                                >
+                                  {renderNoteForm(true)}
+                                </Show>
                               );
                             })()}
                           </Match>

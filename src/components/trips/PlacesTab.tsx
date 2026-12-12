@@ -40,6 +40,11 @@ import {
   updateVisit,
 } from '@/lib/pb-places';
 import { updateTrip, type TripRecord } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface PlacesTabProps {
   trip: TripRecord;
@@ -292,22 +297,54 @@ export function PlacesTab(props: PlacesTabProps) {
     }
   };
 
-  const openVisitDetails = (v: Visit) => {
-    setEditingVisitId(v.id);
-    setVisitDate(v.date ?? '');
-    setVisitTime(v.time ?? '');
-    setVisitNotes(v.notes);
+  const visitDirty = createFormDirtyTracker(() => ({
+    date: visitDate(),
+    time: visitTime(),
+    notes: visitNotes(),
+  }));
+
+  const closeVisitDetails = () => {
+    setEditingVisitId(null);
+    visitDirty.clearBaseline();
   };
 
-  const saveVisitDetails = async (v: Visit, e: SubmitEvent) => {
-    e.preventDefault();
+  const openVisitDetails = (v: Visit) => {
+    guardNavigation(() => {
+      setEditingVisitId(v.id);
+      setVisitDate(v.date ?? '');
+      setVisitTime(v.time ?? '');
+      setVisitNotes(v.notes);
+      visitDirty.captureBaseline();
+    });
+  };
+
+  const saveVisitDetailsFor = async (v: Visit): Promise<boolean> => {
     await handlePatchVisit(v, {
       date: visitDate() || null,
       time: visitTime().trim() || null,
       notes: visitNotes().trim(),
     });
-    setEditingVisitId(null);
+    if (error()) return false;
+    closeVisitDetails();
+    return true;
   };
+
+  const saveVisitDetails = async (v: Visit, e: SubmitEvent) => {
+    e.preventDefault();
+    await saveVisitDetailsFor(v);
+  };
+
+  registerUnsavedForm({
+    label: () => 'Visit Details',
+    isDirty: () => editingVisitId() !== null && visitDirty.isDirty(),
+    save: async () => {
+      const id = editingVisitId();
+      const v = id ? tripVisits().find((item) => item.id === id) : undefined;
+      if (!v) return true;
+      return saveVisitDetailsFor(v);
+    },
+    discard: closeVisitDetails,
+  });
 
   return (
     <div class="tab-panel">
@@ -673,7 +710,7 @@ export function PlacesTab(props: PlacesTabProps) {
                         class="btn btn-sm"
                         onClick={() =>
                           editingVisitId() === visit.id
-                            ? setEditingVisitId(null)
+                            ? guardNavigation(closeVisitDetails)
                             : openVisitDetails(visit)
                         }
                       >

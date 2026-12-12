@@ -2694,3 +2694,77 @@ input:focus-visible {
   font-size: 0.78rem;
   color: var(--danger, #e05a47);
 }
+
+/* ── Inline Edit Forms & Unsaved-Changes Dialog ───────────────────────────── */
+
+.inline-edit-form {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-primary);
+  background: var(--bg-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.list-stack > .inline-edit-form {
+  border-radius: 0;
+  border-left: 3px solid var(--accent-primary);
+  border-right: none;
+  border-top: none;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.list-stack > .inline-edit-form:last-child {
+  border-bottom: none;
+}
+
+.unsaved-dialog {
+  width: min(460px, 92vw);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.unsaved-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.unsaved-dialog-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: rgba(217, 155, 42, 0.16);
+  color: #e6b450;
+  border: 1px solid rgba(217, 155, 42, 0.35);
+}
+
+.unsaved-dialog-body {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.unsaved-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.unsaved-dialog-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

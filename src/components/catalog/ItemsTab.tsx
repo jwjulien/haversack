@@ -20,6 +20,11 @@ import {
   type Setup,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 import { LocationSelect, formatLocationPath } from './LocationSelect';
 
 export interface ItemsTabProps {
@@ -185,57 +190,82 @@ export function ItemsTab(props: ItemsTabProps) {
     return itemsById().get(ref.id)?.name ?? 'Container';
   };
 
-  const openCreate = (initialDefaultLocation: LocationRef | null = null) => {
-    if (
-      initialDefaultLocation?.kind === 'item' &&
-      collapsedIds().has(initialDefaultLocation.id)
-    ) {
-      setCollapsedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(initialDefaultLocation.id);
-        return next;
-      });
-    }
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    isContainer: isContainer(),
+    qtyExpr: qtyExpr(),
+    tagsText: tagsText(),
+    notes: notes(),
+    defaultLocation: defaultLocation(),
+    setupLocations: setupLocations(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setIsContainer(false);
-    setQtyExpr('');
-    setTagsText('');
-    setNotes('');
-    setDefaultLocation(initialDefaultLocation);
-    setSetupLocations({});
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = (initialDefaultLocation: LocationRef | null = null) => {
+    guardNavigation(() => {
+      if (
+        initialDefaultLocation?.kind === 'item' &&
+        collapsedIds().has(initialDefaultLocation.id)
+      ) {
+        setCollapsedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(initialDefaultLocation.id);
+          return next;
+        });
+      }
+      setEditingId(null);
+      setName('');
+      setIsContainer(false);
+      setQtyExpr('');
+      setTagsText('');
+      setNotes('');
+      setDefaultLocation(initialDefaultLocation);
+      setSetupLocations({});
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (item: Item) => {
-    setEditingId(item.id);
-    setName(item.name);
-    setIsContainer(item.is_container);
-    setQtyExpr(item.qty_expr ?? '');
-    setTagsText((item.tags ?? []).join(', '));
-    setNotes(item.notes ?? '');
-    setDefaultLocation(item.default_location);
+    guardNavigation(() => {
+      setEditingId(item.id);
+      setName(item.name);
+      setIsContainer(item.is_container);
+      setQtyExpr(item.qty_expr ?? '');
+      setTagsText((item.tags ?? []).join(', '));
+      setNotes(item.notes ?? '');
+      setDefaultLocation(item.default_location);
 
-    const overrides: Record<string, LocationRef | null> = {};
-    for (const il of overridesByItem().get(item.id) ?? []) {
-      overrides[il.setup] = il.target;
-    }
-    setSetupLocations(overrides);
+      const overrides: Record<string, LocationRef | null> = {};
+      for (const il of overridesByItem().get(item.id) ?? []) {
+        overrides[il.setup] = il.target;
+      }
+      setSetupLocations(overrides);
 
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const setSetupOverride = (setupId: string, target: LocationRef | null) => {
     setSetupLocations((prev) => ({ ...prev, [setupId]: target }));
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveItem = async (): Promise<boolean> => {
     setError(null);
+    if (!name().trim()) {
+      setError('Item name is required.');
+      return false;
+    }
     setBusy(true);
 
     const parsedTags = tagsText()
@@ -272,13 +302,27 @@ export function ItemsTab(props: ItemsTabProps) {
           summary: `Create item "${basePayload.name}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save item.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveItem();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Item' : 'New Packing Item'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveItem,
+    discard: closeForm,
+  });
 
   const handleDelete = async (item: Item) => {
     setError(null);
@@ -296,55 +340,8 @@ export function ItemsTab(props: ItemsTabProps) {
     }
   };
 
-  return (
-    <div class="tab-panel">
-      <div class="toolbar">
-        <div class="search-wrap">
-          <Search size={16} aria-hidden="true" />
-          <input
-            type="search"
-            class="search-input"
-            placeholder="Search packing items by name, tag, or notes…"
-            value={search()}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-          />
-        </div>
-
-        <button
-          type="button"
-          class="chip"
-          classList={{ active: containersOnly() }}
-          onClick={() => setContainersOnly((v) => !v)}
-        >
-          Containers Only
-        </button>
-
-        <div class="header-actions">
-          <Show when={treeData().parentIds.size > 0}>
-            <button type="button" class="btn btn-sm" onClick={expandAll}>
-              Expand All
-            </button>
-            <button type="button" class="btn btn-sm" onClick={collapseAll}>
-              Collapse All
-            </button>
-          </Show>
-          <button type="button" class="btn btn-primary btn-sm" onClick={() => openCreate()}>
-            <Plus size={16} />
-            New Item
-          </button>
-        </div>
-      </div>
-
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert">
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
+  const renderForm = (inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "card editor-card"} onSubmit={handleSubmit}>
           <h3 class="card-title">{editingId() ? 'Edit Packing Item' : 'New Packing Item'}</h3>
 
           <div class="editor-grid">
@@ -453,7 +450,7 @@ export function ItemsTab(props: ItemsTabProps) {
           </div>
 
           <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
+            <button type="button" class="btn btn-sm" onClick={closeForm}>
               Cancel
             </button>
             <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
@@ -461,7 +458,56 @@ export function ItemsTab(props: ItemsTabProps) {
             </button>
           </div>
         </form>
+  );
+
+  return (
+    <div class="tab-panel">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            class="search-input"
+            placeholder="Search packing items by name, tag, or notes…"
+            value={search()}
+            onInput={(e) => setSearch(e.currentTarget.value)}
+          />
+        </div>
+
+        <button
+          type="button"
+          class="chip"
+          classList={{ active: containersOnly() }}
+          onClick={() => setContainersOnly((v) => !v)}
+        >
+          Containers Only
+        </button>
+
+        <div class="header-actions">
+          <Show when={treeData().parentIds.size > 0}>
+            <button type="button" class="btn btn-sm" onClick={expandAll}>
+              Expand All
+            </button>
+            <button type="button" class="btn btn-sm" onClick={collapseAll}>
+              Collapse All
+            </button>
+          </Show>
+          <button type="button" class="btn btn-primary btn-sm" onClick={() => openCreate()}>
+            <Plus size={16} />
+            New Item
+          </button>
+        </div>
+      </div>
+
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
       </Show>
+
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={treeData().rows.length > 0}
@@ -480,6 +526,7 @@ export function ItemsTab(props: ItemsTabProps) {
               const isCollapsed = () => collapsedIds().has(item.id);
               const hasAnyNesting = () => treeData().parentIds.size > 0;
               return (
+                <Show when={showForm() && editingId() === item.id} fallback={
                 <div
                   class="list-row"
                   style={{
@@ -570,6 +617,7 @@ export function ItemsTab(props: ItemsTabProps) {
                     </button>
                   </div>
                 </div>
+                }>{renderForm(true)}</Show>
               );
             }}
           </For>

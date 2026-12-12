@@ -11,6 +11,11 @@ import {
   type Setup,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 import { ConditionBuilder } from './ConditionBuilder';
 
 export interface RulesTabProps {
@@ -40,36 +45,57 @@ export function RulesTab(props: RulesTabProps) {
   const itemsById = createMemo(() => new Map(props.items.map((i) => [i.id, i.name])));
   const setupsById = createMemo(() => new Map(props.setups.map((s) => [s.id, s.name])));
 
-  const openCreate = () => {
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    when: when(),
+    includeModule: includeModule(),
+    includeItem: includeItem(),
+    setSetup: setSetup(),
+    qtyOverride: qtyOverride(),
+    enabled: enabled(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setWhen(null);
-    setIncludeModule(null);
-    setIncludeItem(null);
-    setSetSetup(null);
-    setQtyOverride('');
-    setEnabled(true);
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = () => {
+    guardNavigation(() => {
+      setEditingId(null);
+      setName('');
+      setWhen(null);
+      setIncludeModule(null);
+      setIncludeItem(null);
+      setSetSetup(null);
+      setQtyOverride('');
+      setEnabled(true);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (rule: Rule) => {
-    setEditingId(rule.id);
-    setName(rule.name ?? '');
-    setWhen(rule.when);
-    setIncludeModule(rule.include_module);
-    setIncludeItem(rule.include_item);
-    setSetSetup(rule.set_setup);
-    setQtyOverride(rule.qty_override ?? '');
-    setEnabled(rule.enabled);
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      setEditingId(rule.id);
+      setName(rule.name ?? '');
+      setWhen(rule.when);
+      setIncludeModule(rule.include_module);
+      setIncludeItem(rule.include_item);
+      setSetSetup(rule.set_setup);
+      setQtyOverride(rule.qty_override ?? '');
+      setEnabled(rule.enabled);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveRule = async (): Promise<boolean> => {
     setError(null);
     setBusy(true);
 
@@ -98,13 +124,27 @@ export function RulesTab(props: RulesTabProps) {
           summary: `Create rule "${payload.name || 'Rule'}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save rule.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveRule();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Rule' : 'New Rule'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveRule,
+    discard: closeForm,
+  });
 
   const handleToggleEnabled = async (rule: Rule) => {
     setError(null);
@@ -164,28 +204,8 @@ export function RulesTab(props: RulesTabProps) {
     return parts.join(' + ');
   };
 
-  return (
-    <div class="tab-panel">
-      <div class="toolbar">
-        <p class="toolbar-hint">
-          Connect order-form answers and derived trip variables to modules, items, and active setups.
-        </p>
-        <button type="button" class="btn btn-primary btn-sm" onClick={openCreate}>
-          <Plus size={16} />
-          New Rule
-        </button>
-      </div>
-
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert">
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
+  const renderForm = (inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "card editor-card"} onSubmit={handleSubmit}>
           <h3 class="card-title">{editingId() ? 'Edit Rule' : 'New Rule'}</h3>
 
           <div class="editor-grid">
@@ -281,7 +301,7 @@ export function RulesTab(props: RulesTabProps) {
           </label>
 
           <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
+            <button type="button" class="btn btn-sm" onClick={closeForm}>
               Cancel
             </button>
             <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
@@ -289,7 +309,29 @@ export function RulesTab(props: RulesTabProps) {
             </button>
           </div>
         </form>
+  );
+
+  return (
+    <div class="tab-panel">
+      <div class="toolbar">
+        <p class="toolbar-hint">
+          Connect order-form answers and derived trip variables to modules, items, and active setups.
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" onClick={openCreate}>
+          <Plus size={16} />
+          New Rule
+        </button>
+      </div>
+
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
       </Show>
+
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={props.rules.length > 0}
@@ -302,6 +344,7 @@ export function RulesTab(props: RulesTabProps) {
         <div class="list-stack">
           <For each={props.rules}>
             {(rule) => (
+              <Show when={showForm() && editingId() === rule.id} fallback={
               <div class="list-row" style={{ opacity: rule.enabled ? 1 : 0.55 }}>
                 <div class="list-row-main">
                   <div class="list-row-title-line">
@@ -348,6 +391,7 @@ export function RulesTab(props: RulesTabProps) {
                   </button>
                 </div>
               </div>
+              }>{renderForm(true)}</Show>
             )}
           </For>
         </div>

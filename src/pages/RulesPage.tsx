@@ -8,11 +8,16 @@ import { suggestAttributeValues, suggestLodgingAttributeKeys } from '@/engine';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
 import { listLodgings } from '@/lib/pb-logistics';
 import { listSpots } from '@/lib/pb-places';
+import { guardNavigation } from '@/lib/unsaved-guard';
 
 type RulesViewTab = 'rules' | 'questions' | 'simulator';
 
 export function RulesPage() {
-  const [activeTab, setActiveTab] = createSignal<RulesViewTab>('rules');
+  const [activeTab, setActiveTabRaw] = createSignal<RulesViewTab>('rules');
+  const setActiveTab = (next: RulesViewTab) => {
+    if (next === activeTab()) return;
+    guardNavigation(() => setActiveTabRaw(next));
+  };
   const [data, { refetch }] = createResource(fetchCatalogData);
   const [attrSources] = createResource(async () => {
     const [spots, lodgings] = await Promise.all([

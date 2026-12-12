@@ -15,6 +15,11 @@ import {
   type TransitMode,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 import { ConditionBuilder } from './ConditionBuilder';
 
 export interface QuestionsTabProps {
@@ -112,37 +117,62 @@ export function QuestionsTab(props: QuestionsTabProps) {
     setSuggestRules((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const openCreate = () => {
+  const dirty = createFormDirtyTracker(() => ({
+    key: key(),
+    label: label(),
+    type: type(),
+    optionsText: optionsText(),
+    order: order(),
+    showWhen: showWhen(),
+    suggestRules: suggestRules(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setKey('');
-    setLabel('');
-    setType('single');
-    setOptionsText('');
-    setOrder((props.questions.length + 1) * 10);
-    setShowWhen(null);
-    setSuggestRules([]);
-    setError(null);
-    setShowForm(true);
-    focusField(labelInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = () => {
+    guardNavigation(() => {
+      setEditingId(null);
+      setKey('');
+      setLabel('');
+      setType('single');
+      setOptionsText('');
+      setOrder((props.questions.length + 1) * 10);
+      setShowWhen(null);
+      setSuggestRules([]);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(labelInput);
+    });
   };
 
   const openEdit = (q: Question) => {
-    setEditingId(q.id);
-    setKey(q.key);
-    setLabel(q.label);
-    setType(q.type);
-    setOptionsText(formatOptionsText(q.options));
-    setOrder(q.order);
-    setShowWhen(q.show_when);
-    setSuggestRules(q.suggest_from ? q.suggest_from.map((r) => ({ ...r })) : []);
-    setError(null);
-    setShowForm(true);
-    focusField(labelInput);
+    guardNavigation(() => {
+      setEditingId(q.id);
+      setKey(q.key);
+      setLabel(q.label);
+      setType(q.type);
+      setOptionsText(formatOptionsText(q.options));
+      setOrder(q.order);
+      setShowWhen(q.show_when);
+      setSuggestRules(q.suggest_from ? q.suggest_from.map((r) => ({ ...r })) : []);
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(labelInput);
+    });
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveQuestion = async (): Promise<boolean> => {
     setError(null);
+    if (!key().trim() || !label().trim()) {
+      setError('Question key and label are required.');
+      return false;
+    }
     setBusy(true);
 
     const cleanedSuggestRules: QuestionSuggestionRule[] =
@@ -199,13 +229,27 @@ export function QuestionsTab(props: QuestionsTabProps) {
           summary: `Create question "${payload.key}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save question.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveQuestion();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Question' : 'New Question'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveQuestion,
+    discard: closeForm,
+  });
 
   const handleDelete = async (q: Question) => {
     setError(null);
@@ -225,28 +269,8 @@ export function QuestionsTab(props: QuestionsTabProps) {
 
   const otherQuestions = () => props.questions.filter((q) => q.id !== editingId());
 
-  return (
-    <div class="tab-panel">
-      <div class="toolbar">
-        <p class="toolbar-hint">
-          Configure the dynamic prompts shown on the Trip Order Form (e.g. lodging, dog, activities).
-        </p>
-        <button type="button" class="btn btn-primary btn-sm" onClick={openCreate}>
-          <Plus size={16} />
-          New Question
-        </button>
-      </div>
-
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert">
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
+  const renderForm = (inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "card editor-card"} onSubmit={handleSubmit}>
           <h3 class="card-title">{editingId() ? 'Edit Question' : 'New Question'}</h3>
           <div class="editor-grid">
             <div class="field">
@@ -578,7 +602,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
           </Show>
 
           <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
+            <button type="button" class="btn btn-sm" onClick={closeForm}>
               Cancel
             </button>
             <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
@@ -586,7 +610,29 @@ export function QuestionsTab(props: QuestionsTabProps) {
             </button>
           </div>
         </form>
+  );
+
+  return (
+    <div class="tab-panel">
+      <div class="toolbar">
+        <p class="toolbar-hint">
+          Configure the dynamic prompts shown on the Trip Order Form (e.g. lodging, dog, activities).
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" onClick={openCreate}>
+          <Plus size={16} />
+          New Question
+        </button>
+      </div>
+
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
       </Show>
+
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={props.questions.length > 0}
@@ -599,6 +645,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
         <div class="list-stack">
           <For each={props.questions}>
             {(q) => (
+              <Show when={showForm() && editingId() === q.id} fallback={
               <div class="list-row">
                 <div class="list-row-main">
                   <div class="list-row-title-line">
@@ -651,6 +698,7 @@ export function QuestionsTab(props: QuestionsTabProps) {
                   </button>
                 </div>
               </div>
+              }>{renderForm(true)}</Show>
             )}
           </For>
         </div>

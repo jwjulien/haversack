@@ -31,6 +31,11 @@ import {
   subscribeToPlaces,
 } from '@/lib/pb-places';
 import { listTrips } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 async function fetchPlacesIndex() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -121,18 +126,35 @@ export function DestinationsPage() {
     return Math.max(0, total - globalPins().length);
   });
 
-  const openCreateDest = () => {
-    setDestName('');
-    setDestCoordsText('');
-    setDestNotes('');
-    setError(null);
-    setShowDestForm(true);
-    focusField(destNameInput);
+  const destDirty = createFormDirtyTracker(() => ({
+    name: destName(),
+    coords: destCoordsText(),
+    notes: destNotes(),
+  }));
+
+  const closeDestForm = () => {
+    setShowDestForm(false);
+    destDirty.clearBaseline();
   };
 
-  const handleCreateDest = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const openCreateDest = () => {
+    guardNavigation(() => {
+      setDestName('');
+      setDestCoordsText('');
+      setDestNotes('');
+      setError(null);
+      setShowDestForm(true);
+      destDirty.captureBaseline();
+      focusField(destNameInput);
+    });
+  };
+
+  const saveNewDest = async (): Promise<boolean> => {
     setError(null);
+    if (!destName().trim()) {
+      setError('Destination name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const trimmedCoords = destCoordsText().trim();
@@ -155,14 +177,28 @@ export function DestinationsPage() {
         longitude,
         notes: destNotes(),
       });
-      setShowDestForm(false);
+      closeDestForm();
       navigate(`/destinations/${created.id}`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create destination.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleCreateDest = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveNewDest();
+  };
+
+  registerUnsavedForm({
+    label: () => 'New Destination',
+    isDirty: () => showDestForm() && destDirty.isDirty(),
+    save: saveNewDest,
+    discard: closeDestForm,
+  });
 
   return (
     <section>

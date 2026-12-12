@@ -4,6 +4,11 @@ import type { CatalogCommand } from '@/commands';
 import type { DueAnchor, Item } from '@/engine';
 import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface TasksTabProps {
   items: Item[];
@@ -42,35 +47,59 @@ export function TasksTab(props: TasksTabProps) {
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
-  const openCreate = () => {
+  const dirty = createFormDirtyTracker(() => ({
+    name: name(),
+    dueAnchor: dueAnchor(),
+    dueOffsetDays: dueOffsetDays(),
+    defaultAssignee: defaultAssignee(),
+    tagsText: tagsText(),
+    notes: notes(),
+  }));
+
+  const closeForm = () => {
+    setShowForm(false);
     setEditingId(null);
-    setName('');
-    setDueAnchor('departure');
-    setDueOffsetDays('');
-    setDefaultAssignee('');
-    setTagsText('');
-    setNotes('');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    dirty.clearBaseline();
+  };
+
+  const openCreate = () => {
+    guardNavigation(() => {
+      setEditingId(null);
+      setName('');
+      setDueAnchor('departure');
+      setDueOffsetDays('');
+      setDefaultAssignee('');
+      setTagsText('');
+      setNotes('');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
   const openEdit = (task: Item) => {
-    setEditingId(task.id);
-    setName(task.name);
-    setDueAnchor(task.due_anchor ?? '');
-    setDueOffsetDays(task.due_offset_days !== null ? String(task.due_offset_days) : '');
-    setDefaultAssignee(task.default_assignee ?? '');
-    setTagsText((task.tags ?? []).join(', '));
-    setNotes(task.notes ?? '');
-    setError(null);
-    setShowForm(true);
-    focusField(nameInput);
+    guardNavigation(() => {
+      setEditingId(task.id);
+      setName(task.name);
+      setDueAnchor(task.due_anchor ?? '');
+      setDueOffsetDays(task.due_offset_days !== null ? String(task.due_offset_days) : '');
+      setDefaultAssignee(task.default_assignee ?? '');
+      setTagsText((task.tags ?? []).join(', '));
+      setNotes(task.notes ?? '');
+      setError(null);
+      setShowForm(true);
+      dirty.captureBaseline();
+      focusField(nameInput);
+    });
   };
 
-  const handleSubmit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveTask = async (): Promise<boolean> => {
     setError(null);
+    if (!name().trim()) {
+      setError('Task name is required.');
+      return false;
+    }
     setBusy(true);
 
     const parsedTags = tagsText()
@@ -110,13 +139,27 @@ export function TasksTab(props: TasksTabProps) {
           summary: `Create task "${payload.name}"`,
         });
       }
-      setShowForm(false);
+      closeForm();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save task.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSubmit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveTask();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingId() ? 'Edit Task' : 'New Reusable Task'),
+    isDirty: () => showForm() && dirty.isDirty(),
+    save: saveTask,
+    discard: closeForm,
+  });
 
   const handleDelete = async (task: Item) => {
     setError(null);
@@ -142,6 +185,101 @@ export function TasksTab(props: TasksTabProps) {
     if (offset < 0) return `${Math.abs(offset)}d before ${anchorLabel}`;
     return `${offset}d after ${anchorLabel}`;
   };
+
+  const renderForm = (inline: boolean) => (
+    <form class={inline ? 'inline-edit-form' : 'card editor-card'} onSubmit={handleSubmit}>
+      <h3 class="card-title">{editingId() ? 'Edit Task' : 'New Reusable Task'}</h3>
+
+      <div class="editor-grid">
+        <div class="field">
+          <label for="task-name">Task Name</label>
+          <input
+            ref={(el) => {
+              nameInput = el;
+              focusField(el);
+            }}
+            id="task-name"
+            type="text"
+            required
+            placeholder="e.g. Schedule Mail Hold, Dump Holding Tanks"
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+        </div>
+
+        <div class="field">
+          <label for="task-anchor">Due Anchor</label>
+          <select
+            id="task-anchor"
+            class="select-input"
+            value={dueAnchor()}
+            onChange={(e) => setDueAnchor(e.currentTarget.value as DueAnchor | '')}
+          >
+            <option value="">No due date</option>
+            <option value="departure">Relative to Departure</option>
+            <option value="return">Relative to Return</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="task-offset">Offset (days)</label>
+          <input
+            id="task-offset"
+            type="number"
+            placeholder="-7 = 7 days before, 0 = day of"
+            value={dueOffsetDays()}
+            onInput={(e) => setDueOffsetDays(e.currentTarget.value)}
+          />
+        </div>
+
+        <div class="field">
+          <label for="task-assignee">Default Assignee</label>
+          <select
+            id="task-assignee"
+            class="select-input"
+            value={defaultAssignee()}
+            onChange={(e) => setDefaultAssignee(e.currentTarget.value)}
+          >
+            <option value="">Unassigned</option>
+            <For each={props.users}>
+              {(user) => <option value={user.id}>{user.name}</option>}
+            </For>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="task-tags">Tags (comma-separated)</label>
+          <input
+            id="task-tags"
+            type="text"
+            placeholder="e.g. house, trailer, pre-flight"
+            value={tagsText()}
+            onInput={(e) => setTagsText(e.currentTarget.value)}
+          />
+        </div>
+
+        <div class="field">
+          <label for="task-notes">Notes</label>
+          <input
+            id="task-notes"
+            type="text"
+            placeholder="Optional execution notes"
+            value={notes()}
+            onInput={(e) => setNotes(e.currentTarget.value)}
+          />
+        </div>
+      </div>
+
+      <div class="editor-actions">
+        <button type="button" class="btn btn-sm" onClick={closeForm}>
+          Cancel
+        </button>
+        <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+          {busy() ? 'Saving…' : 'Save Task'}
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <div class="tab-panel">
@@ -171,100 +309,7 @@ export function TasksTab(props: TasksTabProps) {
         )}
       </Show>
 
-      <Show when={showForm()}>
-        <form class="card editor-card" onSubmit={handleSubmit}>
-          <h3 class="card-title">{editingId() ? 'Edit Task' : 'New Reusable Task'}</h3>
-
-          <div class="editor-grid">
-            <div class="field">
-              <label for="task-name">Task Name</label>
-              <input
-                ref={(el) => {
-                  nameInput = el;
-                  focusField(el);
-                }}
-                id="task-name"
-                type="text"
-                required
-                placeholder="e.g. Schedule Mail Hold, Dump Holding Tanks"
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="field">
-              <label for="task-anchor">Due Anchor</label>
-              <select
-                id="task-anchor"
-                class="select-input"
-                value={dueAnchor()}
-                onChange={(e) => setDueAnchor(e.currentTarget.value as DueAnchor | '')}
-              >
-                <option value="">No due date</option>
-                <option value="departure">Relative to Departure</option>
-                <option value="return">Relative to Return</option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="task-offset">Offset (days)</label>
-              <input
-                id="task-offset"
-                type="number"
-                placeholder="-7 = 7 days before, 0 = day of"
-                value={dueOffsetDays()}
-                onInput={(e) => setDueOffsetDays(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="field">
-              <label for="task-assignee">Default Assignee</label>
-              <select
-                id="task-assignee"
-                class="select-input"
-                value={defaultAssignee()}
-                onChange={(e) => setDefaultAssignee(e.currentTarget.value)}
-              >
-                <option value="">Unassigned</option>
-                <For each={props.users}>
-                  {(user) => <option value={user.id}>{user.name}</option>}
-                </For>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="task-tags">Tags (comma-separated)</label>
-              <input
-                id="task-tags"
-                type="text"
-                placeholder="e.g. house, trailer, pre-flight"
-                value={tagsText()}
-                onInput={(e) => setTagsText(e.currentTarget.value)}
-              />
-            </div>
-
-            <div class="field">
-              <label for="task-notes">Notes</label>
-              <input
-                id="task-notes"
-                type="text"
-                placeholder="Optional execution notes"
-                value={notes()}
-                onInput={(e) => setNotes(e.currentTarget.value)}
-              />
-            </div>
-          </div>
-
-          <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowForm(false)}>
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Saving…' : 'Save Task'}
-            </button>
-          </div>
-        </form>
-      </Show>
+      <Show when={showForm() && !editingId()}>{renderForm(false)}</Show>
 
       <Show
         when={filteredTasks().length > 0}
@@ -279,50 +324,57 @@ export function TasksTab(props: TasksTabProps) {
         <div class="list-stack">
           <For each={filteredTasks()}>
             {(task) => (
-              <div class="list-row">
-                <div class="list-row-main">
-                  <div class="list-row-title-line">
-                    <span class="kind-icon" aria-hidden="true">
-                      <CheckSquare size={16} />
-                    </span>
-                    <span class="list-row-title">{task.name}</span>
-                    <span class="pill pill-warm">{describeSchedule(task)}</span>
-                    <Show when={task.default_assignee}>
-                      {(uid) => (
-                        <span class="pill">{usersById().get(uid()) ?? 'Assigned'}</span>
-                      )}
-                    </Show>
-                  </div>
-                  <Show when={(task.tags?.length ?? 0) > 0 || task.notes}>
-                    <div class="list-row-sub">
-                      {task.tags && task.tags.length > 0 ? task.tags.join(', ') : ''}
-                      {task.tags && task.tags.length > 0 && task.notes ? ' · ' : ''}
-                      {task.notes ?? ''}
+              <Show
+                when={showForm() && editingId() === task.id}
+                fallback={
+                  <div class="list-row">
+                    <div class="list-row-main">
+                      <div class="list-row-title-line">
+                        <span class="kind-icon" aria-hidden="true">
+                          <CheckSquare size={16} />
+                        </span>
+                        <span class="list-row-title">{task.name}</span>
+                        <span class="pill pill-warm">{describeSchedule(task)}</span>
+                        <Show when={task.default_assignee}>
+                          {(uid) => (
+                            <span class="pill">{usersById().get(uid()) ?? 'Assigned'}</span>
+                          )}
+                        </Show>
+                      </div>
+                      <Show when={(task.tags?.length ?? 0) > 0 || task.notes}>
+                        <div class="list-row-sub">
+                          {task.tags && task.tags.length > 0 ? task.tags.join(', ') : ''}
+                          {task.tags && task.tags.length > 0 && task.notes ? ' · ' : ''}
+                          {task.notes ?? ''}
+                        </div>
+                      </Show>
                     </div>
-                  </Show>
-                </div>
-                <div class="list-row-actions">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Edit task"
-                    aria-label={`Edit ${task.name}`}
-                    onClick={() => openEdit(task)}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    title="Delete task"
-                    aria-label={`Delete ${task.name}`}
-                    disabled={busy()}
-                    onClick={() => void handleDelete(task)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
+                    <div class="list-row-actions">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Edit task"
+                        aria-label={`Edit ${task.name}`}
+                        onClick={() => openEdit(task)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title="Delete task"
+                        aria-label={`Delete ${task.name}`}
+                        disabled={busy()}
+                        onClick={() => void handleDelete(task)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                }
+              >
+                {renderForm(true)}
+              </Show>
             )}
           </For>
         </div>

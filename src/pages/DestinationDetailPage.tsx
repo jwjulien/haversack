@@ -53,6 +53,11 @@ import {
   updateSpot,
 } from '@/lib/pb-places';
 import { listTrips } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 const CATEGORIES: SpotCategory[] = [
   'activity',
@@ -240,24 +245,41 @@ export function DestinationDetailPage() {
     return parsed;
   };
 
+  const destDirty = createFormDirtyTracker(() => ({
+    name: destName(),
+    coords: destCoordsText(),
+    notes: destNotes(),
+  }));
+
+  const closeEditDest = () => {
+    setEditingDest(false);
+    destDirty.clearBaseline();
+  };
+
   const openEditDest = () => {
     const d = destination();
     if (!d) return;
-    setDestName(d.name);
-    setDestCoordsText(
-      d.latitude !== null && d.longitude !== null ? `${d.latitude}, ${d.longitude}` : '',
-    );
-    setDestNotes(d.notes);
-    setError(null);
-    setEditingDest(true);
-    focusField(destNameInput);
+    guardNavigation(() => {
+      setDestName(d.name);
+      setDestCoordsText(
+        d.latitude !== null && d.longitude !== null ? `${d.latitude}, ${d.longitude}` : '',
+      );
+      setDestNotes(d.notes);
+      setError(null);
+      setEditingDest(true);
+      destDirty.captureBaseline();
+      focusField(destNameInput);
+    });
   };
 
-  const handleSaveDest = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveDest = async (): Promise<boolean> => {
     const d = destination();
-    if (!d) return;
+    if (!d) return true;
     setError(null);
+    if (!destName().trim()) {
+      setError('Destination name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const coords = parseCoordsInput(destCoordsText());
@@ -268,14 +290,28 @@ export function DestinationDetailPage() {
         longitude: coords.longitude,
         notes: destNotes(),
       });
-      setEditingDest(false);
+      closeEditDest();
       await refetch();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save destination.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveDest = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveDest();
+  };
+
+  registerUnsavedForm({
+    label: () => 'Edit Destination',
+    isDirty: () => editingDest() && destDirty.isDirty(),
+    save: saveDest,
+    discard: closeEditDest,
+  });
 
   const handleDeleteDest = async () => {
     const d = destination();
@@ -292,49 +328,78 @@ export function DestinationDetailPage() {
     }
   };
 
-  const openCreateSpot = () => {
+  const spotDirty = createFormDirtyTracker(() => ({
+    name: spotName(),
+    category: spotCategory(),
+    stance: spotStance(),
+    recBy: spotRecBy(),
+    url: spotUrl(),
+    address: spotAddress(),
+    coords: spotCoordsText(),
+    cost: spotCost(),
+    costUnit: spotCostUnit(),
+    attrs: spotAttrs(),
+    notes: spotNotes(),
+  }));
+
+  const closeSpotForm = () => {
+    setShowSpotForm(false);
     setEditingSpotId(null);
-    setSpotName('');
-    setSpotCategory('activity');
-    setSpotStance('recommended');
-    setSpotRecBy('');
-    setSpotUrl('');
-    setSpotAddress('');
-    setSpotCoordsText('');
-    setSpotCost('');
-    setSpotCostUnit('');
-    setSpotAttrs([]);
-    setSpotNotes('');
-    setError(null);
-    setShowSpotForm(true);
-    focusField(spotNameInput);
+    spotDirty.clearBaseline();
+  };
+
+  const openCreateSpot = () => {
+    guardNavigation(() => {
+      setEditingSpotId(null);
+      setSpotName('');
+      setSpotCategory('activity');
+      setSpotStance('recommended');
+      setSpotRecBy('');
+      setSpotUrl('');
+      setSpotAddress('');
+      setSpotCoordsText('');
+      setSpotCost('');
+      setSpotCostUnit('');
+      setSpotAttrs([]);
+      setSpotNotes('');
+      setError(null);
+      setShowSpotForm(true);
+      spotDirty.captureBaseline();
+      focusField(spotNameInput);
+    });
   };
 
   const openEditSpot = (s: Spot) => {
-    setEditingSpotId(s.id);
-    setSpotName(s.name);
-    setSpotCategory(s.category);
-    setSpotStance(s.stance);
-    setSpotRecBy(s.recommended_by);
-    setSpotUrl(s.url);
-    setSpotAddress(s.address);
-    setSpotCoordsText(
-      s.latitude !== null && s.longitude !== null ? `${s.latitude}, ${s.longitude}` : '',
-    );
-    setSpotCost(s.estimated_cost !== null ? String(s.estimated_cost) : '');
-    setSpotCostUnit(s.estimated_cost_unit ?? '');
-    setSpotAttrs(Object.entries(s.attributes).map(([key, value]) => ({ key, value })));
-    setSpotNotes(s.notes);
-    setError(null);
-    setShowSpotForm(true);
-    focusField(spotNameInput);
+    guardNavigation(() => {
+      setEditingSpotId(s.id);
+      setSpotName(s.name);
+      setSpotCategory(s.category);
+      setSpotStance(s.stance);
+      setSpotRecBy(s.recommended_by);
+      setSpotUrl(s.url);
+      setSpotAddress(s.address);
+      setSpotCoordsText(
+        s.latitude !== null && s.longitude !== null ? `${s.latitude}, ${s.longitude}` : '',
+      );
+      setSpotCost(s.estimated_cost !== null ? String(s.estimated_cost) : '');
+      setSpotCostUnit(s.estimated_cost_unit ?? '');
+      setSpotAttrs(Object.entries(s.attributes).map(([key, value]) => ({ key, value })));
+      setSpotNotes(s.notes);
+      setError(null);
+      setShowSpotForm(true);
+      spotDirty.captureBaseline();
+      focusField(spotNameInput);
+    });
   };
 
-  const handleSaveSpot = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveSpot = async (): Promise<boolean> => {
     const d = destination();
-    if (!d) return;
+    if (!d) return true;
     setError(null);
+    if (!spotName().trim()) {
+      setError('Spot name is required.');
+      return false;
+    }
     setBusy(true);
     try {
       const coords = parseCoordsInput(spotCoordsText());
@@ -372,14 +437,28 @@ export function DestinationDetailPage() {
       } else {
         await createSpot(payload);
       }
-      setShowSpotForm(false);
+      closeSpotForm();
       await refetch();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save spot.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveSpot = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveSpot();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingSpotId() ? 'Edit Spot' : 'New Spot'),
+    isDirty: () => showSpotForm() && spotDirty.isDirty(),
+    save: saveSpot,
+    discard: closeSpotForm,
+  });
 
   const handleDeleteSpot = async (s: Spot) => {
     setError(null);
@@ -394,157 +473,10 @@ export function DestinationDetailPage() {
     }
   };
 
-  return (
-    <section>
-      <div style={{ 'margin-bottom': '12px' }}>
-        <A href="/destinations" class="back-link">
-          <ArrowLeft size={16} />
-          All Places
-        </A>
-      </div>
-
-      <Show when={data.loading && !data()}>
-        <div class="card empty-state">Loading destination…</div>
-      </Show>
-
-      <Show when={data.error}>
-        <div class="form-error" role="alert">
-          Unable to load destination:{' '}
-          {data.error instanceof Error ? data.error.message : String(data.error)}
-        </div>
-      </Show>
-
-      <Show when={data() && !destination()}>
-        <div class="card empty-state">
-          Destination not found.{' '}
-          <A href="/destinations" style={{ 'text-decoration': 'underline' }}>
-            Back to Places
-          </A>
-        </div>
-      </Show>
-
-      <Show when={destination()}>
-        {(dest) => (
-          <div class="tab-panel">
-            <header class="page-header" style={{ 'margin-bottom': 0 }}>
-              <div>
-                <h1 class="page-title">{dest().name}</h1>
-                <Show when={dest().latitude !== null && dest().longitude !== null}>
-                  <p class="page-subtitle">
-                    {dest().latitude}, {dest().longitude}
-                  </p>
-                </Show>
-              </div>
-              <div class="header-actions">
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={data.loading}
-                  onClick={() => void refetch()}
-                >
-                  <RefreshCw size={15} />
-                  Refresh
-                </button>
-                <button type="button" class="btn btn-sm" onClick={openEditDest}>
-                  <Pencil size={15} />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={busy()}
-                  onClick={() => void handleDeleteDest()}
-                >
-                  <Trash2 size={15} />
-                  Delete
-                </button>
-              </div>
-            </header>
-
-            <Show when={error()}>
-              {(msg) => (
-                <div class="form-error" role="alert">
-                  {msg()}
-                </div>
-              )}
-            </Show>
-
-            <Show when={editingDest()}>
-              <form class="card editor-card" onSubmit={handleSaveDest}>
-                <h3 class="card-title">Edit Destination</h3>
-                <div class="field">
-                  <label for="dest-edit-name">Name</label>
-                  <input
-                    ref={(el) => {
-                      destNameInput = el;
-                      focusField(el);
-                    }}
-                    id="dest-edit-name"
-                    type="text"
-                    required
-                    value={destName()}
-                    onInput={(e) => setDestName(e.currentTarget.value)}
-                  />
-                </div>
-                <CoordinatePicker
-                  id="dest-edit-coords"
-                  label='Destination Coordinates (optional "lat, lng")'
-                  coordsText={destCoordsText()}
-                  onChangeText={setDestCoordsText}
-                />
-                <div class="field">
-                  <label for="dest-edit-notes">Evergreen Notes</label>
-                  <textarea
-                    id="dest-edit-notes"
-                    class="textarea-input"
-                    rows={3}
-                    value={destNotes()}
-                    onInput={(e) => setDestNotes(e.currentTarget.value)}
-                  />
-                </div>
-                <div class="editor-actions">
-                  <button type="button" class="btn btn-sm" onClick={() => setEditingDest(false)}>
-                    Cancel
-                  </button>
-                  <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                    {busy() ? 'Saving…' : 'Save Destination'}
-                  </button>
-                </div>
-              </form>
-            </Show>
-
-            <Show when={shouldShowMap()}>
-              <div class="card detail-panel">
-                <DestinationSpotsMap
-                  destination={dest()}
-                  spotPins={spotPins()}
-                  onSelectSpot={focusSpot}
-                />
-              </div>
-            </Show>
-
-            <Show when={dest().notes.trim()}>
-              <div class="card detail-panel">
-                <div class="section-label">Evergreen Notes</div>
-                <MarkdownContent content={dest().notes} />
-              </div>
-            </Show>
-
-            <div class="card detail-panel">
-              <div class="toolbar">
-                <h2 class="card-title" style={{ margin: 0 }}>
-                  Spots ({filteredSpots().length})
-                </h2>
-                <button type="button" class="btn btn-primary btn-sm" onClick={openCreateSpot}>
-                  <Plus size={15} />
-                  Add Spot
-                </button>
-              </div>
-
-              <Show when={showSpotForm()}>
-                <form class="card editor-card" onSubmit={handleSaveSpot}>
+  const renderSpotForm = (destName: string, inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "card editor-card"} onSubmit={handleSaveSpot}>
                   <h3 class="card-title">
-                    {editingSpotId() ? 'Edit Spot' : `New Spot in ${dest().name}`}
+                    {editingSpotId() ? 'Edit Spot' : `New Spot in ${destName}`}
                   </h3>
 
                   <div class="editor-grid">
@@ -660,8 +592,11 @@ export function DestinationDetailPage() {
                     label='Spot Coordinates (optional "lat, lng" — falls back to Destination)'
                     coordsText={spotCoordsText()}
                     initialCenter={
-                      dest().latitude !== null && dest().longitude !== null
-                        ? { latitude: dest().latitude!, longitude: dest().longitude! }
+                      destination()?.latitude != null && destination()?.longitude != null
+                        ? {
+                            latitude: destination()!.latitude!,
+                            longitude: destination()!.longitude!,
+                          }
                         : null
                     }
                     onChangeText={setSpotCoordsText}
@@ -762,7 +697,7 @@ export function DestinationDetailPage() {
                     <button
                       type="button"
                       class="btn btn-sm"
-                      onClick={() => setShowSpotForm(false)}
+                      onClick={closeSpotForm}
                     >
                       Cancel
                     </button>
@@ -771,7 +706,156 @@ export function DestinationDetailPage() {
                     </button>
                   </div>
                 </form>
-              </Show>
+  );
+
+  return (
+    <section>
+      <div style={{ 'margin-bottom': '12px' }}>
+        <A href="/destinations" class="back-link">
+          <ArrowLeft size={16} />
+          All Places
+        </A>
+      </div>
+
+      <Show when={data.loading && !data()}>
+        <div class="card empty-state">Loading destination…</div>
+      </Show>
+
+      <Show when={data.error}>
+        <div class="form-error" role="alert">
+          Unable to load destination:{' '}
+          {data.error instanceof Error ? data.error.message : String(data.error)}
+        </div>
+      </Show>
+
+      <Show when={data() && !destination()}>
+        <div class="card empty-state">
+          Destination not found.{' '}
+          <A href="/destinations" style={{ 'text-decoration': 'underline' }}>
+            Back to Places
+          </A>
+        </div>
+      </Show>
+
+      <Show when={destination()}>
+        {(dest) => (
+          <div class="tab-panel">
+            <header class="page-header" style={{ 'margin-bottom': 0 }}>
+              <div>
+                <h1 class="page-title">{dest().name}</h1>
+                <Show when={dest().latitude !== null && dest().longitude !== null}>
+                  <p class="page-subtitle">
+                    {dest().latitude}, {dest().longitude}
+                  </p>
+                </Show>
+              </div>
+              <div class="header-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={data.loading}
+                  onClick={() => void refetch()}
+                >
+                  <RefreshCw size={15} />
+                  Refresh
+                </button>
+                <button type="button" class="btn btn-sm" onClick={openEditDest}>
+                  <Pencil size={15} />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={busy()}
+                  onClick={() => void handleDeleteDest()}
+                >
+                  <Trash2 size={15} />
+                  Delete
+                </button>
+              </div>
+            </header>
+
+            <Show when={error()}>
+              {(msg) => (
+                <div class="form-error" role="alert">
+                  {msg()}
+                </div>
+              )}
+            </Show>
+
+            <Show when={editingDest()}>
+              <form class="card editor-card" onSubmit={handleSaveDest}>
+                <h3 class="card-title">Edit Destination</h3>
+                <div class="field">
+                  <label for="dest-edit-name">Name</label>
+                  <input
+                    ref={(el) => {
+                      destNameInput = el;
+                      focusField(el);
+                    }}
+                    id="dest-edit-name"
+                    type="text"
+                    required
+                    value={destName()}
+                    onInput={(e) => setDestName(e.currentTarget.value)}
+                  />
+                </div>
+                <CoordinatePicker
+                  id="dest-edit-coords"
+                  label='Destination Coordinates (optional "lat, lng")'
+                  coordsText={destCoordsText()}
+                  onChangeText={setDestCoordsText}
+                />
+                <div class="field">
+                  <label for="dest-edit-notes">Evergreen Notes</label>
+                  <textarea
+                    id="dest-edit-notes"
+                    class="textarea-input"
+                    rows={3}
+                    value={destNotes()}
+                    onInput={(e) => setDestNotes(e.currentTarget.value)}
+                  />
+                </div>
+                <div class="editor-actions">
+                  <button type="button" class="btn btn-sm" onClick={closeEditDest}>
+                    Cancel
+                  </button>
+                  <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                    {busy() ? 'Saving…' : 'Save Destination'}
+                  </button>
+                </div>
+              </form>
+            </Show>
+
+            <Show when={shouldShowMap()}>
+              <div class="card detail-panel">
+                <DestinationSpotsMap
+                  destination={dest()}
+                  spotPins={spotPins()}
+                  onSelectSpot={focusSpot}
+                />
+              </div>
+            </Show>
+
+            <Show when={dest().notes.trim()}>
+              <div class="card detail-panel">
+                <div class="section-label">Evergreen Notes</div>
+                <MarkdownContent content={dest().notes} />
+              </div>
+            </Show>
+
+            <div class="card detail-panel">
+              <div class="toolbar">
+                <h2 class="card-title" style={{ margin: 0 }}>
+                  Spots ({filteredSpots().length})
+                </h2>
+                <button type="button" class="btn btn-primary btn-sm" onClick={openCreateSpot}>
+                  <Plus size={15} />
+                  Add Spot
+                </button>
+              </div>
+
+              <Show when={showSpotForm() && !editingSpotId()}>{renderSpotForm(dest().name, false)}</Show>
 
               <div class="toolbar">
                 <div class="search-wrap">
@@ -853,6 +937,7 @@ export function DestinationDetailPage() {
                       const history = () => visitsForSpot(spot.id);
                       const spotPhotos = () => photosForSpot(spot.id);
                       return (
+                        <Show when={showSpotForm() && editingSpotId() === spot.id} fallback={
                         <div
                           id={`spot-row-${spot.id}`}
                           class="list-row"
@@ -981,6 +1066,7 @@ export function DestinationDetailPage() {
                             </button>
                           </div>
                         </div>
+                        }>{renderSpotForm(dest().name, true)}</Show>
                       );
                     }}
                   </For>

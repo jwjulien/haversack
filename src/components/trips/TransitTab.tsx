@@ -39,6 +39,11 @@ import {
 import { focusField } from '@/lib/focus';
 import { createTransit, deleteTransit, updateTransit } from '@/lib/pb-logistics';
 import type { TripRecord } from '@/lib/pb-trips';
+import {
+  createFormDirtyTracker,
+  guardNavigation,
+  registerUnsavedForm,
+} from '@/lib/unsaved-guard';
 
 export interface TransitPrefill {
   mode?: TransitMode;
@@ -158,31 +163,63 @@ export function TransitTab(props: TransitTabProps) {
     () => new Set(props.expenses.map((e) => e.transit).filter((v): v is string => Boolean(v))),
   );
 
-  const openNewTransit = (prefill?: TransitPrefill) => {
+  const transitDirty = createFormDirtyTracker(() => ({
+    mode: tMode(),
+    title: tTitle(),
+    status: tStatus(),
+    depDate: tDepDate(),
+    depTime: tDepTime(),
+    arrDate: tArrDate(),
+    arrTime: tArrTime(),
+    order: tOrder(),
+    fromLodging: tFromLodging(),
+    toLodging: tToLodging(),
+    originName: tOriginName(),
+    originCoords: tOriginCoords(),
+    destName: tDestName(),
+    destCoords: tDestCoords(),
+    carrier: tCarrier(),
+    ref: tRef(),
+    url: tUrl(),
+    cost: tCost(),
+    currency: tCurrency(),
+    notes: tNotes(),
+  }));
+
+  const closeTransitForm = () => {
+    setShowTransitForm(false);
     setEditingTransitId(null);
-    setTMode(prefill?.mode ?? 'flight');
-    setTTitle(prefill?.title ?? '');
-    setTStatus('planned');
-    setTDepDate(prefill?.departure_date ?? props.trip.start ?? '');
-    setTDepTime('');
-    setTArrDate(prefill?.arrival_date ?? prefill?.departure_date ?? props.trip.start ?? '');
-    setTArrTime('');
-    setTOrder(String(props.transits.length + 1));
-    setTFromLodging(prefill?.from_lodging ?? '');
-    setTToLodging(prefill?.to_lodging ?? '');
-    setTOriginName(prefill?.origin_name ?? '');
-    setTOriginCoords('');
-    setTDestName(prefill?.destination_name ?? '');
-    setTDestCoords('');
-    setTCarrier('');
-    setTRef('');
-    setTUrl('');
-    setTCost('');
-    setTCurrency(homeCurrency());
-    setTNotes('');
-    setError(null);
-    setShowTransitForm(true);
-    focusField(transitTitleInput);
+    transitDirty.clearBaseline();
+  };
+
+  const openNewTransit = (prefill?: TransitPrefill) => {
+    guardNavigation(() => {
+      setEditingTransitId(null);
+      setTMode(prefill?.mode ?? 'flight');
+      setTTitle(prefill?.title ?? '');
+      setTStatus('planned');
+      setTDepDate(prefill?.departure_date ?? props.trip.start ?? '');
+      setTDepTime('');
+      setTArrDate(prefill?.arrival_date ?? prefill?.departure_date ?? props.trip.start ?? '');
+      setTArrTime('');
+      setTOrder(String(props.transits.length + 1));
+      setTFromLodging(prefill?.from_lodging ?? '');
+      setTToLodging(prefill?.to_lodging ?? '');
+      setTOriginName(prefill?.origin_name ?? '');
+      setTOriginCoords('');
+      setTDestName(prefill?.destination_name ?? '');
+      setTDestCoords('');
+      setTCarrier('');
+      setTRef('');
+      setTUrl('');
+      setTCost('');
+      setTCurrency(homeCurrency());
+      setTNotes('');
+      setError(null);
+      setShowTransitForm(true);
+      transitDirty.captureBaseline();
+      focusField(transitTitleInput);
+    });
   };
 
   createEffect(() => {
@@ -194,43 +231,49 @@ export function TransitTab(props: TransitTabProps) {
   });
 
   const openEditTransit = (t: Transit) => {
-    setEditingTransitId(t.id);
-    setTMode(t.mode);
-    setTTitle(t.title);
-    setTStatus(t.status);
-    setTDepDate(t.departure_date ?? '');
-    setTDepTime(t.departure_time ?? '');
-    setTArrDate(t.arrival_date ?? '');
-    setTArrTime(t.arrival_time ?? '');
-    setTOrder(String(t.sort_order));
-    setTFromLodging(t.from_lodging ?? '');
-    setTToLodging(t.to_lodging ?? '');
-    setTOriginName(t.origin_name);
-    setTOriginCoords(
-      t.origin_lat !== null && t.origin_lng !== null
-        ? `${t.origin_lat.toFixed(5)}, ${t.origin_lng.toFixed(5)}`
-        : '',
-    );
-    setTDestName(t.destination_name);
-    setTDestCoords(
-      t.destination_lat !== null && t.destination_lng !== null
-        ? `${t.destination_lat.toFixed(5)}, ${t.destination_lng.toFixed(5)}`
-        : '',
-    );
-    setTCarrier(t.carrier);
-    setTRef(t.reference_number);
-    setTUrl(t.url);
-    setTCost(t.estimated_cost !== null ? t.estimated_cost.toFixed(2) : '');
-    setTCurrency(normalizeCurrency(t.currency, homeCurrency()));
-    setTNotes(t.notes);
-    setError(null);
-    setShowTransitForm(true);
-    focusField(transitTitleInput);
+    guardNavigation(() => {
+      setEditingTransitId(t.id);
+      setTMode(t.mode);
+      setTTitle(t.title);
+      setTStatus(t.status);
+      setTDepDate(t.departure_date ?? '');
+      setTDepTime(t.departure_time ?? '');
+      setTArrDate(t.arrival_date ?? '');
+      setTArrTime(t.arrival_time ?? '');
+      setTOrder(String(t.sort_order));
+      setTFromLodging(t.from_lodging ?? '');
+      setTToLodging(t.to_lodging ?? '');
+      setTOriginName(t.origin_name);
+      setTOriginCoords(
+        t.origin_lat !== null && t.origin_lng !== null
+          ? `${t.origin_lat.toFixed(5)}, ${t.origin_lng.toFixed(5)}`
+          : '',
+      );
+      setTDestName(t.destination_name);
+      setTDestCoords(
+        t.destination_lat !== null && t.destination_lng !== null
+          ? `${t.destination_lat.toFixed(5)}, ${t.destination_lng.toFixed(5)}`
+          : '',
+      );
+      setTCarrier(t.carrier);
+      setTRef(t.reference_number);
+      setTUrl(t.url);
+      setTCost(t.estimated_cost !== null ? t.estimated_cost.toFixed(2) : '');
+      setTCurrency(normalizeCurrency(t.currency, homeCurrency()));
+      setTNotes(t.notes);
+      setError(null);
+      setShowTransitForm(true);
+      transitDirty.captureBaseline();
+      focusField(transitTitleInput);
+    });
   };
 
-  const handleSaveTransit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const saveTransit = async (): Promise<boolean> => {
     setError(null);
+    if (!tTitle().trim()) {
+      setError('Transit title is required.');
+      return false;
+    }
 
     let originLat: number | null = null;
     let originLng: number | null = null;
@@ -238,7 +281,7 @@ export function TransitTab(props: TransitTabProps) {
       const parsed = parseCoordinatePair(tOriginCoords());
       if (!parsed) {
         setError('Origin coordinates must be a valid "lat, lng" pair.');
-        return;
+        return false;
       }
       originLat = parsed.latitude;
       originLng = parsed.longitude;
@@ -250,7 +293,7 @@ export function TransitTab(props: TransitTabProps) {
       const parsed = parseCoordinatePair(tDestCoords());
       if (!parsed) {
         setError('Destination coordinates must be a valid "lat, lng" pair.');
-        return;
+        return false;
       }
       destLat = parsed.latitude;
       destLng = parsed.longitude;
@@ -260,7 +303,7 @@ export function TransitTab(props: TransitTabProps) {
     const estimatedCost = rawCost ? parseMoneyInput(rawCost) : null;
     if (estimatedCost !== null && (!Number.isFinite(estimatedCost) || estimatedCost < 0)) {
       setError('Estimated cost must be a valid non-negative number.');
-      return;
+      return false;
     }
 
     const sortOrder = Number(tOrder());
@@ -297,15 +340,28 @@ export function TransitTab(props: TransitTabProps) {
       } else {
         await createTransit({ trip: props.trip.id, ...payload });
       }
-      setShowTransitForm(false);
-      setEditingTransitId(null);
+      closeTransitForm();
       await props.onRefresh();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save transit.');
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const handleSaveTransit = async (e: SubmitEvent) => {
+    e.preventDefault();
+    await saveTransit();
+  };
+
+  registerUnsavedForm({
+    label: () => (editingTransitId() ? 'Edit Transit Leg' : 'New Transit Leg'),
+    isDirty: () => showTransitForm() && transitDirty.isDirty(),
+    save: saveTransit,
+    discard: closeTransitForm,
+  });
 
   const handleDeleteTransit = async () => {
     const id = editingTransitId();
@@ -315,8 +371,7 @@ export function TransitTab(props: TransitTabProps) {
     setBusy(true);
     try {
       await deleteTransit(id);
-      setShowTransitForm(false);
-      setEditingTransitId(null);
+      closeTransitForm();
       await props.onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete transit.');
@@ -337,148 +392,8 @@ export function TransitTab(props: TransitTabProps) {
     }
   };
 
-  return (
-    <div class="tab-panel">
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert">
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={coverage().totalNights > 0 || sortedLodgings().length > 0}>
-        <div class="readiness-list">
-          <For each={coverage().interStayGaps}>
-            {(gap) => (
-              <div class="readiness-item readiness-warn">
-                <div class="readiness-text">
-                  <AlertTriangle size={15} aria-hidden="true" />
-                  <span>
-                    No transit planned between <strong>{gap.from.name}</strong> →{' '}
-                    <strong>{gap.to.name}</strong> ({gap.date})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  onClick={() =>
-                    openNewTransit({
-                      mode: 'drive',
-                      title: `${gap.from.name} → ${gap.to.name}`,
-                      departure_date: gap.date,
-                      arrival_date: gap.to.check_in,
-                      from_lodging: gap.from.id,
-                      to_lodging: gap.to.id,
-                      origin_name: gap.from.name,
-                      destination_name: gap.to.name,
-                    })
-                  }
-                >
-                  <Plus size={13} />
-                  Add Transit
-                </button>
-              </div>
-            )}
-          </For>
-
-          <Show when={coverage().missingArrivalTransit}>
-            <div class="readiness-item readiness-hint">
-              <div class="readiness-text">
-                <Info size={15} aria-hidden="true" />
-                <span>
-                  No arrival transit logged for{' '}
-                  <strong>{coverage().firstLodging?.check_in ?? props.trip.start}</strong>
-                  {coverage().firstLodging ? ` (to ${coverage().firstLodging!.name})` : ''}
-                </span>
-              </div>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onClick={() =>
-                  openNewTransit({
-                    mode: 'flight',
-                    departure_date: coverage().firstLodging?.check_in ?? props.trip.start,
-                    arrival_date: coverage().firstLodging?.check_in ?? props.trip.start,
-                    to_lodging: coverage().firstLodging?.id ?? null,
-                    destination_name: coverage().firstLodging?.name ?? '',
-                  })
-                }
-              >
-                <Plus size={13} />
-                Add Arrival
-              </button>
-            </div>
-          </Show>
-
-          <Show when={coverage().missingReturnTransit}>
-            <div class="readiness-item readiness-hint">
-              <div class="readiness-text">
-                <Info size={15} aria-hidden="true" />
-                <span>
-                  No return transit logged for{' '}
-                  <strong>{coverage().lastLodging?.check_out ?? props.trip.end}</strong>
-                  {coverage().lastLodging ? ` (from ${coverage().lastLodging!.name})` : ''}
-                </span>
-              </div>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onClick={() =>
-                  openNewTransit({
-                    mode: 'flight',
-                    departure_date: coverage().lastLodging?.check_out ?? props.trip.end,
-                    arrival_date: coverage().lastLodging?.check_out ?? props.trip.end,
-                    from_lodging: coverage().lastLodging?.id ?? null,
-                    origin_name: coverage().lastLodging?.name ?? '',
-                  })
-                }
-              >
-                <Plus size={13} />
-                Add Return
-              </button>
-            </div>
-          </Show>
-
-          <Show
-            when={
-              coverage().interStayGaps.length === 0 &&
-              !coverage().missingArrivalTransit &&
-              !coverage().missingReturnTransit &&
-              sortedLodgings().length > 0
-            }
-          >
-            <div class="readiness-item readiness-ok">
-              <div class="readiness-text">
-                <CheckCircle2 size={15} aria-hidden="true" />
-                <span>Arrival, transfers, and return transit all accounted for</span>
-              </div>
-            </div>
-          </Show>
-        </div>
-      </Show>
-
-      <div class="card editor-card">
-        <div class="toolbar">
-          <h3 class="card-title" style={{ margin: 0 }}>
-            Transit ({sortedTransits().length})
-          </h3>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            onClick={() =>
-              showTransitForm() && !editingTransitId()
-                ? setShowTransitForm(false)
-                : openNewTransit()
-            }
-          >
-            <Plus size={14} />
-            Add Transit
-          </button>
-        </div>
-
-        <Show when={showTransitForm()}>
-          <form class="spot-picker-drawer" onSubmit={handleSaveTransit}>
+  const renderTransitForm = (inline: boolean) => (
+<form class={inline ? "inline-edit-form" : "spot-picker-drawer"} onSubmit={handleSaveTransit}>
             <div class="section-label">
               {editingTransitId() ? 'Edit Transit Leg' : 'New Transit Leg'}
             </div>
@@ -756,8 +671,7 @@ export function TransitTab(props: TransitTabProps) {
                   type="button"
                   class="btn btn-sm"
                   onClick={() => {
-                    setShowTransitForm(false);
-                    setEditingTransitId(null);
+                    closeTransitForm();
                   }}
                 >
                   Cancel
@@ -768,7 +682,149 @@ export function TransitTab(props: TransitTabProps) {
               </div>
             </div>
           </form>
-        </Show>
+  );
+
+  return (
+    <div class="tab-panel">
+      <Show when={error()}>
+        {(msg) => (
+          <div class="form-error" role="alert">
+            {msg()}
+          </div>
+        )}
+      </Show>
+
+      <Show when={coverage().totalNights > 0 || sortedLodgings().length > 0}>
+        <div class="readiness-list">
+          <For each={coverage().interStayGaps}>
+            {(gap) => (
+              <div class="readiness-item readiness-warn">
+                <div class="readiness-text">
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <span>
+                    No transit planned between <strong>{gap.from.name}</strong> →{' '}
+                    <strong>{gap.to.name}</strong> ({gap.date})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() =>
+                    openNewTransit({
+                      mode: 'drive',
+                      title: `${gap.from.name} → ${gap.to.name}`,
+                      departure_date: gap.date,
+                      arrival_date: gap.to.check_in,
+                      from_lodging: gap.from.id,
+                      to_lodging: gap.to.id,
+                      origin_name: gap.from.name,
+                      destination_name: gap.to.name,
+                    })
+                  }
+                >
+                  <Plus size={13} />
+                  Add Transit
+                </button>
+              </div>
+            )}
+          </For>
+
+          <Show when={coverage().missingArrivalTransit}>
+            <div class="readiness-item readiness-hint">
+              <div class="readiness-text">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  No arrival transit logged for{' '}
+                  <strong>{coverage().firstLodging?.check_in ?? props.trip.start}</strong>
+                  {coverage().firstLodging ? ` (to ${coverage().firstLodging!.name})` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() =>
+                  openNewTransit({
+                    mode: 'flight',
+                    departure_date: coverage().firstLodging?.check_in ?? props.trip.start,
+                    arrival_date: coverage().firstLodging?.check_in ?? props.trip.start,
+                    to_lodging: coverage().firstLodging?.id ?? null,
+                    destination_name: coverage().firstLodging?.name ?? '',
+                  })
+                }
+              >
+                <Plus size={13} />
+                Add Arrival
+              </button>
+            </div>
+          </Show>
+
+          <Show when={coverage().missingReturnTransit}>
+            <div class="readiness-item readiness-hint">
+              <div class="readiness-text">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  No return transit logged for{' '}
+                  <strong>{coverage().lastLodging?.check_out ?? props.trip.end}</strong>
+                  {coverage().lastLodging ? ` (from ${coverage().lastLodging!.name})` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() =>
+                  openNewTransit({
+                    mode: 'flight',
+                    departure_date: coverage().lastLodging?.check_out ?? props.trip.end,
+                    arrival_date: coverage().lastLodging?.check_out ?? props.trip.end,
+                    from_lodging: coverage().lastLodging?.id ?? null,
+                    origin_name: coverage().lastLodging?.name ?? '',
+                  })
+                }
+              >
+                <Plus size={13} />
+                Add Return
+              </button>
+            </div>
+          </Show>
+
+          <Show
+            when={
+              coverage().interStayGaps.length === 0 &&
+              !coverage().missingArrivalTransit &&
+              !coverage().missingReturnTransit &&
+              sortedLodgings().length > 0
+            }
+          >
+            <div class="readiness-item readiness-ok">
+              <div class="readiness-text">
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>Arrival, transfers, and return transit all accounted for</span>
+              </div>
+            </div>
+          </Show>
+        </div>
+      </Show>
+
+      <div class="card editor-card">
+        <div class="toolbar">
+          <h3 class="card-title" style={{ margin: 0 }}>
+            Transit ({sortedTransits().length})
+          </h3>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onClick={() =>
+              showTransitForm() && !editingTransitId()
+                ? closeTransitForm()
+                : openNewTransit()
+            }
+          >
+            <Plus size={14} />
+            Add Transit
+          </button>
+        </div>
+
+        <Show when={showTransitForm() && !editingTransitId()}>{renderTransitForm(false)}</Show>
 
         <Show
           when={sortedTransits().length > 0}
@@ -788,6 +844,7 @@ export function TransitTab(props: TransitTabProps) {
                   t.destination_name ||
                   (t.to_lodging ? lodgingsById().get(t.to_lodging)?.name : '');
                 return (
+                  <Show when={showTransitForm() && editingTransitId() === t.id} fallback={
                   <div class="visit-row">
                     <div class="visit-row-header">
                       <div class="list-row-main" style={{ flex: 1 }}>
@@ -898,6 +955,7 @@ export function TransitTab(props: TransitTabProps) {
                       <MarkdownContent content={t.notes} class="visit-row-notes" />
                     </Show>
                   </div>
+                  }>{renderTransitForm(true)}</Show>
                 );
               }}
             </For>
