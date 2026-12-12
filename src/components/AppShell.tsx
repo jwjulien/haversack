@@ -24,6 +24,7 @@ import {
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
 import { UnsavedChangesDialog } from '@/components/UnsavedChangesDialog';
+import { AssistantWidget } from '@/components/ai/AssistantWidget';
 
 const NAV_ITEMS = [
   { href: '/trips', label: 'Trips', icon: Compass },
@@ -216,6 +217,9 @@ export function AppShell(props: RouteSectionProps) {
 
       <PwaUpdatePrompt />
       <UnsavedChangesDialog />
+      <Show when={isAuthenticated()}>
+        <AssistantWidget />
+      </Show>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   dryRunValidateChangeSet,
   type CatalogCommand,
   type ChangeSet,
+  type ChangeSetSource,
 } from '@/commands';
 import {
   buildLocationIndex,
@@ -53,7 +54,11 @@ const commandSchema = z.object({
   summary: z.string().min(1),
 });
 
-export function createHaversackMcpTools(ds: HaversackDataSource): HaversackMcpTool<any>[] {
+export function createHaversackMcpTools(
+  ds: HaversackDataSource,
+  options?: { defaultSource?: ChangeSetSource },
+): HaversackMcpTool<any>[] {
+  const defaultSource: ChangeSetSource = options?.defaultSource ?? 'mcp';
   return [
     // 1. search_catalog
     {
@@ -646,7 +651,7 @@ export function createHaversackMcpTools(ds: HaversackDataSource): HaversackMcpTo
         const commands = args.commands as unknown as CatalogCommand[];
         const candidate: ChangeSet = {
           title: args.title.trim(),
-          source: 'mcp',
+          source: defaultSource,
           status: 'proposed',
           commands,
         };
@@ -667,7 +672,7 @@ export function createHaversackMcpTools(ds: HaversackDataSource): HaversackMcpTo
         const created = await ds.proposeChangeSet({
           title: candidate.title,
           commands,
-          source: 'mcp',
+          source: defaultSource,
         });
 
         return okJson({
