@@ -298,293 +298,254 @@ export function TripDetailPage() {
   const isOnline = createOnlineStatus();
   const [data, { refetch, mutate }] = createResource(() => params.id, fetchTripWorkspace);
 
-  onMount(() => {
-    const unsub = subscribeToTripEntries(params.id, () => void refetch());
-    onCleanup(unsub);
-  });
-
-  // Refetch when offline outbox finishes syncing while online
-  let lastSeenSync = syncVersion();
-  createEffect(() => {
-    const next = syncVersion();
-    if (next !== lastSeenSync) {
-      lastSeenSync = next;
-      if (isOnline()) {
-        void refetch();
-      }
-    }
-  });
-
-  const mergedOutbox = createMemo(() => {
-    const loaded = data();
-    if (!loaded) return null;
-    const tripVisits = loaded.allVisits.filter((v) => v.trip === loaded.trip.id);
-    const otherVisits = loaded.allVisits.filter((v) => v.trip !== loaded.trip.id);
-    const tripExpenses = loaded.allExpenses.filter((e) => e.trip === loaded.trip.id);
-    const otherExpenses = loaded.allExpenses.filter((e) => e.trip !== loaded.trip.id);
-    const overlaid = applyOutboxToTripData(
-      loaded.trip.id,
-      {
-        visits: tripVisits,
-        journalEntries: loaded.journalEntries,
-        tripPhotos: loaded.tripPhotos,
-        expenses: tripExpenses,
-      },
-      outboxItems(),
-    );
-    return {
-      allVisits: [...otherVisits, ...overlaid.visits],
-      tripVisits: overlaid.visits,
-      journalEntries: overlaid.journalEntries,
-      tripPhotos: overlaid.tripPhotos,
-      tripExpenses: overlaid.expenses,
-      allExpenses: [...otherExpenses, ...overlaid.expenses],
-      pendingIds: overlaid.pendingIds,
-    };
-  });
-
-  const usersById = createMemo(() => {
-    const map = new Map<string, HouseholdUser>();
-    for (const u of data()?.users ?? []) {
-      map.set(u.id, u);
-    }
-    return map;
-  });
-
-  const tripMembers = createMemo(() => {
-    const memberIds = new Set(data()?.trip.members ?? []);
-    return (data()?.users ?? []).filter((u) => memberIds.has(u.id));
-  });
-
-  const setupName = createMemo(() => {
-    const id = data()?.trip.setup;
-    if (!id) return null;
-    return data()?.snapshot.setups.find((s) => s.id === id)?.name ?? null;
-  });
-
-  const optimisticPatchEntry = async (
-    entry: TripEntry,
-    patch: Partial<Pick<TripEntry, 'state' | 'skip_reason' | 'qty' | 'assignee' | 'due'>>,
-  ) => {
-    setActionError(null);
-    if (!isOnline()) {
-      setActionError('Packing and punch lists are read-only while offline.');
-      return;
-    }
-    const prev = data();
-    if (!prev) return;
-
-    const myId = currentUser()?.id ?? entry.updated_by ?? null;
-    mutate({
-      ...prev,
-      entries: prev.entries.map((e) =>
-        e.id === entry.id ? { ...e, ...patch, updated_by: myId } : e,
-      ),
+    createEffect(() => {
+      const tripId = params.id;
+      if (!tripId) return;
+      const unsub = subscribeToTripEntries(tripId, () => void refetch());
+      onCleanup(unsub);
     });
 
-    try {
-      await updateTripEntry(entry.id, patch);
-    } catch (err) {
-      // Roll back optimistic change on server write failure
-      mutate(prev);
-      setActionError(err instanceof Error ? err.message : 'Failed to update entry.');
-    }
-  };
+    // Refetch when offline outbox finishes syncing while online
+    let lastSeenSync = syncVersion();
+    createEffect(() => {
+      const next = syncVersion();
+      if (next !== lastSeenSync) {
+        lastSeenSync = next;
+        if (isOnline()) {
+          void refetch();
+        }
+      }
+    });
 
-  const detailsDirtyTracker = createFormDirtyTracker(() => ({
-    name: editName(),
-    status: editStatus(),
-    start: editStart(),
-    end: editEnd(),
-    members: editMembers(),
-    notes: editNotes(),
-  }));
+    const mergedOutbox = createMemo(() => {
+      const loaded = data();
+      if (!loaded) return null;
+      const tripVisits = loaded.allVisits.filter((v) => v.trip === loaded.trip.id);
+      const otherVisits = loaded.allVisits.filter((v) => v.trip !== loaded.trip.id);
+      const tripExpenses = loaded.allExpenses.filter((e) => e.trip === loaded.trip.id);
+      const otherExpenses = loaded.allExpenses.filter((e) => e.trip !== loaded.trip.id);
+      const overlaid = applyOutboxToTripData(
+        loaded.trip.id,
+        {
+          visits: tripVisits,
+          journalEntries: loaded.journalEntries,
+          tripPhotos: loaded.tripPhotos,
+          expenses: tripExpenses,
+        },
+        outboxItems(),
+      );
+      return {
+        allVisits: [...otherVisits, ...overlaid.visits],
+        tripVisits: overlaid.visits,
+        journalEntries: overlaid.journalEntries,
+        tripPhotos: overlaid.tripPhotos,
+        tripExpenses: overlaid.expenses,
+        allExpenses: [...otherExpenses, ...overlaid.expenses],
+        pendingIds: overlaid.pendingIds,
+      };
+    });
 
-  const closeEditDetails = () => {
-    setEditingDetails(false);
-    detailsDirtyTracker.clearBaseline();
-  };
+    const usersById = createMemo(() => {
+      const map = new Map<string, HouseholdUser>();
+      for (const u of data()?.users ?? []) {
+        map.set(u.id, u);
+      }
+      return map;
+    });
 
-  const openEditDetails = () => {
-    const trip = data()?.trip;
-    if (!trip) return;
-    guardNavigation(() => {
-      setEditName(trip.name);
-      setEditStatus(trip.status);
-      setEditStart(trip.start ?? '');
-      setEditEnd(trip.end ?? '');
-      setEditMembers([...trip.members]);
-      setEditNotes(trip.notes);
+    const tripMembers = createMemo(() => {
+      const memberIds = new Set(data()?.trip.members ?? []);
+      return (data()?.users ?? []).filter((u) => memberIds.has(u.id));
+    });
+
+    const setupName = createMemo(() => {
+      const id = data()?.trip.setup;
+      if (!id) return null;
+      return data()?.snapshot.setups.find((s) => s.id === id)?.name ?? null;
+    });
+
+    const optimisticPatchEntry = async (
+      entry: TripEntry,
+      patch: Partial<Pick<TripEntry, 'state' | 'skip_reason' | 'qty' | 'assignee' | 'due'>>,
+    ) => {
       setActionError(null);
-      setEditingDetails(true);
-      detailsDirtyTracker.captureBaseline();
-      focusField(editNameInput);
-    });
-  };
-
-  const toggleEditMember = (userId: string) => {
-    const me = currentUser()?.id;
-    setEditMembers((prev) => {
-      if (prev.includes(userId)) {
-        if (userId === me) return prev;
-        return prev.filter((id) => id !== userId);
+      if (!isOnline()) {
+        setActionError('Packing and punch lists are read-only while offline.');
+        return;
       }
-      return [...prev, userId];
-    });
-  };
+      const prev = data();
+      if (!prev) return;
 
-  const saveDetails = async (): Promise<boolean> => {
-    setActionError(null);
-    if (!editName().trim()) {
-      setActionError('Trip name is required.');
-      return false;
-    }
-    if (editStart() && editEnd() && editEnd() < editStart()) {
-      setActionError('Return date must be on or after departure date.');
-      return false;
-    }
-    setSavingDetails(true);
-    try {
-      await updateTrip(params.id, {
-        name: editName().trim(),
-        status: editStatus(),
-        start: editStart() || null,
-        end: editEnd() || null,
-        members: editMembers(),
-        notes: editNotes().trim(),
+      const myId = currentUser()?.id ?? entry.updated_by ?? null;
+      mutate({
+        ...prev,
+        entries: prev.entries.map((e) =>
+          e.id === entry.id ? { ...e, ...patch, updated_by: myId } : e,
+        ),
       });
-      closeEditDetails();
-      await refetch();
-      return true;
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to save trip details.');
-      return false;
-    } finally {
-      setSavingDetails(false);
-    }
-  };
 
-  const handleSaveDetails = async (e: SubmitEvent) => {
-    e.preventDefault();
-    await saveDetails();
-  };
+      try {
+        await updateTripEntry(entry.id, patch);
+      } catch (err) {
+        // Roll back optimistic change on server write failure
+        mutate(prev);
+        setActionError(err instanceof Error ? err.message : 'Failed to update entry.');
+      }
+    };
 
-  registerUnsavedForm({
-    label: () => 'Edit Trip Details',
-    isDirty: () => editingDetails() && detailsDirtyTracker.isDirty(),
-    save: saveDetails,
-    discard: closeEditDetails,
-  });
+    const detailsDirtyTracker = createFormDirtyTracker(() => ({
+      name: editName(),
+      status: editStatus(),
+      start: editStart(),
+      end: editEnd(),
+      members: editMembers(),
+      notes: editNotes(),
+    }));
 
-  const handleDeleteTrip = async () => {
-    const trip = data()?.trip;
-    if (!trip) return;
-    const confirmed = window.confirm(
-      `Delete trip "${trip.name}"? This will permanently remove its packing list, visits, journal entries, and budget.`,
-    );
-    if (!confirmed) return;
-    setActionError(null);
-    setDeletingTrip(true);
-    try {
-      await deleteTrip(trip.id);
-      navigate('/trips', { replace: true });
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to delete trip.');
-      setDeletingTrip(false);
-    }
-  };
+    const closeEditDetails = () => {
+      setEditingDetails(false);
+      detailsDirtyTracker.clearBaseline();
+    };
 
-  const handlePromoteVisitToBudget = async (visit: Visit, spot: Spot) => {
-    const loaded = data();
-    if (!loaded) return;
-    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
-    if (categories.length === 0) {
-      categories = await seedDefaultBudgetCategories(loaded.trip.id);
-    }
-    const derived = computeDerivedVariables(
-      { start: loaded.trip.start, end: loaded.trip.end, members: loaded.trip.members },
-      loaded.trip.answers,
-    );
-    const draft = buildSpotExpenseDraft(
-      spot,
-      visit,
-      categories,
-      derived,
-      loaded.trip.home_currency,
-    );
-    if (!draft || !draft.categoryId) {
-      throw new Error('This spot does not have a valid estimated cost.');
-    }
-    await createExpense({
-      trip: loaded.trip.id,
-      category: draft.categoryId,
-      visit: draft.visit,
-      title: draft.title,
-      status: draft.status,
-      amount: draft.amount,
-      currency: draft.currency,
-      home_amount: null,
-      date: draft.date,
-      notes: draft.notes,
+    const openEditDetails = () => {
+      const trip = data()?.trip;
+      if (!trip) return;
+      guardNavigation(() => {
+        setEditName(trip.name);
+        setEditStatus(trip.status);
+        setEditStart(trip.start ?? '');
+        setEditEnd(trip.end ?? '');
+        setEditMembers([...trip.members]);
+        setEditNotes(trip.notes);
+        setActionError(null);
+        setEditingDetails(true);
+        detailsDirtyTracker.captureBaseline();
+        focusField(editNameInput);
+      });
+    };
+
+    const toggleEditMember = (userId: string) => {
+      const me = currentUser()?.id;
+      setEditMembers((prev) => {
+        if (prev.includes(userId)) {
+          if (userId === me) return prev;
+          return prev.filter((id) => id !== userId);
+        }
+        return [...prev, userId];
+      });
+    };
+
+    const saveDetails = async (): Promise<boolean> => {
+      setActionError(null);
+      if (!editName().trim()) {
+        setActionError('Trip name is required.');
+        return false;
+      }
+      if (editStart() && editEnd() && editEnd() < editStart()) {
+        setActionError('Return date must be on or after departure date.');
+        return false;
+      }
+      setSavingDetails(true);
+      try {
+        await updateTrip(params.id, {
+          name: editName().trim(),
+          status: editStatus(),
+          start: editStart() || null,
+          end: editEnd() || null,
+          members: editMembers(),
+          notes: editNotes().trim(),
+        });
+        closeEditDetails();
+        await refetch();
+        return true;
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to save trip details.');
+        return false;
+      } finally {
+        setSavingDetails(false);
+      }
+    };
+
+    const handleSaveDetails = async (e: SubmitEvent) => {
+      e.preventDefault();
+      await saveDetails();
+    };
+
+    registerUnsavedForm({
+      label: () => 'Edit Trip Details',
+      isDirty: () => editingDetails() && detailsDirtyTracker.isDirty(),
+      save: saveDetails,
+      discard: closeEditDetails,
     });
-    await refetch();
-  };
 
-  const handlePromoteLodgingToBudget = async (lodging: Lodging) => {
-    const loaded = data();
-    if (!loaded) return;
-    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
-    if (categories.length === 0) {
-      categories = await seedDefaultBudgetCategories(loaded.trip.id);
-    }
-    const draft = buildLodgingExpenseDraft(lodging, categories, loaded.trip.home_currency);
-    if (!draft || !draft.categoryId) {
-      throw new Error('This lodging does not have a valid estimated cost.');
-    }
-    await createExpense({
-      trip: loaded.trip.id,
-      category: draft.categoryId,
-      visit: null,
-      lodging: draft.lodging,
-      transit: null,
-      title: draft.title,
-      status: draft.status,
-      amount: draft.amount,
-      currency: draft.currency,
-      home_amount: null,
-      date: draft.date,
-      notes: draft.notes,
-    });
-    await refetch();
-  };
+    const handleDeleteTrip = async () => {
+      const trip = data()?.trip;
+      if (!trip) return;
+      const confirmed = window.confirm(
+        `Delete trip "${trip.name}"? This will permanently remove its packing list, visits, journal entries, and budget.`,
+      );
+      if (!confirmed) return;
+      setActionError(null);
+      setDeletingTrip(true);
+      try {
+        await deleteTrip(trip.id);
+        navigate('/trips', { replace: true });
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to delete trip.');
+        setDeletingTrip(false);
+      }
+    };
 
-  const handleSplitLodgingToBudget = async (
-    lodging: Lodging,
-    depositAmount: number,
-    depositStatus: ExpenseStatus,
-    depositDate: string | null,
-  ) => {
-    const loaded = data();
-    if (!loaded) return;
-    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
-    if (categories.length === 0) {
-      categories = await seedDefaultBudgetCategories(loaded.trip.id);
-    }
-    const drafts = buildLodgingSplitExpenseDrafts(
-      lodging,
-      depositAmount,
-      depositStatus,
-      categories,
-      loaded.trip.home_currency,
-      depositDate,
-    );
-    if (!drafts || !drafts[0].categoryId || !drafts[1].categoryId) {
-      throw new Error('Deposit must be greater than $0 and less than the total lodging cost.');
-    }
-    for (const draft of drafts) {
+    const handlePromoteVisitToBudget = async (visit: Visit, spot: Spot) => {
+      const loaded = data();
+      if (!loaded) return;
+      let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+      if (categories.length === 0) {
+        categories = await seedDefaultBudgetCategories(loaded.trip.id);
+      }
+      const derived = computeDerivedVariables(
+        { start: loaded.trip.start, end: loaded.trip.end, members: loaded.trip.members },
+        loaded.trip.answers,
+      );
+      const draft = buildSpotExpenseDraft(
+        spot,
+        visit,
+        categories,
+        derived,
+        loaded.trip.home_currency,
+      );
+      if (!draft || !draft.categoryId) {
+        throw new Error('This spot does not have a valid estimated cost.');
+      }
       await createExpense({
         trip: loaded.trip.id,
-        category: draft.categoryId!,
+        category: draft.categoryId,
+        visit: draft.visit,
+        title: draft.title,
+        status: draft.status,
+        amount: draft.amount,
+        currency: draft.currency,
+        home_amount: null,
+        date: draft.date,
+        notes: draft.notes,
+      });
+      await refetch();
+    };
+
+    const handlePromoteLodgingToBudget = async (lodging: Lodging) => {
+      const loaded = data();
+      if (!loaded) return;
+      let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+      if (categories.length === 0) {
+        categories = await seedDefaultBudgetCategories(loaded.trip.id);
+      }
+      const draft = buildLodgingExpenseDraft(lodging, categories, loaded.trip.home_currency);
+      if (!draft || !draft.categoryId) {
+        throw new Error('This lodging does not have a valid estimated cost.');
+      }
+      await createExpense({
+        trip: loaded.trip.id,
+        category: draft.categoryId,
         visit: null,
         lodging: draft.lodging,
         transit: null,
@@ -596,521 +557,562 @@ export function TripDetailPage() {
         date: draft.date,
         notes: draft.notes,
       });
-    }
-    await refetch();
-  };
+      await refetch();
+    };
 
-  const handleAddLodgingBalanceToBudget = async (
-    lodging: Lodging,
-    alreadyBudgetedAmount: number,
-  ) => {
-    const loaded = data();
-    if (!loaded) return;
-    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
-    if (categories.length === 0) {
-      categories = await seedDefaultBudgetCategories(loaded.trip.id);
-    }
-    const draft = buildLodgingBalanceExpenseDraft(
-      lodging,
-      alreadyBudgetedAmount,
-      categories,
-      loaded.trip.home_currency,
-    );
-    if (!draft || !draft.categoryId) {
-      throw new Error('No remaining lodging balance to add.');
-    }
-    await createExpense({
-      trip: loaded.trip.id,
-      category: draft.categoryId,
-      visit: null,
-      lodging: draft.lodging,
-      transit: null,
-      title: draft.title,
-      status: draft.status,
-      amount: draft.amount,
-      currency: draft.currency,
-      home_amount: null,
-      date: draft.date,
-      notes: draft.notes,
-    });
-    await refetch();
-  };
+    const handleSplitLodgingToBudget = async (
+      lodging: Lodging,
+      depositAmount: number,
+      depositStatus: ExpenseStatus,
+      depositDate: string | null,
+    ) => {
+      const loaded = data();
+      if (!loaded) return;
+      let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+      if (categories.length === 0) {
+        categories = await seedDefaultBudgetCategories(loaded.trip.id);
+      }
+      const drafts = buildLodgingSplitExpenseDrafts(
+        lodging,
+        depositAmount,
+        depositStatus,
+        categories,
+        loaded.trip.home_currency,
+        depositDate,
+      );
+      if (!drafts || !drafts[0].categoryId || !drafts[1].categoryId) {
+        throw new Error('Deposit must be greater than $0 and less than the total lodging cost.');
+      }
+      for (const draft of drafts) {
+        await createExpense({
+          trip: loaded.trip.id,
+          category: draft.categoryId!,
+          visit: null,
+          lodging: draft.lodging,
+          transit: null,
+          title: draft.title,
+          status: draft.status,
+          amount: draft.amount,
+          currency: draft.currency,
+          home_amount: null,
+          date: draft.date,
+          notes: draft.notes,
+        });
+      }
+      await refetch();
+    };
 
-  const handlePromoteTransitToBudget = async (transit: Transit) => {
-    const loaded = data();
-    if (!loaded) return;
-    let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
-    if (categories.length === 0) {
-      categories = await seedDefaultBudgetCategories(loaded.trip.id);
-    }
-    const draft = buildTransitExpenseDraft(transit, categories, loaded.trip.home_currency);
-    if (!draft || !draft.categoryId) {
-      throw new Error('This transit leg does not have a valid estimated cost.');
-    }
-    await createExpense({
-      trip: loaded.trip.id,
-      category: draft.categoryId,
-      visit: null,
-      lodging: null,
-      transit: draft.transit,
-      title: draft.title,
-      status: draft.status,
-      amount: draft.amount,
-      currency: draft.currency,
-      home_amount: null,
-      date: draft.date,
-      notes: draft.notes,
-    });
-    await refetch();
-  };
-
-  const handleToggleDone = (entry: TripEntry) => {
-    const nextState = entry.state === 'done' ? 'pending' : 'done';
-    void optimisticPatchEntry(entry, { state: nextState, skip_reason: '' });
-  };
-
-  const handleSkip = (entry: TripEntry, reason: string) => {
-    void optimisticPatchEntry(entry, { state: 'skipped', skip_reason: reason });
-  };
-
-  const handleRestore = (entry: TripEntry) => {
-    void optimisticPatchEntry(entry, { state: 'pending', skip_reason: '' });
-  };
-
-  const handleReassign = (entry: TripEntry, assigneeId: string | null) => {
-    void optimisticPatchEntry(entry, { assignee: assigneeId });
-  };
-
-  const handleAddLatePack = async (payload: {
-    item: string | null;
-    name: string;
-    qty: number;
-    location_path: string[];
-  }) => {
-    setActionError(null);
-    try {
-      await addLateTripEntry({
-        trip: params.id,
-        item: payload.item,
-        name: payload.name,
-        kind: 'pack',
-        qty: payload.qty,
-        location_path: payload.location_path,
+    const handleAddLodgingBalanceToBudget = async (
+      lodging: Lodging,
+      alreadyBudgetedAmount: number,
+    ) => {
+      const loaded = data();
+      if (!loaded) return;
+      let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+      if (categories.length === 0) {
+        categories = await seedDefaultBudgetCategories(loaded.trip.id);
+      }
+      const draft = buildLodgingBalanceExpenseDraft(
+        lodging,
+        alreadyBudgetedAmount,
+        categories,
+        loaded.trip.home_currency,
+      );
+      if (!draft || !draft.categoryId) {
+        throw new Error('No remaining lodging balance to add.');
+      }
+      await createExpense({
+        trip: loaded.trip.id,
+        category: draft.categoryId,
+        visit: null,
+        lodging: draft.lodging,
+        transit: null,
+        title: draft.title,
+        status: draft.status,
+        amount: draft.amount,
+        currency: draft.currency,
+        home_amount: null,
+        date: draft.date,
+        notes: draft.notes,
       });
       await refetch();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to add late item.');
-    }
-  };
+    };
 
-  const handleAddLateTask = async (payload: {
-    name: string;
-    due: string | null;
-    assignee: string | null;
-  }) => {
-    setActionError(null);
-    try {
-      await addLateTripEntry({
-        trip: params.id,
-        item: null,
-        name: payload.name,
-        kind: 'task',
-        qty: 1,
-        location_path: [],
-        due: payload.due,
-        assignee: payload.assignee,
+    const handlePromoteTransitToBudget = async (transit: Transit) => {
+      const loaded = data();
+      if (!loaded) return;
+      let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
+      if (categories.length === 0) {
+        categories = await seedDefaultBudgetCategories(loaded.trip.id);
+      }
+      const draft = buildTransitExpenseDraft(transit, categories, loaded.trip.home_currency);
+      if (!draft || !draft.categoryId) {
+        throw new Error('This transit leg does not have a valid estimated cost.');
+      }
+      await createExpense({
+        trip: loaded.trip.id,
+        category: draft.categoryId,
+        visit: null,
+        lodging: null,
+        transit: draft.transit,
+        title: draft.title,
+        status: draft.status,
+        amount: draft.amount,
+        currency: draft.currency,
+        home_amount: null,
+        date: draft.date,
+        notes: draft.notes,
       });
       await refetch();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to add late task.');
-    }
-  };
+    };
 
-  return (
-    <section>
-      <div style={{ 'margin-bottom': '12px' }}>
-        <A href="/trips" class="back-link">
-          <ArrowLeft size={16} />
-          All Trips
-        </A>
-      </div>
+    const handleToggleDone = (entry: TripEntry) => {
+      const nextState = entry.state === 'done' ? 'pending' : 'done';
+      void optimisticPatchEntry(entry, { state: nextState, skip_reason: '' });
+    };
 
-      <Show when={data.loading && !data()}>
-        <div class="card empty-state">Loading trip workspace…</div>
-      </Show>
+    const handleSkip = (entry: TripEntry, reason: string) => {
+      void optimisticPatchEntry(entry, { state: 'skipped', skip_reason: reason });
+    };
 
-      <Show when={data.error}>
-        <div class="form-error" role="alert">
-          Unable to load trip:{' '}
-          {data.error instanceof Error ? data.error.message : String(data.error)}
+    const handleRestore = (entry: TripEntry) => {
+      void optimisticPatchEntry(entry, { state: 'pending', skip_reason: '' });
+    };
+
+    const handleReassign = (entry: TripEntry, assigneeId: string | null) => {
+      void optimisticPatchEntry(entry, { assignee: assigneeId });
+    };
+
+    const handleAddLatePack = async (payload: {
+      item: string | null;
+      name: string;
+      qty: number;
+      location_path: string[];
+    }) => {
+      setActionError(null);
+      try {
+        await addLateTripEntry({
+          trip: params.id,
+          item: payload.item,
+          name: payload.name,
+          kind: 'pack',
+          qty: payload.qty,
+          location_path: payload.location_path,
+        });
+        await refetch();
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to add late item.');
+      }
+    };
+
+    const handleAddLateTask = async (payload: {
+      name: string;
+      due: string | null;
+      assignee: string | null;
+    }) => {
+      setActionError(null);
+      try {
+        await addLateTripEntry({
+          trip: params.id,
+          item: null,
+          name: payload.name,
+          kind: 'task',
+          qty: 1,
+          location_path: [],
+          due: payload.due,
+          assignee: payload.assignee,
+        });
+        await refetch();
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to add late task.');
+      }
+    };
+
+    return (
+      <section>
+        <div style={{ 'margin-bottom': '12px' }}>
+          <A href="/trips" class="back-link">
+            <ArrowLeft size={16} />
+            All Trips
+          </A>
         </div>
-      </Show>
 
-      <Show when={data()}>
-        {(loaded) => (
-          <>
-            <header class="page-header">
-              <div>
-                <div class="list-row-title-line">
-                  <h1 class="page-title">{loaded().trip.name}</h1>
-                  <span class="badge" style={{ 'margin-bottom': 0 }}>
-                    {loaded().trip.status}
-                  </span>
-                  <Show when={setupName()}>
-                    {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
-                  </Show>
+        <Show when={data.loading && !data()}>
+          <div class="card empty-state">Loading trip workspace…</div>
+        </Show>
+
+        <Show when={data.error}>
+          <div class="form-error" role="alert">
+            Unable to load trip:{' '}
+            {data.error instanceof Error ? data.error.message : String(data.error)}
+          </div>
+        </Show>
+
+        <Show when={data()}>
+          {(loaded) => (
+            <>
+              <header class="page-header">
+                <div>
+                  <div class="list-row-title-line">
+                    <h1 class="page-title">{loaded().trip.name}</h1>
+                    <span class="badge" style={{ 'margin-bottom': 0 }}>
+                      {loaded().trip.status}
+                    </span>
+                    <Show when={setupName()}>
+                      {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
+                    </Show>
+                  </div>
+                  <p class="page-subtitle" style={{ display: 'flex', gap: '12px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
+                    <span class="trip-meta-item">
+                      <Calendar size={14} aria-hidden="true" />
+                      {loaded().trip.start
+                        ? `${loaded().trip.start}${loaded().trip.end ? ` → ${loaded().trip.end}` : ''}`
+                        : 'Dates TBD'}
+                    </span>
+                    <TimeAgoBadge date={loaded().trip.start} endDate={loaded().trip.end} />
+                  </p>
                 </div>
-                <p class="page-subtitle" style={{ display: 'flex', gap: '12px', 'align-items': 'center', 'flex-wrap': 'wrap' }}>
-                  <span class="trip-meta-item">
-                    <Calendar size={14} aria-hidden="true" />
-                    {loaded().trip.start
-                      ? `${loaded().trip.start}${loaded().trip.end ? ` → ${loaded().trip.end}` : ''}`
-                      : 'Dates TBD'}
-                  </span>
-                  <TimeAgoBadge date={loaded().trip.start} endDate={loaded().trip.end} />
-                </p>
-              </div>
 
-              <div class="header-actions">
-                <OfflineTripControl
-                  tripId={loaded().trip.id}
-                  isOnline={isOnline}
-                  destinations={loaded().destinations.filter((d) =>
-                    loaded().trip.destinations.includes(d.id),
-                  )}
-                  spots={loaded().spots.filter((s) =>
-                    loaded().trip.destinations.includes(s.destination),
-                  )}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
-                  documentCount={loaded().documents.length}
-                />
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={data.loading || !isOnline()}
-                  onClick={() => void refetch()}
-                >
-                  <RefreshCw size={15} />
-                  Sync
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  disabled={!isOnline()}
-                  onClick={() =>
-                    editingDetails() ? setEditingDetails(false) : openEditDetails()
-                  }
-                >
-                  <Pencil size={15} />
-                  {editingDetails() ? 'Close' : 'Edit'}
-                </button>
-              </div>
-            </header>
-
-            <Show when={actionError()}>
-              {(msg) => (
-                <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
-                  {msg()}
-                </div>
-              )}
-            </Show>
-
-            <Show when={editingDetails()}>
-              <form
-                class="card editor-card"
-                style={{ 'margin-bottom': '16px' }}
-                onSubmit={handleSaveDetails}
-              >
-                <h3 class="card-title">Edit Trip Details</h3>
-                <div class="field">
-                  <label for="hdr-trip-name">Trip Name</label>
-                  <input
-                    ref={(el) => {
-                      editNameInput = el;
-                      focusField(el);
-                    }}
-                    id="hdr-trip-name"
-                    type="text"
-                    required
-                    value={editName()}
-                    onInput={(e) => setEditName(e.currentTarget.value)}
+                <div class="header-actions">
+                  <OfflineTripControl
+                    tripId={loaded().trip.id}
+                    isOnline={isOnline}
+                    destinations={loaded().destinations.filter((d) =>
+                      loaded().trip.destinations.includes(d.id),
+                    )}
+                    spots={loaded().spots.filter((s) =>
+                      loaded().trip.destinations.includes(s.destination),
+                    )}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
+                    documentCount={loaded().documents.length}
                   />
-                </div>
-                <div class="editor-grid">
-                  <div class="field">
-                    <label for="hdr-trip-status">Status</label>
-                    <select
-                      id="hdr-trip-status"
-                      class="select-input"
-                      value={editStatus()}
-                      onChange={(e) => setEditStatus(e.currentTarget.value as TripStatus)}
-                    >
-                      <option value="idea">Idea</option>
-                      <option value="planning">Planning</option>
-                      <option value="active">Active</option>
-                      <option value="done">Done</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="hdr-trip-start">Departure Date</label>
-                    <input
-                      id="hdr-trip-start"
-                      type="date"
-                      value={editStart()}
-                      onInput={(e) => setEditStart(e.currentTarget.value)}
-                    />
-                  </div>
-                  <div class="field">
-                    <label for="hdr-trip-end">Return Date</label>
-                    <input
-                      id="hdr-trip-end"
-                      type="date"
-                      value={editEnd()}
-                      onInput={(e) => setEditEnd(e.currentTarget.value)}
-                    />
-                  </div>
-                </div>
-
-                <div class="editor-section">
-                  <div class="section-label">Trip Members</div>
-                  <div class="chip-list">
-                    <For each={loaded().users}>
-                      {(u) => (
-                        <button
-                          type="button"
-                          class="chip"
-                          classList={{ active: editMembers().includes(u.id) }}
-                          onClick={() => toggleEditMember(u.id)}
-                        >
-                          {u.name}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </div>
-
-                <div class="field">
-                  <label for="hdr-trip-notes">Notes</label>
-                  <textarea
-                    id="hdr-trip-notes"
-                    class="textarea-input"
-                    rows={3}
-                    value={editNotes()}
-                    onInput={(e) => setEditNotes(e.currentTarget.value)}
-                  />
-                </div>
-
-                <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
                   <button
                     type="button"
-                    class="btn btn-sm btn-danger"
-                    disabled={savingDetails() || deletingTrip()}
-                    onClick={() => void handleDeleteTrip()}
+                    class="btn btn-sm"
+                    disabled={data.loading || !isOnline()}
+                    onClick={() => void refetch()}
                   >
-                    <Trash2 size={14} />
-                    {deletingTrip() ? 'Deleting…' : 'Delete Trip'}
+                    <RefreshCw size={15} />
+                    Sync
                   </button>
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={!isOnline()}
+                    onClick={() =>
+                      editingDetails() ? setEditingDetails(false) : openEditDetails()
+                    }
+                  >
+                    <Pencil size={15} />
+                    {editingDetails() ? 'Close' : 'Edit'}
+                  </button>
+                </div>
+              </header>
+
+              <Show when={actionError()}>
+                {(msg) => (
+                  <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
+                    {msg()}
+                  </div>
+                )}
+              </Show>
+
+              <Show when={editingDetails()}>
+                <form
+                  class="card editor-card"
+                  style={{ 'margin-bottom': '16px' }}
+                  onSubmit={handleSaveDetails}
+                >
+                  <h3 class="card-title">Edit Trip Details</h3>
+                  <div class="field">
+                    <label for="hdr-trip-name">Trip Name</label>
+                    <input
+                      ref={(el) => {
+                        editNameInput = el;
+                        focusField(el);
+                      }}
+                      id="hdr-trip-name"
+                      type="text"
+                      required
+                      value={editName()}
+                      onInput={(e) => setEditName(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="editor-grid">
+                    <div class="field">
+                      <label for="hdr-trip-status">Status</label>
+                      <select
+                        id="hdr-trip-status"
+                        class="select-input"
+                        value={editStatus()}
+                        onChange={(e) => setEditStatus(e.currentTarget.value as TripStatus)}
+                      >
+                        <option value="idea">Idea</option>
+                        <option value="planning">Planning</option>
+                        <option value="active">Active</option>
+                        <option value="done">Done</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="hdr-trip-start">Departure Date</label>
+                      <input
+                        id="hdr-trip-start"
+                        type="date"
+                        value={editStart()}
+                        onInput={(e) => setEditStart(e.currentTarget.value)}
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="hdr-trip-end">Return Date</label>
+                      <input
+                        id="hdr-trip-end"
+                        type="date"
+                        value={editEnd()}
+                        onInput={(e) => setEditEnd(e.currentTarget.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div class="editor-section">
+                    <div class="section-label">Trip Members</div>
+                    <div class="chip-list">
+                      <For each={loaded().users}>
+                        {(u) => (
+                          <button
+                            type="button"
+                            class="chip"
+                            classList={{ active: editMembers().includes(u.id) }}
+                            onClick={() => toggleEditMember(u.id)}
+                          >
+                            {u.name}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label for="hdr-trip-notes">Notes</label>
+                    <textarea
+                      id="hdr-trip-notes"
+                      class="textarea-input"
+                      rows={3}
+                      value={editNotes()}
+                      onInput={(e) => setEditNotes(e.currentTarget.value)}
+                    />
+                  </div>
+
+                  <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
                     <button
                       type="button"
-                      class="btn btn-sm"
+                      class="btn btn-sm btn-danger"
                       disabled={savingDetails() || deletingTrip()}
-                      onClick={() => closeEditDetails()}
+                      onClick={() => void handleDeleteTrip()}
                     >
-                      Cancel
+                      <Trash2 size={14} />
+                      {deletingTrip() ? 'Deleting…' : 'Delete Trip'}
                     </button>
-                    <button
-                      type="submit"
-                      class="btn btn-primary btn-sm"
-                      disabled={savingDetails() || deletingTrip()}
-                    >
-                      {savingDetails() ? 'Saving…' : 'Save Details'}
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        disabled={savingDetails() || deletingTrip()}
+                        onClick={() => closeEditDetails()}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        class="btn btn-primary btn-sm"
+                        disabled={savingDetails() || deletingTrip()}
+                      >
+                        {savingDetails() ? 'Saving…' : 'Save Details'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </form>
-            </Show>
+                </form>
+              </Show>
 
-            <div class="tabs" role="tablist" aria-label="Trip workspace tabs">
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'itinerary'}
-                classList={{ active: activeTab() === 'itinerary' }}
-                onClick={() => setActiveTab('itinerary')}
-              >
-                Itinerary
-                <span class="tab-count">
-                  {loaded().lodgings.length +
-                    loaded().transits.length +
-                    loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'documents'}
-                classList={{ active: activeTab() === 'documents' }}
-                onClick={() => setActiveTab('documents')}
-              >
-                Documents
-                <span class="tab-count">{loaded().documents.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'budget'}
-                classList={{ active: activeTab() === 'budget' }}
-                onClick={() => setActiveTab('budget')}
-              >
-                Budget
-                <span class="tab-count">
-                  {loaded().allExpenses.filter((e) => e.trip === loaded().trip.id).length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'lists'}
-                classList={{ active: activeTab() === 'lists' }}
-                onClick={() => setActiveTab('lists')}
-              >
-                Lists
-                <span class="tab-count">{loaded().entries.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab-btn"
-                aria-selected={activeTab() === 'review'}
-                classList={{ active: activeTab() === 'review' }}
-                onClick={() => setActiveTab('review')}
-              >
-                Review
-                <span class="tab-count">
-                  {loaded().entries.filter((e) => e.added_late || e.state === 'skipped').length}
-                </span>
-              </button>
-            </div>
+              <div class="tabs" role="tablist" aria-label="Trip workspace tabs">
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  aria-selected={activeTab() === 'itinerary'}
+                  classList={{ active: activeTab() === 'itinerary' }}
+                  onClick={() => setActiveTab('itinerary')}
+                >
+                  Itinerary
+                  <span class="tab-count">
+                    {loaded().lodgings.length +
+                      loaded().transits.length +
+                      loaded().allVisits.filter((v) => v.trip === loaded().trip.id).length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  aria-selected={activeTab() === 'documents'}
+                  classList={{ active: activeTab() === 'documents' }}
+                  onClick={() => setActiveTab('documents')}
+                >
+                  Documents
+                  <span class="tab-count">{loaded().documents.length}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  aria-selected={activeTab() === 'budget'}
+                  classList={{ active: activeTab() === 'budget' }}
+                  onClick={() => setActiveTab('budget')}
+                >
+                  Budget
+                  <span class="tab-count">
+                    {loaded().allExpenses.filter((e) => e.trip === loaded().trip.id).length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  aria-selected={activeTab() === 'lists'}
+                  classList={{ active: activeTab() === 'lists' }}
+                  onClick={() => setActiveTab('lists')}
+                >
+                  Lists
+                  <span class="tab-count">{loaded().entries.length}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="tab-btn"
+                  aria-selected={activeTab() === 'review'}
+                  classList={{ active: activeTab() === 'review' }}
+                  onClick={() => setActiveTab('review')}
+                >
+                  Review
+                  <span class="tab-count">
+                    {loaded().entries.filter((e) => e.added_late || e.state === 'skipped').length}
+                  </span>
+                </button>
+              </div>
 
-            <Switch>
-              <Match when={activeTab() === 'lists'}>
-                <TripListsTab
-                  section={activeListSection()}
-                  onSelectSection={setListSection}
-                  trip={loaded().trip}
-                  entries={loaded().entries}
-                  catalog={loaded().snapshot}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
-                  spots={loaded().spots}
-                  members={tripMembers()}
-                  usersById={usersById()}
-                  isOnline={isOnline()}
-                  onToggleDone={handleToggleDone}
-                  onSkip={handleSkip}
-                  onRestore={handleRestore}
-                  onReassign={handleReassign}
-                  onAddLatePack={handleAddLatePack}
-                  onAddLateTask={handleAddLateTask}
-                  onOrderApplied={async () => {
-                    await refetch();
-                  }}
-                />
-              </Match>
+              <Switch>
+                <Match when={activeTab() === 'lists'}>
+                  <TripListsTab
+                    section={activeListSection()}
+                    onSelectSection={setListSection}
+                    trip={loaded().trip}
+                    entries={loaded().entries}
+                    catalog={loaded().snapshot}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                    spots={loaded().spots}
+                    members={tripMembers()}
+                    usersById={usersById()}
+                    isOnline={isOnline()}
+                    onToggleDone={handleToggleDone}
+                    onSkip={handleSkip}
+                    onRestore={handleRestore}
+                    onReassign={handleReassign}
+                    onAddLatePack={handleAddLatePack}
+                    onAddLateTask={handleAddLateTask}
+                    onOrderApplied={async () => {
+                      await refetch();
+                    }}
+                  />
+                </Match>
 
-              <Match when={activeTab() === 'itinerary'}>
-                <ItineraryTab
-                  section={activeItinerarySection()}
-                  onSelectSection={setItinerarySection}
-                  trip={loaded().trip}
-                  allTrips={loaded().allTrips}
-                  destinations={loaded().destinations}
-                  spots={loaded().spots}
-                  allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
-                  photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
-                  documents={loaded().documents}
-                  expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
-                  fileToken={loaded().fileToken}
-                  usersById={usersById()}
-                  pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
-                  onPromoteVisitToBudget={handlePromoteVisitToBudget}
-                  onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
-                  onSplitLodgingToBudget={handleSplitLodgingToBudget}
-                  onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
-                  onPromoteTransitToBudget={handlePromoteTransitToBudget}
-                  onOpenBudget={() => setActiveTab('budget')}
-                  onRefresh={async () => {
-                    if (isOnline()) await refetch();
-                  }}
-                />
-              </Match>
+                <Match when={activeTab() === 'itinerary'}>
+                  <ItineraryTab
+                    section={activeItinerarySection()}
+                    onSelectSection={setItinerarySection}
+                    trip={loaded().trip}
+                    allTrips={loaded().allTrips}
+                    destinations={loaded().destinations}
+                    spots={loaded().spots}
+                    allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
+                    photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
+                    documents={loaded().documents}
+                    expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                    fileToken={loaded().fileToken}
+                    usersById={usersById()}
+                    pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
+                    onPromoteVisitToBudget={handlePromoteVisitToBudget}
+                    onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
+                    onSplitLodgingToBudget={handleSplitLodgingToBudget}
+                    onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
+                    onPromoteTransitToBudget={handlePromoteTransitToBudget}
+                    onOpenBudget={() => setActiveTab('budget')}
+                    onRefresh={async () => {
+                      if (isOnline()) await refetch();
+                    }}
+                  />
+                </Match>
 
-              <Match when={activeTab() === 'documents'}>
-                <DocumentsTab
-                  trip={loaded().trip}
-                  documents={loaded().documents}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  visits={
-                    mergedOutbox()?.tripVisits ??
-                    loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
-                  }
-                  spots={loaded().spots}
-                  fileToken={loaded().fileToken}
-                  isOnline={isOnline()}
-                  onRefresh={async () => {
-                    if (isOnline()) await refetch();
-                  }}
-                />
-              </Match>
+                <Match when={activeTab() === 'documents'}>
+                  <DocumentsTab
+                    trip={loaded().trip}
+                    documents={loaded().documents}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    visits={
+                      mergedOutbox()?.tripVisits ??
+                      loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                    }
+                    spots={loaded().spots}
+                    fileToken={loaded().fileToken}
+                    isOnline={isOnline()}
+                    onRefresh={async () => {
+                      if (isOnline()) await refetch();
+                    }}
+                  />
+                </Match>
 
-              <Match when={activeTab() === 'budget'}>
-                <BudgetTab
-                  trip={loaded().trip}
-                  allTrips={loaded().allTrips}
-                  categories={loaded().allBudgetCategories.filter(
-                    (c) => c.trip === loaded().trip.id,
-                  )}
-                  expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
-                  allCategories={loaded().allBudgetCategories}
-                  allExpenses={mergedOutbox()?.allExpenses ?? loaded().allExpenses}
-                  visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
-                  lodgings={loaded().lodgings}
-                  transits={loaded().transits}
-                  spots={loaded().spots}
-                  fileToken={loaded().fileToken}
-                  pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
-                  onRefresh={async () => {
-                    if (isOnline()) await refetch();
-                  }}
-                />
-              </Match>
+                <Match when={activeTab() === 'budget'}>
+                  <BudgetTab
+                    trip={loaded().trip}
+                    allTrips={loaded().allTrips}
+                    categories={loaded().allBudgetCategories.filter(
+                      (c) => c.trip === loaded().trip.id,
+                    )}
+                    expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                    allCategories={loaded().allBudgetCategories}
+                    allExpenses={mergedOutbox()?.allExpenses ?? loaded().allExpenses}
+                    visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    spots={loaded().spots}
+                    fileToken={loaded().fileToken}
+                    pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
+                    onRefresh={async () => {
+                      if (isOnline()) await refetch();
+                    }}
+                  />
+                </Match>
 
-              <Match when={activeTab() === 'review'}>
-                <ReviewTab
-                  trip={loaded().trip}
-                  entries={loaded().entries}
-                  catalog={loaded().snapshot}
-                  onCompleted={async () => {
-                    await refetch();
-                  }}
-                />
-              </Match>
-            </Switch>
-          </>
-        )}
-      </Show>
-    </section>
-  );
-}
+                <Match when={activeTab() === 'review'}>
+                  <ReviewTab
+                    trip={loaded().trip}
+                    entries={loaded().entries}
+                    catalog={loaded().snapshot}
+                    onCompleted={async () => {
+                      await refetch();
+                    }}
+                  />
+                </Match>
+              </Switch>
+            </>
+          )}
+        </Show>
+      </section>
+    );
+  }

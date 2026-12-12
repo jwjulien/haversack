@@ -354,6 +354,9 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
     'trip_photos',
     'budget_categories',
     'expenses',
+    'lodgings',
+    'transits',
+    'trip_documents',
   ] as const) {
     void pb
       .collection(colName)
