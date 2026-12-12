@@ -26,6 +26,7 @@ export interface OfflineTripControlProps {
   lodgings: Lodging[];
   transits: Transit[];
   photoCount: number;
+  documentCount: number;
 }
 
 export function OfflineTripControl(props: OfflineTripControlProps) {
@@ -33,6 +34,7 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
   const tripPendingCount = () => outboxItems().filter((i) => i.tripId === props.tripId).length;
 
   const [panelOpen, setPanelOpen] = createSignal(false);
+  const [includeDocuments, setIncludeDocuments] = createSignal(true);
   const [includePhotos, setIncludePhotos] = createSignal(true);
   const [includeMaps, setIncludeMaps] = createSignal(true);
   const [includeZoom15, setIncludeZoom15] = createSignal(false);
@@ -63,6 +65,7 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
   const openPanel = () => {
     const existing = summary();
     if (existing) {
+      setIncludeDocuments(existing.includesDocuments ?? true);
       setIncludePhotos(existing.includesPhotos);
       setIncludeMaps(existing.includesMaps);
       setIncludeZoom15(existing.includesZoom15);
@@ -81,6 +84,7 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
       await saveTripOffline(
         props.tripId,
         {
+          includeDocuments: includeDocuments(),
           includePhotos: includePhotos(),
           includeMaps: includeMaps(),
           includeZoom15: includeZoom15(),
@@ -213,6 +217,18 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
               <label class="checkbox-row">
                 <input type="checkbox" checked disabled />
                 <span>Trip itinerary, lodging, transit, places &amp; spots (always included)</span>
+              </label>
+
+              <label class="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={includeDocuments()}
+                  onChange={(e) => setIncludeDocuments(e.currentTarget.checked)}
+                />
+                <span>
+                  Trip documents &amp; passes ({props.documentCount}{' '}
+                  {props.documentCount === 1 ? 'document' : 'documents'})
+                </span>
               </label>
 
               <label class="checkbox-row">

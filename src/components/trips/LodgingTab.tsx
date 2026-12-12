@@ -13,6 +13,7 @@ import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
+import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
   computeLodgingNights,
   computeTripLogisticsCoverage,
@@ -35,6 +36,7 @@ import {
   type LodgingKind,
   type LodgingStatus,
   type Spot,
+  type TripDocument,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { createLodging, deleteLodging, updateLodging } from '@/lib/pb-logistics';
@@ -51,6 +53,8 @@ export interface LodgingTabProps {
   spots: Spot[];
   lodgings: Lodging[];
   expenses: Expense[];
+  documents?: TripDocument[];
+  fileToken?: string;
   prefill?: LodgingPrefill | null;
   onPrefillConsumed?: () => void;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
@@ -1091,6 +1095,11 @@ export function LodgingTab(props: LodgingTabProps) {
                         </div>
                       </form>
                     </Show>
+
+                    <DocumentQuickBadges
+                      documents={(props.documents ?? []).filter((d) => d.lodging === l.id)}
+                      fileToken={props.fileToken ?? ''}
+                    />
 
                     <Show when={l.notes.trim()}>
                       <MarkdownContent content={l.notes} class="visit-row-notes" />

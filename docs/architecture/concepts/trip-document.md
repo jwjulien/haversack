@@ -1,13 +1,15 @@
 ---
 builds_on:
   - 5d40e491-1480-40c8-878a-07071727c1ab
+  - 7a3f1e92-4b61-4d85-9c12-6e8b5f2a1041
   - b94b9e0e-8491-4dc1-9a60-c3c1e1fee86a
+  - c4d92b18-7e30-4a56-8f21-3b7e9d4c2052
 created_by: jared
 created_on: "2026-12-04T17:53:00-05:00"
 id: 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b
 modified_by: jared
-modified_on: "2026-12-04T17:53:00-05:00"
-status: draft
+modified_on: "2026-12-12T15:08:00-05:00"
+status: active
 title: Trip Document
 ---
 
@@ -15,7 +17,7 @@ title: Trip Document
 
 ## Definition
 
-A **Trip Document** is a private reference file or confirmation record attached to a **Trip** (and optionally linked to a specific **Visit**)—such as boarding passes, rental car confirmations, campground reservations, ferry tickets, event tickets, travel insurance policies, or park maps.
+A **Trip Document** is a private reference file or confirmation record attached to a **Trip** (and optionally linked to a specific **Lodging**, **Transit**, or **Visit**)—such as boarding passes, rental car confirmations, campground reservations, ferry tickets, event tickets, travel insurance policies, or park maps.
 
 ## Fields
 
@@ -23,7 +25,9 @@ A **Trip Document** is a private reference file or confirmation record attached 
 |---|---|---|
 | `id` | string | Unique identifier |
 | `trip` | ref(Trip) | Owning trip |
-| `visit` | ref(Visit) \| null | Optional link to the relevant Visit (e.g. a hotel stay, campground, or excursion) |
+| `lodging` | ref(Lodging) \| null | Optional link to a Lodging stay (e.g. hotel confirmation, campground map) |
+| `transit` | ref(Transit) \| null | Optional link to a Transit leg (e.g. boarding pass, ferry ticket, rental agreement) |
+| `visit` | ref(Visit) \| null | Optional link to a Visit stop (e.g. excursion voucher, concert/museum ticket) |
 | `title` | string | Human-readable label (e.g. `Delta Boarding Passes`, `Burt Lake Site 42 Confirmation`) |
 | `category` | enum | `boarding_pass`, `lodging`, `transport`, `ticket`, `insurance`, `map`, or `other` |
 | `confirmation_code` | string | Optional quick-copy booking or confirmation reference number |

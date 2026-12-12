@@ -20,6 +20,7 @@ import {
   type Lodging,
   type Spot,
   type Transit,
+  type TripDocument,
   type TripPhoto,
   type Visit,
 } from '@/engine';
@@ -48,6 +49,7 @@ export interface ItineraryTabProps {
   transits: Transit[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
+  documents?: TripDocument[];
   expenses: Expense[];
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
@@ -197,6 +199,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             spots={props.spots}
             allVisits={props.allVisits}
             photos={props.photos}
+            documents={props.documents ?? []}
             expenses={props.expenses}
             fileToken={props.fileToken}
             pendingIds={props.pendingIds}
@@ -213,6 +216,8 @@ export function ItineraryTab(props: ItineraryTabProps) {
             spots={props.spots}
             lodgings={props.lodgings}
             expenses={props.expenses}
+            documents={props.documents ?? []}
+            fileToken={props.fileToken}
             prefill={lodgingPrefill()}
             onPrefillConsumed={() => setLodgingPrefill(null)}
             onPromoteLodgingToBudget={props.onPromoteLodgingToBudget}
@@ -229,6 +234,8 @@ export function ItineraryTab(props: ItineraryTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             expenses={props.expenses}
+            documents={props.documents ?? []}
+            fileToken={props.fileToken}
             prefill={transitPrefill()}
             onPrefillConsumed={() => setTransitPrefill(null)}
             onPromoteTransitToBudget={props.onPromoteTransitToBudget}

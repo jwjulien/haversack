@@ -18,6 +18,7 @@ import {
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
   computeTripLogisticsCoverage,
   formatCurrency,
@@ -33,6 +34,7 @@ import {
   type Transit,
   type TransitMode,
   type TransitStatus,
+  type TripDocument,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { createTransit, deleteTransit, updateTransit } from '@/lib/pb-logistics';
@@ -54,6 +56,8 @@ export interface TransitTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   expenses: Expense[];
+  documents?: TripDocument[];
+  fileToken?: string;
   prefill?: TransitPrefill | null;
   onPrefillConsumed?: () => void;
   onPromoteTransitToBudget: (transit: Transit) => Promise<void>;
@@ -884,6 +888,11 @@ export function TransitTab(props: TransitTabProps) {
                         </button>
                       </div>
                     </div>
+
+                    <DocumentQuickBadges
+                      documents={(props.documents ?? []).filter((d) => d.transit === t.id)}
+                      fileToken={props.fileToken ?? ''}
+                    />
 
                     <Show when={t.notes.trim()}>
                       <MarkdownContent content={t.notes} class="visit-row-notes" />

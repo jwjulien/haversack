@@ -38,7 +38,7 @@ Adds opt-in, per-trip **Offline Mode**—allowing travelers to download selected
 - **Scoped offline writes (append-only + visit notes):** Offline capture supports creating Journal Entries, uploading Photos (pre-resized via `preparePhotoForUpload`), updating Visit status/verdict/notes (coalesced per visit), and creating Expenses with receipt photos. Packing and punch list checkoffs, catalog/rule edits, and trip structure edits remain online-only to avoid multi-user conflict resolution.
 - **Offline maps:** Bounded multi-cluster bounding boxes around trip pins (zoom `10–14`, optional zoom `15`, capped and politely throttled) plus passive caching of tiles viewed online, served transparently through an offline-aware Leaflet tile layer.
 - **Offline-safe auth:** If the PocketBase JWT expires while off-grid, cached offline trips remain readable and capturable; on reconnect, the sync banner prompts the user to sign back in before draining the outbox.
-- **Extensible blob storage:** Media blobs are keyed by `(kind, recordId)` so future Trip Documents (PDFs/boarding passes) plug cleanly into the same Offline Trip Pack.
+- **Trip Documents offline:** Trip Document PDFs and images (boarding passes, reservations, park maps) are cached in `media_blobs` (`kind: 'document'`) alongside the Offline Trip Pack so they open without cell service.
 - Clearly displays offline status, pending upload count, and sync failures with manual retry in the global status banner.
 
 ## Acceptance Criteria

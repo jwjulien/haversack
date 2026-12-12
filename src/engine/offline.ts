@@ -1,4 +1,5 @@
 import type { BudgetCategory, Expense, ExpenseStatus, TripExchangeRates } from './budget';
+import type { TripDocument } from './documents';
 import type { Lodging, Transit } from './logistics';
 import type { Destination, Spot, Visit } from './places';
 import type { JournalEntry, TripPhoto } from './timeline';
@@ -33,6 +34,7 @@ export interface OfflineTripPack {
   includesMaps: boolean;
   includesZoom15: boolean;
   includesPhotos: boolean;
+  includesDocuments?: boolean;
   trip: OfflineTripSnapshot;
   entries: TripEntry[];
   lodgings: Lodging[];
@@ -40,6 +42,7 @@ export interface OfflineTripPack {
   visits: Visit[];
   journalEntries: JournalEntry[];
   tripPhotos: TripPhoto[];
+  documents?: TripDocument[];
   budgetCategories: BudgetCategory[];
   expenses: Expense[];
   destinations: Destination[];
@@ -56,6 +59,7 @@ export interface OfflinePackSummary {
   includesMaps: boolean;
   includesZoom15: boolean;
   includesPhotos: boolean;
+  includesDocuments?: boolean;
 }
 
 export type OutboxStatus = 'pending' | 'syncing' | 'failed';

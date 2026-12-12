@@ -14,6 +14,7 @@ import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
+import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
   categorizeDestinationSpots,
   destinationHref,
@@ -25,6 +26,7 @@ import {
   type Expense,
   type Spot,
   type SpotHistoryGroupKey,
+  type TripDocument,
   type TripPhoto,
   type Visit,
   type VisitStatus,
@@ -46,6 +48,7 @@ export interface PlacesTabProps {
   spots: Spot[];
   allVisits: Visit[];
   photos: TripPhoto[];
+  documents?: TripDocument[];
   expenses: Expense[];
   fileToken: string;
   pendingIds?: Set<string>;
@@ -678,6 +681,11 @@ export function PlacesTab(props: PlacesTabProps) {
                       </button>
                       </div>
                     </div>
+
+                    <DocumentQuickBadges
+                      documents={(props.documents ?? []).filter((d) => d.visit === visit.id)}
+                      fileToken={props.fileToken}
+                    />
 
                     <Show when={visit.notes.trim() && editingVisitId() !== visit.id}>
                       <MarkdownContent content={visit.notes} class="visit-row-notes" />

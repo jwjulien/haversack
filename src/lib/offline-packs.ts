@@ -6,6 +6,7 @@ import {
   type OfflinePackSummary,
   type OfflineTripPack,
   type Spot,
+  type TripDocument,
   type TripPhoto,
   type Visit,
 } from '@/engine';
@@ -22,6 +23,7 @@ import {
 import { downloadTilePlan, pruneUnusedTiles } from './offline-tiles';
 import { listBudgetCategories, listExpenses } from './pb-budget';
 import { fetchCatalogData } from './pb-catalog';
+import { getDocumentFileUrl, listTripDocuments } from './pb-documents';
 import {
   getPhotoUrl,
   getProtectedFileToken,
@@ -47,6 +49,7 @@ function toSummary(pack: OfflineTripPack): OfflinePackSummary {
     includesMaps: pack.includesMaps,
     includesZoom15: pack.includesZoom15,
     includesPhotos: pack.includesPhotos,
+    includesDocuments: pack.includesDocuments ?? true,
   };
 }
 
@@ -87,6 +90,10 @@ export function photoThumbBlobKey(photoId: string): string {
   return `photo_thumb:${photoId}`;
 }
 
+export function documentBlobKey(docId: string): string {
+  return `doc:${docId}`;
+}
+
 export async function getOfflineBlobUrl(key: string): Promise<string | null> {
   const existing = blobUrlCache.get(key);
   if (existing) return existing;
@@ -107,12 +114,13 @@ export function revokeCachedBlobUrl(key: string): void {
 
 export interface SaveTripOfflineOptions {
   includePhotos: boolean;
+  includeDocuments?: boolean;
   includeMaps: boolean;
   includeZoom15: boolean;
 }
 
 export interface SaveTripOfflineProgress {
-  stage: 'data' | 'photos' | 'maps' | 'saving';
+  stage: 'data' | 'documents' | 'photos' | 'maps' | 'saving';
   message: string;
   completed?: number;
   total?: number;
@@ -143,6 +151,7 @@ export async function saveTripOffline(
     transits,
     journalEntries,
     tripPhotos,
+    documents,
     budgetCategories,
     expenses,
   ] = await Promise.all([
@@ -156,6 +165,7 @@ export async function saveTripOffline(
     listTransits(tripId).catch(() => []),
     listJournalEntries(tripId).catch(() => []),
     listTripPhotos(tripId).catch(() => []),
+    listTripDocuments(tripId).catch(() => []),
     listBudgetCategories(tripId).catch(() => []),
     listExpenses(tripId).catch(() => []),
   ]);
@@ -184,6 +194,48 @@ export async function saveTripOffline(
   const spots = allSpots.filter((s) => destIdSet.has(s.destination));
 
   let mediaBytes = 0;
+  const wantDocs = options.includeDocuments !== false;
+  const docsWithFiles = documents.filter((d) => Boolean(d.file));
+  const needsToken = (wantDocs && docsWithFiles.length > 0) || (options.includePhotos && tripPhotos.length > 0);
+  const fileToken = needsToken ? await getProtectedFileToken().catch(() => '') : '';
+
+  if (wantDocs && docsWithFiles.length > 0 && fileToken) {
+    onProgress?.({
+      stage: 'documents',
+      message: `Caching ${docsWithFiles.length} trip document${docsWithFiles.length === 1 ? '' : 's'}…`,
+      completed: 0,
+      total: docsWithFiles.length,
+    });
+    for (let i = 0; i < docsWithFiles.length; i++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const doc = docsWithFiles[i];
+      try {
+        const url = getDocumentFileUrl(doc, fileToken);
+        const res = await fetch(url, { signal });
+        if (res.ok) {
+          const blob = await res.blob();
+          mediaBytes += blob.size;
+          await dbPutMediaBlob({
+            key: documentBlobKey(doc.id),
+            tripId,
+            kind: 'document',
+            blob,
+            mimeType: blob.type || 'application/octet-stream',
+            bytes: blob.size,
+          });
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      }
+      onProgress?.({
+        stage: 'documents',
+        message: `Caching trip documents (${i + 1} / ${docsWithFiles.length})…`,
+        completed: i + 1,
+        total: docsWithFiles.length,
+      });
+    }
+  }
+
   if (options.includePhotos && tripPhotos.length > 0) {
     onProgress?.({
       stage: 'photos',
@@ -191,13 +243,12 @@ export async function saveTripOffline(
       completed: 0,
       total: tripPhotos.length,
     });
-    const token = await getProtectedFileToken().catch(() => '');
-    if (token) {
+    if (fileToken) {
       for (let i = 0; i < tripPhotos.length; i++) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         const photo = tripPhotos[i];
         try {
-          const url = getPhotoUrl(photo, token, '300x300');
+          const url = getPhotoUrl(photo, fileToken, '300x300');
           const res = await fetch(url, { signal });
           if (res.ok) {
             const blob = await res.blob();
@@ -272,6 +323,7 @@ export async function saveTripOffline(
     visits: tripVisits,
     journalEntries,
     tripPhotos,
+    documents,
     budgetCategories,
     expenses,
     destinations,
@@ -288,6 +340,7 @@ export async function saveTripOffline(
     includesMaps: options.includeMaps,
     includesZoom15: options.includeZoom15,
     includesPhotos: options.includePhotos,
+    includesDocuments: wantDocs,
     ...jsonPayload,
   };
 
@@ -311,6 +364,7 @@ export async function refreshOfflinePackSnapshotIfPinned(
     visits: Visit[];
     journalEntries: OfflineTripPack['journalEntries'];
     tripPhotos: TripPhoto[];
+    documents?: TripDocument[];
     budgetCategories: OfflineTripPack['budgetCategories'];
     expenses: OfflineTripPack['expenses'];
     allDestinations: Destination[];
@@ -348,6 +402,7 @@ export async function refreshOfflinePackSnapshotIfPinned(
     visits: fresh.visits,
     journalEntries: fresh.journalEntries,
     tripPhotos: fresh.tripPhotos,
+    documents: fresh.documents ?? existing.documents ?? [],
     budgetCategories: fresh.budgetCategories,
     expenses: fresh.expenses,
     destinations,
@@ -366,6 +421,9 @@ export async function removeTripOffline(tripId: string): Promise<void> {
   if (existing) {
     for (const p of existing.tripPhotos) {
       revokeCachedBlobUrl(photoThumbBlobKey(p.id));
+    }
+    for (const d of existing.documents ?? []) {
+      revokeCachedBlobUrl(documentBlobKey(d.id));
     }
     const remaining = await dbListTripPacks();
     await pruneUnusedTiles(existing.tileUrls, remaining);

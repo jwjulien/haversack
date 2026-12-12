@@ -14,6 +14,7 @@ import {
 } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { BudgetTab } from '@/components/trips/BudgetTab';
+import { DocumentsTab } from '@/components/trips/DocumentsTab';
 import {
   ITINERARY_SECTIONS,
   ItineraryTab,
@@ -56,6 +57,7 @@ import {
   seedDefaultBudgetCategories,
 } from '@/lib/pb-budget';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
+import { listTripDocuments } from '@/lib/pb-documents';
 import {
   getProtectedFileToken,
   listJournalEntries,
@@ -75,7 +77,7 @@ import {
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
-const TRIP_WORKSPACE_TABS = ['itinerary', 'budget', 'lists', 'review'] as const;
+const TRIP_WORKSPACE_TABS = ['itinerary', 'documents', 'budget', 'lists', 'review'] as const;
 
 type TripWorkspaceTab = (typeof TRIP_WORKSPACE_TABS)[number];
 
@@ -147,6 +149,7 @@ async function loadTripFromOfflinePack(tripId: string) {
     transits: pack.transits,
     journalEntries: pack.journalEntries,
     tripPhotos: pack.tripPhotos,
+    documents: pack.documents ?? [],
     allBudgetCategories: pack.budgetCategories,
     allExpenses: pack.expenses,
     fileToken: '',
@@ -171,6 +174,7 @@ async function fetchTripWorkspace(tripId: string) {
       transits,
       journalEntries,
       tripPhotos,
+      documents,
       allBudgetCategories,
       allExpenses,
       fileToken,
@@ -186,6 +190,7 @@ async function fetchTripWorkspace(tripId: string) {
       listTransits(tripId).catch(() => []),
       listJournalEntries(tripId).catch(() => []),
       listTripPhotos(tripId).catch(() => []),
+      listTripDocuments(tripId).catch(() => []),
       listBudgetCategories().catch(() => []),
       listExpenses().catch(() => []),
       getProtectedFileToken().catch(() => ''),
@@ -200,6 +205,7 @@ async function fetchTripWorkspace(tripId: string) {
       visits: allVisits.filter((v) => v.trip === tripId),
       journalEntries,
       tripPhotos,
+      documents,
       budgetCategories: allBudgetCategories.filter((c) => c.trip === tripId),
       expenses: allExpenses.filter((e) => e.trip === tripId),
       allDestinations: destinations,
@@ -219,6 +225,7 @@ async function fetchTripWorkspace(tripId: string) {
       transits,
       journalEntries,
       tripPhotos,
+      documents,
       allBudgetCategories,
       allExpenses,
       fileToken,
@@ -733,6 +740,7 @@ export function TripDetailPage() {
                   lodgings={loaded().lodgings}
                   transits={loaded().transits}
                   photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
+                  documentCount={loaded().documents.length}
                 />
                 <button
                   type="button"
@@ -901,6 +909,17 @@ export function TripDetailPage() {
                 type="button"
                 role="tab"
                 class="tab-btn"
+                aria-selected={activeTab() === 'documents'}
+                classList={{ active: activeTab() === 'documents' }}
+                onClick={() => setActiveTab('documents')}
+              >
+                Documents
+                <span class="tab-count">{loaded().documents.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="tab-btn"
                 aria-selected={activeTab() === 'budget'}
                 classList={{ active: activeTab() === 'budget' }}
                 onClick={() => setActiveTab('budget')}
@@ -976,6 +995,7 @@ export function TripDetailPage() {
                   transits={loaded().transits}
                   journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
                   photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
+                  documents={loaded().documents}
                   expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
                   fileToken={loaded().fileToken}
                   usersById={usersById()}
@@ -986,6 +1006,25 @@ export function TripDetailPage() {
                   onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
                   onPromoteTransitToBudget={handlePromoteTransitToBudget}
                   onOpenBudget={() => setActiveTab('budget')}
+                  onRefresh={async () => {
+                    if (isOnline()) await refetch();
+                  }}
+                />
+              </Match>
+
+              <Match when={activeTab() === 'documents'}>
+                <DocumentsTab
+                  trip={loaded().trip}
+                  documents={loaded().documents}
+                  lodgings={loaded().lodgings}
+                  transits={loaded().transits}
+                  visits={
+                    mergedOutbox()?.tripVisits ??
+                    loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                  }
+                  spots={loaded().spots}
+                  fileToken={loaded().fileToken}
+                  isOnline={isOnline()}
                   onRefresh={async () => {
                     if (isOnline()) await refetch();
                   }}
