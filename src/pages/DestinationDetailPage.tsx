@@ -316,10 +316,12 @@ export function DestinationDetailPage() {
   const handleDeleteDest = async () => {
     const d = destination();
     if (!d) return;
+    if (!window.confirm(`Delete destination "${d.name}"?`)) return;
     setError(null);
     setBusy(true);
     try {
       await deleteDestination(d.id, destSpots().length, linkedTrips().length);
+      closeEditDest();
       navigate('/destinations', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete destination.');
@@ -759,18 +761,13 @@ export function DestinationDetailPage() {
                   <RefreshCw size={15} />
                   Refresh
                 </button>
-                <button type="button" class="btn btn-sm" onClick={openEditDest}>
-                  <Pencil size={15} />
-                  Edit
-                </button>
                 <button
                   type="button"
                   class="btn btn-sm"
-                  disabled={busy()}
-                  onClick={() => void handleDeleteDest()}
+                  onClick={() => (editingDest() ? guardNavigation(closeEditDest) : openEditDest())}
                 >
-                  <Trash2 size={15} />
-                  Delete
+                  <Pencil size={15} />
+                  {editingDest() ? 'Close' : 'Edit'}
                 </button>
               </div>
             </header>
@@ -816,13 +813,24 @@ export function DestinationDetailPage() {
                     onInput={(e) => setDestNotes(e.currentTarget.value)}
                   />
                 </div>
-                <div class="editor-actions">
-                  <button type="button" class="btn btn-sm" onClick={closeEditDest}>
-                    Cancel
+                <div class="editor-actions" style={{ 'justify-content': 'space-between' }}>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-danger"
+                    disabled={busy()}
+                    onClick={() => void handleDeleteDest()}
+                  >
+                    <Trash2 size={14} />
+                    Delete Destination
                   </button>
-                  <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-                    {busy() ? 'Saving…' : 'Save Destination'}
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button type="button" class="btn btn-sm" onClick={closeEditDest}>
+                      Cancel
+                    </button>
+                    <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
+                      {busy() ? 'Saving…' : 'Save Destination'}
+                    </button>
+                  </div>
                 </div>
               </form>
             </Show>
