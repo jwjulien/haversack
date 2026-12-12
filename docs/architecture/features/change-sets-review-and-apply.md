@@ -6,9 +6,9 @@ depends_on:
 horizon: core
 id: cc3dd492-8bce-4fc5-b340-99071bb20c48
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-12T17:00:00-05:00"
 priority: high
-status: in-progress
+status: completed
 title: Change Sets Review and Apply
 uses_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855
@@ -36,10 +36,10 @@ Provides a unified review-and-approval UI and backend executor for **Change Sets
 
 ## Acceptance Criteria
 
-- [ ] A Change Set renders each contained Command as a readable summary before execution.
-- [ ] Users can deselect commands, apply the remaining bundle, or discard the Change Set.
-- [ ] Invalid commands fail validation before mutating any collection.
-- [ ] Applied Change Sets record `applied_by` and cannot be applied twice.
+- [x] A Change Set renders each contained Command as a readable summary before execution.
+- [x] Users can deselect commands, apply the remaining bundle, or discard the Change Set.
+- [x] Invalid commands fail validation before mutating any collection.
+- [x] Applied Change Sets record `applied_by` and cannot be applied twice.
 
 ## Open Questions
 

@@ -3,6 +3,8 @@ import type { GenerationCatalog, TripEntry } from '@/engine';
 import {
   applyChangeSet,
   buildPostTripReviewCommands,
+  dryRunValidateChangeSet,
+  formatCommandDetails,
   validateChangeSet,
   type ChangeSet,
 } from './changeset';
@@ -181,5 +183,60 @@ describe('Change Sets and Post-Trip Review', () => {
       CommandValidationError,
     );
     expect(createItem).not.toHaveBeenCalled();
+  });
+
+  it('dry-run validates per-command errors and allows applying when invalid commands are deselected', () => {
+    const catalog = makeCatalog();
+    const bundle: ChangeSet = {
+      title: 'Mixed bundle',
+      source: 'ai_assistant',
+      status: 'proposed',
+      commands: [
+        {
+          type: 'item.create',
+          payload: {
+            name: 'Headlamp',
+            kind: 'pack',
+            default_location: null,
+            is_container: false,
+            qty_expr: '1',
+            due_offset_days: null,
+            due_anchor: null,
+            default_assignee: null,
+          },
+          summary: 'Create Headlamp',
+        },
+        {
+          type: 'rule.create',
+          payload: {
+            when: null,
+            include_module: null,
+            include_item: null,
+            set_setup: null,
+            qty_override: null,
+            enabled: true,
+          },
+          summary: 'Invalid empty rule',
+        },
+      ],
+    };
+
+    const allResult = dryRunValidateChangeSet(bundle, catalog);
+    expect(allResult.valid).toBe(false);
+    expect(allResult.bundleError).toBeNull();
+    expect(allResult.commandErrors.has(0)).toBe(false);
+    expect(allResult.commandErrors.has(1)).toBe(true);
+
+    const onlyValidResult = dryRunValidateChangeSet(bundle, catalog, new Set([0]));
+    expect(onlyValidResult.valid).toBe(true);
+    expect(onlyValidResult.commandErrors.size).toBe(0);
+
+    const emptySelection = dryRunValidateChangeSet(bundle, catalog, new Set());
+    expect(emptySelection.valid).toBe(false);
+    expect(emptySelection.bundleError).toMatch(/Select at least one command/i);
+
+    const details = formatCommandDetails(bundle.commands[0], catalog);
+    expect(details).toContain('Name: Headlamp');
+    expect(details).toContain('Kind: pack');
   });
 });

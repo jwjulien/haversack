@@ -10,8 +10,9 @@ import {
 import { ConditionBuilder } from '@/components/rules/ConditionBuilder';
 import type { Condition, GenerationCatalog, TripEntry } from '@/engine';
 import { pbCatalogGateway } from '@/lib/pb-catalog';
+import { createChangeSetRecord } from '@/lib/pb-change-sets';
 import { updateTrip, type TripRecord } from '@/lib/pb-trips';
-import { currentUser, pb } from '@/lib/pocketbase';
+import { currentUser } from '@/lib/pocketbase';
 
 export interface ReviewTabProps {
   trip: TripRecord;
@@ -94,20 +95,14 @@ export function ReviewTab(props: ReviewTabProps) {
 
       // Best-effort audit record in `change_sets` collection
       if (applied.length > 0) {
-        const userId = currentUser()?.id ?? '';
-        void pb
-          .collection('change_sets')
-          .create({
-            title: changeSet.title,
-            source: 'post_trip_review',
-            commands: applied,
-            status: 'applied',
-            created_by: userId,
-            applied_by: userId,
-          })
-          .catch(() => {
-            // Ignore if change_sets migration hasn't been applied to the container yet
-          });
+        void createChangeSetRecord({
+          title: changeSet.title,
+          source: 'post_trip_review',
+          commands: applied,
+          status: 'applied',
+        }).catch(() => {
+          // Ignore if change_sets migration hasn't been applied to the container yet
+        });
       }
 
       const trimmedRecap = recapNote().trim();
@@ -139,6 +134,33 @@ export function ReviewTab(props: ReviewTabProps) {
       await props.onCompleted();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to apply post-trip review.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runSaveProposal = async () => {
+    const selected = selectedCmdIndices();
+    const chosen = proposedCommands().filter((_, idx) => selected.has(idx));
+    if (chosen.length === 0) return;
+
+    setError(null);
+    setStatusMessage(null);
+    setBusy(true);
+    try {
+      await createChangeSetRecord({
+        title: `Post-Trip Review: ${props.trip.name}`,
+        source: 'post_trip_review',
+        commands: chosen,
+        status: 'proposed',
+      });
+      setLateDecisions({});
+      setSkippedDecisions({});
+      setStatusMessage(
+        `Saved ${chosen.length} command${chosen.length === 1 ? '' : 's'} as a pending Change Set for review under Changes.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save proposed change set.');
     } finally {
       setBusy(false);
     }
@@ -397,6 +419,14 @@ export function ReviewTab(props: ReviewTabProps) {
 
         <div class="editor-actions">
           <Show when={selectedCmdIndices().size > 0}>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={busy()}
+              onClick={() => void runSaveProposal()}
+            >
+              Save as Pending Proposal
+            </button>
             <button
               type="button"
               class="btn btn-sm"

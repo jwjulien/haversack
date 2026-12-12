@@ -2,6 +2,7 @@ import { Navigate, Route, Router } from '@solidjs/router';
 import { AppShell } from '@/components/AppShell';
 import { RequireAuth } from '@/components/RequireAuth';
 import { CatalogPage } from '@/pages/CatalogPage';
+import { ChangeSetsPage } from '@/pages/ChangeSetsPage';
 import { DestinationDetailPage } from '@/pages/DestinationDetailPage';
 import { DestinationsPage } from '@/pages/DestinationsPage';
 import { GalleryPage } from '@/pages/GalleryPage';
@@ -68,6 +69,14 @@ export function App() {
       <Route path="/catalog" component={() => <Navigate href="/lists/catalog" />} />
       <Route path="/modules" component={() => <Navigate href="/lists/modules" />} />
       <Route path="/rules" component={() => <Navigate href="/lists/rules" />} />
+      <Route
+        path="/changes"
+        component={() => (
+          <RequireAuth>
+            <ChangeSetsPage />
+          </RequireAuth>
+        )}
+      />
       <Route
         path="/settings"
         component={() => (

@@ -2,6 +2,7 @@ import { A, useBeforeLeave, type RouteSectionProps } from '@solidjs/router';
 import {
   ClipboardList,
   Compass,
+  GitPullRequest,
   Images,
   LogIn,
   LogOut,
@@ -10,9 +11,10 @@ import {
   PanelLeftOpen,
   Settings,
 } from 'lucide-solid';
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { createOnlineStatus } from '@/lib/network';
 import { initOfflineRuntime } from '@/lib/offline-sync';
+import { countProposedChangeSets, subscribeChangeSets } from '@/lib/pb-change-sets';
 import { currentUser, isAuthenticated, signOut } from '@/lib/pocketbase';
 import {
   guardNavigation,
@@ -32,7 +34,21 @@ const NAV_ITEMS = [
 
 export function AppShell(props: RouteSectionProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(false);
+  const [pendingChangesCount, setPendingChangesCount] = createSignal(0);
   const isOnline = createOnlineStatus();
+
+  createEffect(() => {
+    if (!isAuthenticated()) {
+      setPendingChangesCount(0);
+      return;
+    }
+    const refreshCount = () => {
+      void countProposedChangeSets().then((n) => setPendingChangesCount(n));
+    };
+    refreshCount();
+    const unsub = subscribeChangeSets(refreshCount);
+    onCleanup(unsub);
+  });
 
   onMount(() => {
     initOfflineRuntime();
@@ -86,6 +102,26 @@ export function AppShell(props: RouteSectionProps) {
               );
             }}
           </For>
+          <Show when={isAuthenticated()}>
+            <A
+              href="/changes"
+              class="nav-link"
+              activeClass="active"
+              title={
+                pendingChangesCount() > 0
+                  ? `Changes (${pendingChangesCount()} pending)`
+                  : 'Changes'
+              }
+            >
+              <GitPullRequest size={20} aria-hidden="true" />
+              <span class="nav-label">Changes</span>
+              <Show when={pendingChangesCount() > 0}>
+                <span class="nav-badge" aria-label={`${pendingChangesCount()} pending change sets`}>
+                  {pendingChangesCount()}
+                </span>
+              </Show>
+            </A>
+          </Show>
         </nav>
 
         <div class="sidebar-footer">
@@ -133,6 +169,25 @@ export function AppShell(props: RouteSectionProps) {
               <span>{isOnline() ? 'Online' : 'Offline'}</span>
             </div>
             <Show when={isAuthenticated()}>
+              <A
+                href="/changes"
+                class="icon-btn nav-icon-badged"
+                title={
+                  pendingChangesCount() > 0
+                    ? `Changes (${pendingChangesCount()} pending)`
+                    : 'Changes'
+                }
+                aria-label={
+                  pendingChangesCount() > 0
+                    ? `Changes (${pendingChangesCount()} pending)`
+                    : 'Changes'
+                }
+              >
+                <GitPullRequest size={18} />
+                <Show when={pendingChangesCount() > 0}>
+                  <span class="nav-badge-dot">{pendingChangesCount()}</span>
+                </Show>
+              </A>
               <A href="/settings" class="icon-btn" title="Settings" aria-label="Settings">
                 <Settings size={18} />
               </A>

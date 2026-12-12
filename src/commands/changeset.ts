@@ -279,3 +279,193 @@ export function buildPostTripReviewCommands(
 
   return commands;
 }
+
+export interface ChangeSetDryRunResult {
+  valid: boolean;
+  /** Top-level error (e.g. ChangeSet is already applied/discarded or empty). */
+  bundleError: string | null;
+  /** Validation error messages keyed by original command index in `changeSet.commands`. */
+  commandErrors: Map<number, string>;
+}
+
+/**
+ * Dry-run validates every selected command in a ChangeSet against a projected snapshot
+ * without mutating anything, returning per-command errors for review UIs.
+ */
+export function dryRunValidateChangeSet(
+  changeSet: ChangeSet,
+  snapshot: CatalogSnapshot,
+  selectedIndices?: Set<number>,
+): ChangeSetDryRunResult {
+  const commandErrors = new Map<number, string>();
+
+  if (changeSet.status !== 'proposed') {
+    return {
+      valid: false,
+      bundleError: `Change set "${changeSet.title}" is already ${changeSet.status} and cannot be applied.`,
+      commandErrors,
+    };
+  }
+
+  let selectedCount = 0;
+  let projected = snapshot;
+
+  for (let i = 0; i < changeSet.commands.length; i++) {
+    if (selectedIndices && !selectedIndices.has(i)) continue;
+    selectedCount++;
+    const cmd = changeSet.commands[i];
+    try {
+      validateCatalogCommand(cmd, projected);
+      projected = projectCommandIntoSnapshot(cmd, projected);
+    } catch (err) {
+      commandErrors.set(i, err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  if (selectedCount === 0) {
+    return {
+      valid: false,
+      bundleError: 'Select at least one command to apply.',
+      commandErrors,
+    };
+  }
+
+  return {
+    valid: commandErrors.size === 0,
+    bundleError: null,
+    commandErrors,
+  };
+}
+
+export function describeChangeSetSource(source: ChangeSetSource): string {
+  switch (source) {
+    case 'ai_assistant':
+      return 'AI Assistant';
+    case 'mcp':
+      return 'MCP';
+    case 'post_trip_review':
+      return 'Post-Trip Review';
+    case 'user':
+      return 'User';
+  }
+}
+
+export function describeCommandType(type: CatalogCommand['type']): string {
+  switch (type) {
+    case 'setup.create':
+      return 'Create Setup';
+    case 'setup.update':
+      return 'Update Setup';
+    case 'setup.delete':
+      return 'Delete Setup';
+    case 'location.create':
+      return 'Create Location';
+    case 'location.update':
+      return 'Update Location';
+    case 'location.delete':
+      return 'Delete Location';
+    case 'item.create':
+      return 'Create Item';
+    case 'item.update':
+      return 'Update Item';
+    case 'item.delete':
+      return 'Delete Item';
+    case 'itemLocation.set':
+      return 'Set Item Location';
+    case 'module.create':
+      return 'Create Module';
+    case 'module.update':
+      return 'Update Module';
+    case 'module.delete':
+      return 'Delete Module';
+    case 'module.addItem':
+      return 'Add to Module';
+    case 'module.removeItem':
+      return 'Remove from Module';
+    case 'question.create':
+      return 'Create Question';
+    case 'question.update':
+      return 'Update Question';
+    case 'question.delete':
+      return 'Delete Question';
+    case 'rule.create':
+      return 'Create Rule';
+    case 'rule.update':
+      return 'Update Rule';
+    case 'rule.delete':
+      return 'Delete Rule';
+  }
+}
+
+/**
+ * Produces human-readable detail lines for a Command so reviewers can inspect
+ * exact parameters before applying a Change Set.
+ */
+export function formatCommandDetails(
+  command: CatalogCommand,
+  snapshot: CatalogSnapshot,
+): string[] {
+  const itemById = new Map(snapshot.items.map((i) => [i.id, i.name]));
+  const modById = new Map(snapshot.modules.map((m) => [m.id, m.name]));
+  const setupById = new Map(snapshot.setups.map((s) => [s.id, s.name]));
+
+  switch (command.type) {
+    case 'item.create':
+    case 'item.update': {
+      const p = command.payload;
+      const lines = [`Name: ${p.name}`, `Kind: ${p.kind}`];
+      if (p.qty_expr) lines.push(`Quantity: ${p.qty_expr}`);
+      if (p.is_container) lines.push('Container: yes');
+      if (p.tags && p.tags.length > 0) lines.push(`Tags: ${p.tags.join(', ')}`);
+      if (p.notes) lines.push(`Notes: ${p.notes}`);
+      return lines;
+    }
+    case 'module.addItem':
+    case 'module.removeItem': {
+      const modName = modById.get(command.payload.moduleId) ?? command.payload.moduleId;
+      const itemName = itemById.get(command.payload.itemId) ?? command.payload.itemId;
+      return [`Module: ${modName}`, `Item: ${itemName}`];
+    }
+    case 'module.create':
+    case 'module.update': {
+      const p = command.payload;
+      const lines = [`Module: ${p.name}`];
+      if (p.description) lines.push(`Description: ${p.description}`);
+      if (p.items && p.items.length > 0) {
+        const names = p.items.map((id) => itemById.get(id) ?? id);
+        lines.push(`Items (${names.length}): ${names.join(', ')}`);
+      }
+      return lines;
+    }
+    case 'rule.create':
+    case 'rule.update': {
+      const p = command.payload;
+      const lines: string[] = [];
+      if (p.name) lines.push(`Rule: ${p.name}`);
+      if (p.include_module) {
+        lines.push(`Include module: ${modById.get(p.include_module) ?? p.include_module}`);
+      }
+      if (p.include_item) {
+        lines.push(`Include item: ${itemById.get(p.include_item) ?? p.include_item}`);
+      }
+      if (p.set_setup) {
+        lines.push(`Set setup: ${setupById.get(p.set_setup) ?? p.set_setup}`);
+      }
+      if (p.qty_override) lines.push(`Qty override: ${p.qty_override}`);
+      if (p.when) lines.push(`Condition: ${JSON.stringify(p.when)}`);
+      else lines.push('Condition: always');
+      return lines;
+    }
+    case 'question.create':
+    case 'question.update': {
+      const p = command.payload;
+      const lines = [`Key: ${p.key}`, `Label: ${p.label}`, `Type: ${p.type}`];
+      if (p.options && p.options.length > 0) {
+        lines.push(`Options: ${p.options.map((o) => o.label).join(', ')}`);
+      }
+      return lines;
+    }
+    default:
+      return [JSON.stringify(command.payload)];
+  }
+}
