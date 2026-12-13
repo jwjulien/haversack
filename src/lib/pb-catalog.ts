@@ -497,6 +497,10 @@ export const pbCatalogGateway: CatalogGateway = {
     };
   },
 
+  async deleteDestination(id: string): Promise<void> {
+    await pb.collection('destinations').delete(id, { requestKey: null });
+  },
+
   async createSpot(payload: SpotCreatePayload): Promise<Spot> {
     const rec = await pb.collection('spots').create({
       destination: payload.destination,
@@ -537,6 +541,10 @@ export const pbCatalogGateway: CatalogGateway = {
     };
   },
 
+  async deleteSpot(id: string): Promise<void> {
+    await pb.collection('spots').delete(id, { requestKey: null });
+  },
+
   async createTrip(
     payload: TripCreatePayload,
     snapshot: CatalogSnapshot,
@@ -563,22 +571,27 @@ export const pbCatalogGateway: CatalogGateway = {
             snapshot,
           );
 
-    const tripRec = await pb.collection('trips').create({
-      name: payload.name.trim(),
-      start: start ?? '',
-      end: end ?? '',
-      destinations: payload.destinations ?? [],
-      members,
-      answers,
-      setup: generated?.setupId ?? payload.setup ?? '',
-      status: payload.status ?? 'planning',
-      notes: payload.notes?.trim() ?? '',
-    });
+    const tripRec = await pb.collection('trips').create(
+      {
+        name: payload.name.trim(),
+        start: start ?? '',
+        end: end ?? '',
+        destinations: payload.destinations ?? [],
+        members,
+        answers,
+        setup: generated?.setupId ?? payload.setup ?? '',
+        status: payload.status ?? 'planning',
+        home_currency: 'USD',
+        exchange_rates: {},
+        notes: payload.notes?.trim() ?? '',
+      },
+      { requestKey: null },
+    );
 
     if (generated && generated.entries.length > 0) {
-      await Promise.all(
-        generated.entries.map((entry) =>
-          pb.collection('trip_entries').create(
+      try {
+        for (const entry of generated.entries) {
+          await pb.collection('trip_entries').create(
             {
               trip: tripRec.id,
               item: entry.item ?? '',
@@ -587,17 +600,26 @@ export const pbCatalogGateway: CatalogGateway = {
               qty: entry.qty,
               location_path: entry.location_path,
               sources: entry.sources,
-              state: 'todo',
+              state: 'pending',
               added_late: false,
+              skip_reason: '',
               assignee: entry.assignee ?? '',
               due: entry.due ?? '',
             },
             { requestKey: null },
-          ),
-        ),
-      );
+          );
+        }
+      } catch (err) {
+        // Roll back the newly created trip (cascade-deletes any partial entries)
+        await pb.collection('trips').delete(tripRec.id, { requestKey: null }).catch(() => {});
+        throw err;
+      }
     }
 
     return { id: tripRec.id, name: String(tripRec.name ?? payload.name) };
+  },
+
+  async deleteTrip(id: string): Promise<void> {
+    await pb.collection('trips').delete(id, { requestKey: null });
   },
 };

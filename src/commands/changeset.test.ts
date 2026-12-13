@@ -329,4 +329,80 @@ describe('Change Sets and Post-Trip Review', () => {
       expect.anything(),
     );
   });
+
+  it('rolls back earlier created records in reverse order when a later command fails', async () => {
+    const catalog = { ...makeCatalog(), destinations: [] };
+    const callOrder: string[] = [];
+
+    const createDestination = vi.fn().mockImplementation(async () => {
+      callOrder.push('createDestination');
+      return { id: 'd_1', name: 'Grand Canyon', latitude: null, longitude: null, notes: '' };
+    });
+    const deleteDestination = vi.fn().mockImplementation(async (id: string) => {
+      callOrder.push(`deleteDestination:${id}`);
+    });
+    const createSpot = vi.fn().mockImplementation(async () => {
+      callOrder.push('createSpot');
+      return {
+        id: 'sp_1',
+        destination: 'd_1',
+        name: 'South Rim',
+        category: 'park',
+        stance: 'recommended',
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: null,
+        longitude: null,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      };
+    });
+    const deleteSpot = vi.fn().mockImplementation(async (id: string) => {
+      callOrder.push(`deleteSpot:${id}`);
+    });
+    const createTrip = vi.fn().mockRejectedValue(new Error('Simulated trip failure'));
+
+    const gateway = {
+      createDestination,
+      deleteDestination,
+      createSpot,
+      deleteSpot,
+      createTrip,
+    } as unknown as CatalogGateway;
+
+    const cs: ChangeSet = {
+      title: 'Grand Canyon Road Trip',
+      source: 'ai_assistant',
+      status: 'proposed',
+      commands: [
+        {
+          type: 'destination.create',
+          payload: { tempId: '$d1', name: 'Grand Canyon' },
+          summary: 'Create Grand Canyon',
+        },
+        {
+          type: 'spot.create',
+          payload: { destination: '$d1', name: 'South Rim', category: 'park' },
+          summary: 'Create South Rim',
+        },
+        {
+          type: 'trip.create',
+          payload: { name: 'Grand Canyon 2027', destinations: ['$d1'] },
+          summary: 'Create Grand Canyon 2027',
+        },
+      ],
+    };
+
+    await expect(applyChangeSet(cs, catalog, gateway)).rejects.toThrow('Simulated trip failure');
+    expect(callOrder).toEqual([
+      'createDestination',
+      'createSpot',
+      'deleteSpot:sp_1',
+      'deleteDestination:d_1',
+    ]);
+  });
 });

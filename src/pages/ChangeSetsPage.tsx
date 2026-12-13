@@ -33,6 +33,7 @@ import {
 import {
   applyChangeSetRecord,
   discardChangeSetRecord,
+  formatChangeSetError,
   listChangeSets,
   subscribeChangeSets,
   type ChangeSetRecord,
@@ -161,7 +162,7 @@ export function ChangeSetsPage() {
       );
       await refetch();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to apply change set.');
+      setErrorMessage(formatChangeSetError(err));
     } finally {
       setBusyId(null);
     }

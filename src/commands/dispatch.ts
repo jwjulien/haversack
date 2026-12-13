@@ -58,11 +58,14 @@ export interface CatalogGateway {
   deleteRule(id: string): Promise<void>;
 
   createDestination?(payload: DestinationCreatePayload): Promise<Destination>;
+  deleteDestination?(id: string): Promise<void>;
   createSpot?(payload: SpotCreatePayload): Promise<Spot>;
+  deleteSpot?(id: string): Promise<void>;
   createTrip?(
     payload: TripCreatePayload,
     snapshot: CatalogSnapshot,
   ): Promise<{ id: string; name: string }>;
+  deleteTrip?(id: string): Promise<void>;
 }
 
 /**

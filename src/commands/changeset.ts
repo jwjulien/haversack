@@ -207,355 +207,427 @@ export async function applyChangeSet(
 
   const tempMap = new Map<string, string>();
   let liveSnapshot = snapshot;
+  const rollbacks: Array<() => Promise<void>> = [];
 
-  for (const rawCommand of activeCommands) {
-    const resolved = substituteTempIds(rawCommand, tempMap);
-    const result = await dispatchCatalogCommand(resolved, liveSnapshot, gateway);
+    for (let i = 0; i < activeCommands.length; i++) {
+      const rawCommand = activeCommands[i];
+      const resolved = substituteTempIds(rawCommand, tempMap);
 
-    let createdId: string | undefined;
-    if (
-      (resolved.type === 'item.create' ||
-        resolved.type === 'destination.create' ||
-        resolved.type === 'spot.create') &&
-      result &&
-      typeof result === 'object' &&
-      'id' in result
-    ) {
-      createdId = String((result as { id: string }).id);
-      if (resolved.payload.tempId) {
-        tempMap.set(resolved.payload.tempId, createdId);
+          // Capture pre-mutation state for reversible module updates
+          const prevModule =
+            resolved.type === 'module.addItem' || resolved.type === 'module.removeItem'
+              ? liveSnapshot.modules.find((m) => m.id === resolved.payload.moduleId)
+              : resolved.type === 'module.update'
+                ? liveSnapshot.modules.find((m) => m.id === resolved.payload.id)
+                : undefined;
+
+          try {
+            const result = await dispatchCatalogCommand(resolved, liveSnapshot, gateway);
+
+            const createdId =
+              result && typeof result === 'object' && 'id' in result
+                ? String((result as { id: string }).id)
+                : undefined;
+
+            if (createdId) {
+              if (
+                (resolved.type === 'item.create' ||
+                  resolved.type === 'destination.create' ||
+                  resolved.type === 'spot.create') &&
+                resolved.payload.tempId
+              ) {
+                tempMap.set(resolved.payload.tempId, createdId);
+              }
+
+              switch (resolved.type) {
+                case 'item.create':
+                  rollbacks.push(() => gateway.deleteItem(createdId));
+                  break;
+                case 'module.create':
+                  rollbacks.push(() => gateway.deleteModule(createdId));
+                  break;
+                case 'rule.create':
+                  rollbacks.push(() => gateway.deleteRule(createdId));
+                  break;
+                case 'question.create':
+                  rollbacks.push(() => gateway.deleteQuestion(createdId));
+                  break;
+                case 'location.create':
+                  rollbacks.push(() => gateway.deleteLocation(createdId));
+                  break;
+                case 'setup.create':
+                  rollbacks.push(() => gateway.deleteSetup(createdId));
+                  break;
+                case 'destination.create':
+                  if (gateway.deleteDestination) {
+                    rollbacks.push(() => gateway.deleteDestination!(createdId));
+                  }
+                  break;
+                case 'spot.create':
+                  if (gateway.deleteSpot) {
+                    rollbacks.push(() => gateway.deleteSpot!(createdId));
+                  }
+                  break;
+                case 'trip.create':
+                  if (gateway.deleteTrip) {
+                    rollbacks.push(() => gateway.deleteTrip!(createdId));
+                  }
+                  break;
+              }
+            }
+
+            if (prevModule) {
+              const snapshotMod = { ...prevModule, items: [...prevModule.items] };
+              rollbacks.push(async () => {
+                await gateway.updateModule({
+                  id: snapshotMod.id,
+                  name: snapshotMod.name,
+                  description: snapshotMod.description,
+                  items: snapshotMod.items,
+                });
+              });
+            }
+
+            liveSnapshot = projectCommandIntoSnapshot(resolved, liveSnapshot, createdId);
+          } catch (err) {
+            // Roll back any earlier commands in reverse order so Change Set apply is all-or-nothing
+            for (let r = rollbacks.length - 1; r >= 0; r--) {
+              try {
+                await rollbacks[r]();
+              } catch {
+                // Best-effort rollback; preserve original error
+              }
+            }
+            throw err;
+          }
+        }
+
+        return activeCommands;
       }
-    }
 
-    liveSnapshot = projectCommandIntoSnapshot(resolved, liveSnapshot, createdId);
-  }
+      /**
+       * Builds a reviewable list of CatalogCommands from Post-Trip Review decisions.
+       * Never mutates the completed trip's own `trip_entries`.
+       */
+      export function buildPostTripReviewCommands(
+        entries: TripEntry[],
+        lateDecisions: Record<string, LateItemDecision>,
+        skippedDecisions: Record<string, SkippedItemDecision>,
+        catalog: GenerationCatalog,
+      ): CatalogCommand[] {
+        const commands: CatalogCommand[] = [];
+        const modulesById = new Map(catalog.modules.map((m) => [m.id, m]));
+        let tempCounter = 1;
 
-  return activeCommands;
-}
+        for (const entry of entries) {
+          if (entry.added_late) {
+            const decision = lateDecisions[entry.id];
+            if (!decision || decision.action === 'ignore') continue;
 
-/**
- * Builds a reviewable list of CatalogCommands from Post-Trip Review decisions.
- * Never mutates the completed trip's own `trip_entries`.
- */
-export function buildPostTripReviewCommands(
-  entries: TripEntry[],
-  lateDecisions: Record<string, LateItemDecision>,
-  skippedDecisions: Record<string, SkippedItemDecision>,
-  catalog: GenerationCatalog,
-): CatalogCommand[] {
-  const commands: CatalogCommand[] = [];
-  const modulesById = new Map(catalog.modules.map((m) => [m.id, m]));
-  let tempCounter = 1;
+            let targetItemId = entry.item;
 
-  for (const entry of entries) {
-    if (entry.added_late) {
-      const decision = lateDecisions[entry.id];
-      if (!decision || decision.action === 'ignore') continue;
+            if (!targetItemId) {
+              const tempId = `$new_item_${tempCounter++}`;
+              targetItemId = tempId;
+              commands.push({
+                type: 'item.create',
+                payload: {
+                  tempId,
+                  name: entry.name,
+                  kind: entry.kind,
+                  default_location: null,
+                  is_container: false,
+                  qty_expr: entry.qty > 1 ? String(entry.qty) : null,
+                  due_offset_days: null,
+                  due_anchor: null,
+                  default_assignee: entry.assignee ?? null,
+                },
+                summary: `Create catalog ${entry.kind} item "${entry.name}"`,
+              });
+            }
 
-      let targetItemId = entry.item;
+            if (decision.action === 'add_to_module' && decision.moduleId) {
+              const modName = modulesById.get(decision.moduleId)?.name ?? decision.moduleId;
+              commands.push({
+                type: 'module.addItem',
+                payload: {
+                  moduleId: decision.moduleId,
+                  itemId: targetItemId,
+                },
+                summary: `Add "${entry.name}" to module "${modName}"`,
+              });
+            } else if (decision.action === 'add_via_rule') {
+              const label = decision.ruleName?.trim() || `Include ${entry.name}`;
+              commands.push({
+                type: 'rule.create',
+                payload: {
+                  name: label,
+                  when: decision.when,
+                  include_module: null,
+                  include_item: targetItemId,
+                  set_setup: null,
+                  qty_override: null,
+                  enabled: true,
+                },
+                summary: `Create rule "${label}" for "${entry.name}"`,
+              });
+            }
+          }
 
-      if (!targetItemId) {
-        const tempId = `$new_item_${tempCounter++}`;
-        targetItemId = tempId;
-        commands.push({
-          type: 'item.create',
-          payload: {
-            tempId,
-            name: entry.name,
-            kind: entry.kind,
-            default_location: null,
-            is_container: false,
-            qty_expr: entry.qty > 1 ? String(entry.qty) : null,
-            due_offset_days: null,
-            due_anchor: null,
-            default_assignee: entry.assignee ?? null,
-          },
-          summary: `Create catalog ${entry.kind} item "${entry.name}"`,
-        });
+          if (entry.state === 'skipped') {
+            const decision = skippedDecisions[entry.id];
+            if (!decision || decision.action === 'keep') continue;
+
+            if (decision.action === 'remove_from_module' && entry.item && decision.moduleId) {
+              const modName = modulesById.get(decision.moduleId)?.name ?? decision.moduleId;
+              commands.push({
+                type: 'module.removeItem',
+                payload: {
+                  moduleId: decision.moduleId,
+                  itemId: entry.item,
+                },
+                summary: `Remove "${entry.name}" from module "${modName}"`,
+              });
+            }
+          }
+        }
+
+        return commands;
       }
 
-      if (decision.action === 'add_to_module' && decision.moduleId) {
-        const modName = modulesById.get(decision.moduleId)?.name ?? decision.moduleId;
-        commands.push({
-          type: 'module.addItem',
-          payload: {
-            moduleId: decision.moduleId,
-            itemId: targetItemId,
-          },
-          summary: `Add "${entry.name}" to module "${modName}"`,
-        });
-      } else if (decision.action === 'add_via_rule') {
-        const label = decision.ruleName?.trim() || `Include ${entry.name}`;
-        commands.push({
-          type: 'rule.create',
-          payload: {
-            name: label,
-            when: decision.when,
-            include_module: null,
-            include_item: targetItemId,
-            set_setup: null,
-            qty_override: null,
-            enabled: true,
-          },
-          summary: `Create rule "${label}" for "${entry.name}"`,
-        });
+      export interface ChangeSetDryRunResult {
+        valid: boolean;
+        /** Top-level error (e.g. ChangeSet is already applied/discarded or empty). */
+        bundleError: string | null;
+        /** Validation error messages keyed by original command index in `changeSet.commands`. */
+        commandErrors: Map<number, string>;
       }
-    }
 
-    if (entry.state === 'skipped') {
-      const decision = skippedDecisions[entry.id];
-      if (!decision || decision.action === 'keep') continue;
+      /**
+       * Dry-run validates every selected command in a ChangeSet against a projected snapshot
+       * without mutating anything, returning per-command errors for review UIs.
+       */
+      export function dryRunValidateChangeSet(
+        changeSet: ChangeSet,
+        snapshot: CatalogSnapshot,
+        selectedIndices?: Set<number>,
+      ): ChangeSetDryRunResult {
+        const commandErrors = new Map<number, string>();
 
-      if (decision.action === 'remove_from_module' && entry.item && decision.moduleId) {
-        const modName = modulesById.get(decision.moduleId)?.name ?? decision.moduleId;
-        commands.push({
-          type: 'module.removeItem',
-          payload: {
-            moduleId: decision.moduleId,
-            itemId: entry.item,
-          },
-          summary: `Remove "${entry.name}" from module "${modName}"`,
-        });
+        if (changeSet.status !== 'proposed') {
+          return {
+            valid: false,
+            bundleError: `Change set "${changeSet.title}" is already ${changeSet.status} and cannot be applied.`,
+            commandErrors,
+          };
+        }
+
+        let selectedCount = 0;
+        let projected = snapshot;
+
+        for (let i = 0; i < changeSet.commands.length; i++) {
+          if (selectedIndices && !selectedIndices.has(i)) continue;
+          selectedCount++;
+          const cmd = changeSet.commands[i];
+          try {
+            validateCatalogCommand(cmd, projected);
+            projected = projectCommandIntoSnapshot(cmd, projected);
+          } catch (err) {
+            commandErrors.set(i, err instanceof Error ? err.message : String(err));
+          }
+        }
+
+        if (selectedCount === 0) {
+          return {
+            valid: false,
+            bundleError: 'Select at least one command to apply.',
+            commandErrors,
+          };
+        }
+
+        return {
+          valid: commandErrors.size === 0,
+          bundleError: null,
+          commandErrors,
+        };
       }
-    }
-  }
 
-  return commands;
-}
-
-export interface ChangeSetDryRunResult {
-  valid: boolean;
-  /** Top-level error (e.g. ChangeSet is already applied/discarded or empty). */
-  bundleError: string | null;
-  /** Validation error messages keyed by original command index in `changeSet.commands`. */
-  commandErrors: Map<number, string>;
-}
-
-/**
- * Dry-run validates every selected command in a ChangeSet against a projected snapshot
- * without mutating anything, returning per-command errors for review UIs.
- */
-export function dryRunValidateChangeSet(
-  changeSet: ChangeSet,
-  snapshot: CatalogSnapshot,
-  selectedIndices?: Set<number>,
-): ChangeSetDryRunResult {
-  const commandErrors = new Map<number, string>();
-
-  if (changeSet.status !== 'proposed') {
-    return {
-      valid: false,
-      bundleError: `Change set "${changeSet.title}" is already ${changeSet.status} and cannot be applied.`,
-      commandErrors,
-    };
-  }
-
-  let selectedCount = 0;
-  let projected = snapshot;
-
-  for (let i = 0; i < changeSet.commands.length; i++) {
-    if (selectedIndices && !selectedIndices.has(i)) continue;
-    selectedCount++;
-    const cmd = changeSet.commands[i];
-    try {
-      validateCatalogCommand(cmd, projected);
-      projected = projectCommandIntoSnapshot(cmd, projected);
-    } catch (err) {
-      commandErrors.set(i, err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  if (selectedCount === 0) {
-    return {
-      valid: false,
-      bundleError: 'Select at least one command to apply.',
-      commandErrors,
-    };
-  }
-
-  return {
-    valid: commandErrors.size === 0,
-    bundleError: null,
-    commandErrors,
-  };
-}
-
-export function describeChangeSetSource(source: ChangeSetSource): string {
-  switch (source) {
-    case 'ai_assistant':
-      return 'AI Assistant';
-    case 'mcp':
-      return 'MCP';
-    case 'post_trip_review':
-      return 'Post-Trip Review';
-    case 'user':
-      return 'User';
-  }
-}
-
-export function describeCommandType(type: CatalogCommand['type']): string {
-  switch (type) {
-    case 'setup.create':
-      return 'Create Setup';
-    case 'setup.update':
-      return 'Update Setup';
-    case 'setup.delete':
-      return 'Delete Setup';
-    case 'location.create':
-      return 'Create Location';
-    case 'location.update':
-      return 'Update Location';
-    case 'location.delete':
-      return 'Delete Location';
-    case 'item.create':
-      return 'Create Item';
-    case 'item.update':
-      return 'Update Item';
-    case 'item.delete':
-      return 'Delete Item';
-    case 'itemLocation.set':
-      return 'Set Item Location';
-    case 'module.create':
-      return 'Create Module';
-    case 'module.update':
-      return 'Update Module';
-    case 'module.delete':
-      return 'Delete Module';
-    case 'module.addItem':
-      return 'Add to Module';
-    case 'module.removeItem':
-      return 'Remove from Module';
-    case 'question.create':
-      return 'Create Question';
-    case 'question.update':
-      return 'Update Question';
-    case 'question.delete':
-      return 'Delete Question';
-    case 'rule.create':
-      return 'Create Rule';
-    case 'rule.update':
-      return 'Update Rule';
-    case 'rule.delete':
-      return 'Delete Rule';
-    case 'destination.create':
-      return 'Create Destination';
-    case 'spot.create':
-      return 'Create Spot';
-    case 'trip.create':
-      return 'Create Trip';
-  }
-}
-
-/**
- * Produces human-readable detail lines for a Command so reviewers can inspect
- * exact parameters before applying a Change Set.
- */
-export function formatCommandDetails(
-  command: CatalogCommand,
-  snapshot: CatalogSnapshot,
-): string[] {
-  const itemById = new Map(snapshot.items.map((i) => [i.id, i.name]));
-  const modById = new Map(snapshot.modules.map((m) => [m.id, m.name]));
-  const setupById = new Map(snapshot.setups.map((s) => [s.id, s.name]));
-  const destById = new Map((snapshot.destinations ?? []).map((d) => [d.id, d.name]));
-
-  switch (command.type) {
-    case 'item.create':
-    case 'item.update': {
-      const p = command.payload;
-      const lines = [`Name: ${p.name}`, `Kind: ${p.kind}`];
-      if (p.qty_expr) lines.push(`Quantity: ${p.qty_expr}`);
-      if (p.is_container) lines.push('Container: yes');
-      if (p.tags && p.tags.length > 0) lines.push(`Tags: ${p.tags.join(', ')}`);
-      if (p.notes) lines.push(`Notes: ${p.notes}`);
-      return lines;
-    }
-    case 'module.addItem':
-    case 'module.removeItem': {
-      const modName = modById.get(command.payload.moduleId) ?? command.payload.moduleId;
-      const itemName = itemById.get(command.payload.itemId) ?? command.payload.itemId;
-      return [`Module: ${modName}`, `Item: ${itemName}`];
-    }
-    case 'module.create':
-    case 'module.update': {
-      const p = command.payload;
-      const lines = [`Module: ${p.name}`];
-      if (p.description) lines.push(`Description: ${p.description}`);
-      if (p.items && p.items.length > 0) {
-        const names = p.items.map((id) => itemById.get(id) ?? id);
-        lines.push(`Items (${names.length}): ${names.join(', ')}`);
+      export function describeChangeSetSource(source: ChangeSetSource): string {
+        switch (source) {
+          case 'ai_assistant':
+            return 'AI Assistant';
+          case 'mcp':
+            return 'MCP';
+          case 'post_trip_review':
+            return 'Post-Trip Review';
+          case 'user':
+            return 'User';
+        }
       }
-      return lines;
-    }
-    case 'rule.create':
-    case 'rule.update': {
-      const p = command.payload;
-      const lines: string[] = [];
-      if (p.name) lines.push(`Rule: ${p.name}`);
-      if (p.include_module) {
-        lines.push(`Include module: ${modById.get(p.include_module) ?? p.include_module}`);
+
+      export function describeCommandType(type: CatalogCommand['type']): string {
+        switch (type) {
+          case 'setup.create':
+            return 'Create Setup';
+          case 'setup.update':
+            return 'Update Setup';
+          case 'setup.delete':
+            return 'Delete Setup';
+          case 'location.create':
+            return 'Create Location';
+          case 'location.update':
+            return 'Update Location';
+          case 'location.delete':
+            return 'Delete Location';
+          case 'item.create':
+            return 'Create Item';
+          case 'item.update':
+            return 'Update Item';
+          case 'item.delete':
+            return 'Delete Item';
+          case 'itemLocation.set':
+            return 'Set Item Location';
+          case 'module.create':
+            return 'Create Module';
+          case 'module.update':
+            return 'Update Module';
+          case 'module.delete':
+            return 'Delete Module';
+          case 'module.addItem':
+            return 'Add to Module';
+          case 'module.removeItem':
+            return 'Remove from Module';
+          case 'question.create':
+            return 'Create Question';
+          case 'question.update':
+            return 'Update Question';
+          case 'question.delete':
+            return 'Delete Question';
+          case 'rule.create':
+            return 'Create Rule';
+          case 'rule.update':
+            return 'Update Rule';
+          case 'rule.delete':
+            return 'Delete Rule';
+          case 'destination.create':
+            return 'Create Destination';
+          case 'spot.create':
+            return 'Create Spot';
+          case 'trip.create':
+            return 'Create Trip';
+        }
       }
-      if (p.include_item) {
-        lines.push(`Include item: ${itemById.get(p.include_item) ?? p.include_item}`);
+
+      /**
+       * Produces human-readable detail lines for a Command so reviewers can inspect
+       * exact parameters before applying a Change Set.
+       */
+      export function formatCommandDetails(
+        command: CatalogCommand,
+        snapshot: CatalogSnapshot,
+      ): string[] {
+        const itemById = new Map(snapshot.items.map((i) => [i.id, i.name]));
+        const modById = new Map(snapshot.modules.map((m) => [m.id, m.name]));
+        const setupById = new Map(snapshot.setups.map((s) => [s.id, s.name]));
+        const destById = new Map((snapshot.destinations ?? []).map((d) => [d.id, d.name]));
+
+        switch (command.type) {
+          case 'item.create':
+          case 'item.update': {
+            const p = command.payload;
+            const lines = [`Name: ${p.name}`, `Kind: ${p.kind}`];
+            if (p.qty_expr) lines.push(`Quantity: ${p.qty_expr}`);
+            if (p.is_container) lines.push('Container: yes');
+            if (p.tags && p.tags.length > 0) lines.push(`Tags: ${p.tags.join(', ')}`);
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          case 'module.addItem':
+          case 'module.removeItem': {
+            const modName = modById.get(command.payload.moduleId) ?? command.payload.moduleId;
+            const itemName = itemById.get(command.payload.itemId) ?? command.payload.itemId;
+            return [`Module: ${modName}`, `Item: ${itemName}`];
+          }
+          case 'module.create':
+          case 'module.update': {
+            const p = command.payload;
+            const lines = [`Module: ${p.name}`];
+            if (p.description) lines.push(`Description: ${p.description}`);
+            if (p.items && p.items.length > 0) {
+              const names = p.items.map((id) => itemById.get(id) ?? id);
+              lines.push(`Items (${names.length}): ${names.join(', ')}`);
+            }
+            return lines;
+          }
+          case 'rule.create':
+          case 'rule.update': {
+            const p = command.payload;
+            const lines: string[] = [];
+            if (p.name) lines.push(`Rule: ${p.name}`);
+            if (p.include_module) {
+              lines.push(`Include module: ${modById.get(p.include_module) ?? p.include_module}`);
+            }
+            if (p.include_item) {
+              lines.push(`Include item: ${itemById.get(p.include_item) ?? p.include_item}`);
+            }
+            if (p.set_setup) {
+              lines.push(`Set setup: ${setupById.get(p.set_setup) ?? p.set_setup}`);
+            }
+            if (p.qty_override) lines.push(`Qty override: ${p.qty_override}`);
+            if (p.when) lines.push(`Condition: ${JSON.stringify(p.when)}`);
+            else lines.push('Condition: always');
+            return lines;
+          }
+          case 'question.create':
+          case 'question.update': {
+            const p = command.payload;
+            const lines = [`Key: ${p.key}`, `Label: ${p.label}`, `Type: ${p.type}`];
+            if (p.options && p.options.length > 0) {
+              lines.push(`Options: ${p.options.map((o) => o.label).join(', ')}`);
+            }
+            return lines;
+          }
+          case 'destination.create': {
+            const p = command.payload;
+            const lines = [`Name: ${p.name}`];
+            if (p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null) {
+              lines.push(`Coordinates: ${p.latitude}, ${p.longitude}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          case 'spot.create': {
+            const p = command.payload;
+            const destName = destById.get(p.destination) ?? p.destination;
+            const lines = [`Name: ${p.name}`, `Destination: ${destName}`, `Category: ${p.category}`];
+            if (p.stance) lines.push(`Stance: ${p.stance}`);
+            if (p.address) lines.push(`Address: ${p.address}`);
+            if (p.url) lines.push(`URL: ${p.url}`);
+            if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+              lines.push(`Est. cost: ${p.estimated_cost_currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          case 'trip.create': {
+            const p = command.payload;
+            const lines = [`Name: ${p.name}`];
+            if (p.start || p.end) {
+              lines.push(`Dates: ${p.start ?? 'TBD'} → ${p.end ?? 'TBD'}`);
+            }
+            if (p.destinations && p.destinations.length > 0) {
+              const names = p.destinations.map((id) => destById.get(id) ?? id);
+              lines.push(`Destinations: ${names.join(', ')}`);
+            }
+            if (p.setup) lines.push(`Setup: ${setupById.get(p.setup) ?? p.setup}`);
+            if (p.answers && Object.keys(p.answers).length > 0) {
+              lines.push(`Answers: ${JSON.stringify(p.answers)}`);
+            }
+            lines.push(`Generate packing & punch lists: ${p.generate_list === false ? 'no' : 'yes'}`);
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          default:
+            return [JSON.stringify(command.payload)];
+        }
       }
-      if (p.set_setup) {
-        lines.push(`Set setup: ${setupById.get(p.set_setup) ?? p.set_setup}`);
-      }
-      if (p.qty_override) lines.push(`Qty override: ${p.qty_override}`);
-      if (p.when) lines.push(`Condition: ${JSON.stringify(p.when)}`);
-      else lines.push('Condition: always');
-      return lines;
-    }
-    case 'question.create':
-    case 'question.update': {
-      const p = command.payload;
-      const lines = [`Key: ${p.key}`, `Label: ${p.label}`, `Type: ${p.type}`];
-      if (p.options && p.options.length > 0) {
-        lines.push(`Options: ${p.options.map((o) => o.label).join(', ')}`);
-      }
-      return lines;
-    }
-    case 'destination.create': {
-      const p = command.payload;
-      const lines = [`Name: ${p.name}`];
-      if (p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null) {
-        lines.push(`Coordinates: ${p.latitude}, ${p.longitude}`);
-      }
-      if (p.notes) lines.push(`Notes: ${p.notes}`);
-      return lines;
-    }
-    case 'spot.create': {
-      const p = command.payload;
-      const destName = destById.get(p.destination) ?? p.destination;
-      const lines = [`Name: ${p.name}`, `Destination: ${destName}`, `Category: ${p.category}`];
-      if (p.stance) lines.push(`Stance: ${p.stance}`);
-      if (p.address) lines.push(`Address: ${p.address}`);
-      if (p.url) lines.push(`URL: ${p.url}`);
-      if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
-        lines.push(`Est. cost: ${p.estimated_cost_currency ?? 'USD'} ${p.estimated_cost}`);
-      }
-      if (p.notes) lines.push(`Notes: ${p.notes}`);
-      return lines;
-    }
-    case 'trip.create': {
-      const p = command.payload;
-      const lines = [`Name: ${p.name}`];
-      if (p.start || p.end) {
-        lines.push(`Dates: ${p.start ?? 'TBD'} → ${p.end ?? 'TBD'}`);
-      }
-      if (p.destinations && p.destinations.length > 0) {
-        const names = p.destinations.map((id) => destById.get(id) ?? id);
-        lines.push(`Destinations: ${names.join(', ')}`);
-      }
-      if (p.setup) lines.push(`Setup: ${setupById.get(p.setup) ?? p.setup}`);
-      if (p.answers && Object.keys(p.answers).length > 0) {
-        lines.push(`Answers: ${JSON.stringify(p.answers)}`);
-      }
-      lines.push(`Generate packing & punch lists: ${p.generate_list === false ? 'no' : 'yes'}`);
-      if (p.notes) lines.push(`Notes: ${p.notes}`);
-      return lines;
-    }
-    default:
-      return [JSON.stringify(command.payload)];
-  }
-}

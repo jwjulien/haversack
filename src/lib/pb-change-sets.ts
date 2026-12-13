@@ -86,6 +86,32 @@ export async function createChangeSetRecord(input: {
  * and executes all selected commands via `applyChangeSet`, then marks the record
  * `applied` with `applied_by`.
  */
+export function formatChangeSetError(err: unknown): string {
+  if (!err) return 'Unknown error while applying change set.';
+  const e = err as {
+    message?: string;
+    status?: number;
+    response?: {
+      message?: string;
+      data?: Record<string, { code?: string; message?: string }>;
+    };
+  };
+  const base = e.response?.message || e.message || String(err);
+  const fieldData = e.response?.data;
+  if (fieldData && typeof fieldData === 'object') {
+    const details = Object.entries(fieldData)
+      .map(([field, info]) => {
+        const msg = info && typeof info === 'object' ? info.message || info.code : String(info);
+        return msg ? `${field}: ${msg}` : field;
+      })
+      .filter(Boolean);
+    if (details.length > 0) {
+      return `${base} (${details.join('; ')})`;
+    }
+  }
+  return base;
+}
+
 export async function applyChangeSetRecord(
   id: string,
   catalog: GenerationCatalog,
