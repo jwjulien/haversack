@@ -33,6 +33,139 @@ onRecordCreateRequest((e) => {
 }, 'trip_photos');
 
 /**
+ * Household & scoped sharing guards:
+ * 1. Creating a Household always sets `created_by` and ensures the creator is in `members`.
+ * 2. Updating sharing/ownership fields on `trips` or `destinations` is restricted to `owner`s
+ *    so `editor`s cannot escalate permissions or reassign ownership.
+ * 3. `GET /api/haversack/sharing/directory` lists `{ users, households }` (id, name, member_ids)
+ *    for sharing pickers without exposing private `home_label`, `home_latitude`, or `home_longitude`.
+ */
+onRecordCreateRequest((e) => {
+  if (e.auth && e.record) {
+    e.record.set('created_by', e.auth.id);
+    const members = e.record.getStringSlice('members') || [];
+    if (members.indexOf(e.auth.id) === -1) {
+      members.push(e.auth.id);
+      e.record.set('members', members);
+    }
+  }
+  return e.next();
+}, 'households');
+
+onRecordUpdateRequest((e) => {
+  if (!e.auth || !e.record) return e.next();
+  const orig = e.record.original();
+  const origHouseholdId = orig.getString('household');
+  const origOwners = orig.getStringSlice('owners') || [];
+
+  let isOwner = origOwners.indexOf(e.auth.id) !== -1;
+  if (!isOwner && origHouseholdId) {
+    try {
+      const hh = e.app.findRecordById('households', origHouseholdId);
+      const hhMembers = hh.getStringSlice('members') || [];
+      isOwner = hhMembers.indexOf(e.auth.id) !== -1;
+    } catch (_) {
+      isOwner = false;
+    }
+  }
+
+  if (!isOwner) {
+    const sharingFields = [
+      'household',
+      'owners',
+      'editors',
+      'viewers',
+      'shared_editor_households',
+      'shared_viewer_households',
+    ];
+    for (let i = 0; i < sharingFields.length; i++) {
+      const field = sharingFields[i];
+      const before = JSON.stringify(orig.get(field) || '');
+      const after = JSON.stringify(e.record.get(field) || '');
+      if (before !== after) {
+        throw new ForbiddenError('Only trip owners can change sharing or ownership settings.');
+      }
+    }
+  }
+  return e.next();
+}, 'trips');
+
+onRecordUpdateRequest((e) => {
+  if (!e.auth || !e.record) return e.next();
+  const orig = e.record.original();
+  const origHouseholdId = orig.getString('household');
+
+  let isOwner = false;
+  if (origHouseholdId) {
+    try {
+      const hh = e.app.findRecordById('households', origHouseholdId);
+      const hhMembers = hh.getStringSlice('members') || [];
+      isOwner = hhMembers.indexOf(e.auth.id) !== -1;
+    } catch (_) {
+      isOwner = false;
+    }
+  }
+
+  if (!isOwner) {
+    const sharingFields = [
+      'household',
+      'shared_editor_households',
+      'shared_viewer_households',
+      'shared_editors',
+      'shared_viewers',
+    ];
+    for (let i = 0; i < sharingFields.length; i++) {
+      const field = sharingFields[i];
+      const before = JSON.stringify(orig.get(field) || '');
+      const after = JSON.stringify(e.record.get(field) || '');
+      if (before !== after) {
+        throw new ForbiddenError('Only destination owners can change sharing or ownership settings.');
+      }
+    }
+  }
+  return e.next();
+}, 'destinations');
+
+routerAdd(
+  'GET',
+  '/api/haversack/sharing/directory',
+  (e) => {
+    const userRecords = e.app.findAllRecords('users');
+    const usersOut = [];
+    for (let i = 0; i < userRecords.length; i++) {
+      const u = userRecords[i];
+      usersOut.push({
+        id: u.id,
+        name: u.getString('name') || u.getString('email') || u.id,
+        email: u.getString('email') || '',
+      });
+    }
+
+    let hhRecords = [];
+    try {
+      hhRecords = e.app.findAllRecords('households');
+    } catch (_) {
+      hhRecords = [];
+    }
+    const householdsOut = [];
+    for (let i = 0; i < hhRecords.length; i++) {
+      const h = hhRecords[i];
+      householdsOut.push({
+        id: h.id,
+        name: h.getString('name') || 'Household',
+        member_ids: h.getStringSlice('members') || [],
+      });
+    }
+
+    return e.json(200, {
+      users: usersOut,
+      households: householdsOut,
+    });
+  },
+  $apis.requireAuth(),
+);
+
+/**
  * User-scoped server-side BYOK AI settings & Gemini proxy routes.
  * Raw API keys live only in the locked `ai_settings` collection and are never returned to clients.
  */

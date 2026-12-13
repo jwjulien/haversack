@@ -7,13 +7,21 @@ import type {
   TripEntry,
   TripEntryState,
   TripExchangeRates,
+  TripListConfig,
   TripStatus,
 } from '@/engine';
 import { DEFAULT_HOME_CURRENCY } from '@/engine';
-import { pb } from './pocketbase';
+import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
+import { currentUser, pb } from './pocketbase';
 
 export interface TripRecord {
   id: string;
+  household?: string;
+  owners?: string[];
+  editors?: string[];
+  viewers?: string[];
+  shared_editor_households?: string[];
+  shared_viewer_households?: string[];
   name: string;
   start: string | null;
   end: string | null;
@@ -25,6 +33,14 @@ export interface TripRecord {
   home_currency: string;
   exchange_rates: TripExchangeRates;
   notes: string;
+}
+
+export interface TripSharingPatch {
+  owners: string[];
+  editors: string[];
+  viewers: string[];
+  shared_editor_households: string[];
+  shared_viewer_households: string[];
 }
 
 export interface CreateTripPayload {
@@ -55,6 +71,16 @@ export interface AddLateEntryPayload {
 function mapTrip(rec: RecordModel): TripRecord {
   return {
     id: rec.id,
+    household: typeof rec.household === 'string' && rec.household ? rec.household : undefined,
+    owners: Array.isArray(rec.owners) ? rec.owners.map(String) : [],
+    editors: Array.isArray(rec.editors) ? rec.editors.map(String) : [],
+    viewers: Array.isArray(rec.viewers) ? rec.viewers.map(String) : [],
+    shared_editor_households: Array.isArray(rec.shared_editor_households)
+      ? rec.shared_editor_households.map(String)
+      : [],
+    shared_viewer_households: Array.isArray(rec.shared_viewer_households)
+      ? rec.shared_viewer_households.map(String)
+      : [],
     name: String(rec.name ?? ''),
     start: typeof rec.start === 'string' && rec.start ? rec.start : null,
     end: typeof rec.end === 'string' && rec.end ? rec.end : null,
@@ -92,6 +118,7 @@ function mapTripEntry(rec: RecordModel): TripEntry {
   return {
     id: rec.id,
     trip: String(rec.trip ?? ''),
+    household: typeof rec.household === 'string' && rec.household ? rec.household : undefined,
     item: typeof rec.item === 'string' && rec.item ? rec.item : null,
     name: String(rec.name ?? ''),
     kind: (rec.kind === 'task' ? 'task' : 'pack') as ItemKind,
@@ -119,19 +146,107 @@ export async function getTrip(tripId: string): Promise<TripRecord> {
   return mapTrip(rec);
 }
 
-export async function listTripEntries(tripId: string): Promise<TripEntry[]> {
+export async function listTripEntries(
+  tripId: string,
+  householdId?: string | null,
+): Promise<TripEntry[]> {
+  const hhId = householdId ?? activeHouseholdId();
+  const filter = hhId
+    ? `trip = "${tripId}" && household = "${hhId}"`
+    : `trip = "${tripId}"`;
   const recs = await pb.collection('trip_entries').getFullList({
-    filter: `trip = "${tripId}"`,
+    filter,
     sort: 'name',
   });
   return recs.map(mapTripEntry);
+}
+
+export async function getTripListConfig(
+  tripId: string,
+  householdId?: string | null,
+): Promise<TripListConfig | null> {
+  const hhId = householdId ?? activeHouseholdId();
+  if (!hhId) return null;
+  try {
+    const rec = await pb
+      .collection('trip_list_configs')
+      .getFirstListItem(`trip = "${tripId}" && household = "${hhId}"`, { requestKey: null });
+    return {
+      id: rec.id,
+      trip: String(rec.trip ?? tripId),
+      household: String(rec.household ?? hhId),
+      answers:
+        rec.answers && typeof rec.answers === 'object' ? (rec.answers as AnswersMap) : {},
+      setup: typeof rec.setup === 'string' && rec.setup ? rec.setup : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertTripListConfig(
+  tripId: string,
+  patch: { answers: AnswersMap; setup: string | null },
+  householdId?: string | null,
+): Promise<TripListConfig> {
+  const hhId = householdId ?? requireActiveHouseholdId();
+  const existing = await getTripListConfig(tripId, hhId);
+  if (existing) {
+    const rec = await pb.collection('trip_list_configs').update(
+      existing.id,
+      {
+        answers: patch.answers,
+        setup: patch.setup ?? '',
+      },
+      { requestKey: null },
+    );
+    return {
+      id: rec.id,
+      trip: String(rec.trip ?? tripId),
+      household: String(rec.household ?? hhId),
+      answers:
+        rec.answers && typeof rec.answers === 'object' ? (rec.answers as AnswersMap) : {},
+      setup: typeof rec.setup === 'string' && rec.setup ? rec.setup : null,
+    };
+  }
+  const rec = await pb.collection('trip_list_configs').create(
+    {
+      trip: tripId,
+      household: hhId,
+      answers: patch.answers,
+      setup: patch.setup ?? '',
+    },
+    { requestKey: null },
+  );
+  return {
+    id: rec.id,
+    trip: String(rec.trip ?? tripId),
+    household: String(rec.household ?? hhId),
+    answers:
+      rec.answers && typeof rec.answers === 'object' ? (rec.answers as AnswersMap) : {},
+    setup: typeof rec.setup === 'string' && rec.setup ? rec.setup : null,
+  };
+}
+
+export async function updateTripSharing(
+  tripId: string,
+  sharing: TripSharingPatch,
+): Promise<TripRecord> {
+  const rec = await pb.collection('trips').update(tripId, sharing, { requestKey: null });
+  return mapTrip(rec);
 }
 
 export async function createTripWithEntries(
   payload: CreateTripPayload,
   generatedEntries: GeneratedEntry[],
 ): Promise<TripRecord> {
+  const household = requireActiveHouseholdId();
+  const me = currentUser()?.id;
+  const owners = me ? [me] : payload.members;
+
   const tripRec = await pb.collection('trips').create({
+    household,
+    owners,
     name: payload.name.trim(),
     start: payload.start ?? '',
     end: payload.end ?? '',
@@ -145,9 +260,23 @@ export async function createTripWithEntries(
     notes: payload.notes?.trim() ?? '',
   });
 
+  await pb
+    .collection('trip_list_configs')
+    .create(
+      {
+        trip: tripRec.id,
+        household,
+        answers: payload.answers,
+        setup: payload.setup ?? '',
+      },
+      { requestKey: null },
+    )
+    .catch(() => {});
+
   for (const entry of generatedEntries) {
     await pb.collection('trip_entries').create({
       trip: tripRec.id,
+      household,
       item: entry.item,
       name: entry.name,
       kind: entry.kind,
@@ -195,6 +324,7 @@ export async function deleteTrip(tripId: string): Promise<void> {
 export async function addLateTripEntry(payload: AddLateEntryPayload): Promise<TripEntry> {
   const rec = await pb.collection('trip_entries').create({
     trip: payload.trip,
+    household: requireActiveHouseholdId(),
     item: payload.item ?? '',
     name: payload.name.trim(),
     kind: payload.kind,
@@ -233,9 +363,11 @@ export async function applyRegenerateDiff(
   tripId: string,
   diff: RegenerateDiff,
 ): Promise<void> {
+  const household = requireActiveHouseholdId();
   for (const entry of diff.toAdd) {
     await pb.collection('trip_entries').create({
       trip: tripId,
+      household,
       item: entry.item,
       name: entry.name,
       kind: entry.kind,
@@ -350,6 +482,7 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
     .catch((err) => console.warn('Visits realtime subscribe failed:', err));
 
   for (const colName of [
+    'trip_list_configs',
     'journal_entries',
     'trip_photos',
     'budget_categories',

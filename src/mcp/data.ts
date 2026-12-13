@@ -545,8 +545,19 @@ export function createPocketBaseDataSource(pb: PocketBase): HaversackDataSource 
 
     async proposeChangeSet(input): Promise<McpChangeSetRecord> {
       const authId = pb.authStore.record?.id ?? null;
+      let householdId = '';
+      try {
+        const hhs = await pb.collection('households').getFullList({
+          sort: 'created',
+          requestKey: null,
+        });
+        householdId = hhs[0]?.id ?? '';
+      } catch {
+        householdId = '';
+      }
       const rec = await pb.collection('change_sets').create(
         {
+          ...(householdId ? { household: householdId } : {}),
           title: input.title.trim(),
           source: input.source ?? 'mcp',
           commands: input.commands,

@@ -11,6 +11,7 @@ import {
   type VisitVerdict,
 } from '@/engine';
 import { pb } from './pocketbase';
+import { requireActiveHouseholdId } from './pb-households';
 
 function mapCoordPair(lat: unknown, lng: unknown): { latitude: number | null; longitude: number | null } {
   const nLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : null;
@@ -26,6 +27,15 @@ function mapDestination(rec: RecordModel): Destination {
   const coords = mapCoordPair(rec.latitude, rec.longitude);
   return {
     id: rec.id,
+    household: typeof rec.household === 'string' && rec.household ? rec.household : undefined,
+    shared_editor_households: Array.isArray(rec.shared_editor_households)
+      ? rec.shared_editor_households.map(String)
+      : [],
+    shared_viewer_households: Array.isArray(rec.shared_viewer_households)
+      ? rec.shared_viewer_households.map(String)
+      : [],
+    shared_editors: Array.isArray(rec.shared_editors) ? rec.shared_editors.map(String) : [],
+    shared_viewers: Array.isArray(rec.shared_viewers) ? rec.shared_viewers.map(String) : [],
     name: String(rec.name ?? ''),
     latitude: coords.latitude,
     longitude: coords.longitude,
@@ -127,11 +137,25 @@ export async function createDestination(payload: Omit<Destination, 'id'>): Promi
   if (coordErr) throw new Error(coordErr);
 
   const rec = await pb.collection('destinations').create({
+    household: payload.household || requireActiveHouseholdId(),
     name,
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
     notes: payload.notes.trim(),
   });
+  return mapDestination(rec);
+}
+
+export async function updateDestinationSharing(
+  id: string,
+  sharing: {
+    shared_editor_households: string[];
+    shared_viewer_households: string[];
+    shared_editors: string[];
+    shared_viewers: string[];
+  },
+): Promise<Destination> {
+  const rec = await pb.collection('destinations').update(id, sharing, { requestKey: null });
   return mapDestination(rec);
 }
 

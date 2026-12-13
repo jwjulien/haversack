@@ -3,6 +3,7 @@ import {
   ClipboardList,
   Compass,
   GitPullRequest,
+  Home,
   Images,
   LogIn,
   LogOut,
@@ -15,6 +16,13 @@ import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid
 import { createOnlineStatus } from '@/lib/network';
 import { initOfflineRuntime } from '@/lib/offline-sync';
 import { countProposedChangeSets, subscribeChangeSets } from '@/lib/pb-change-sets';
+import {
+  activeHousehold,
+  activeHouseholdId,
+  loadMyHouseholds,
+  myHouseholds,
+  setActiveHouseholdId,
+} from '@/lib/pb-households';
 import { currentUser, isAuthenticated, signOut } from '@/lib/pocketbase';
 import {
   guardNavigation,
@@ -43,6 +51,7 @@ export function AppShell(props: RouteSectionProps) {
       setPendingChangesCount(0);
       return;
     }
+    void loadMyHouseholds().catch(() => {});
     const refreshCount = () => {
       void countProposedChangeSets().then((n) => setPendingChangesCount(n));
     };
@@ -126,6 +135,39 @@ export function AppShell(props: RouteSectionProps) {
         </nav>
 
         <div class="sidebar-footer">
+          <Show when={isAuthenticated() && myHouseholds().length > 1 && !sidebarCollapsed()}>
+            <div class="sidebar-household-switcher">
+              <Home size={16} aria-hidden="true" class="sidebar-household-icon" />
+              <select
+                aria-label="Active Household"
+                class="sidebar-household-select"
+                value={activeHouseholdId() ?? ''}
+                onChange={(e) => {
+                  const nextId = e.currentTarget.value;
+                  if (nextId && nextId !== activeHouseholdId()) {
+                    setActiveHouseholdId(nextId);
+                    window.location.reload();
+                  }
+                }}
+              >
+                <For each={myHouseholds()}>
+                  {(hh) => (
+                    <option value={hh.id} selected={hh.id === activeHouseholdId()}>
+                      {hh.name}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </div>
+          </Show>
+          <Show when={isAuthenticated() && myHouseholds().length === 1 && !sidebarCollapsed()}>
+            <div class="nav-link" title={activeHousehold()?.name ?? 'Household'}>
+              <Home size={16} aria-hidden="true" />
+              <span class="sidebar-footer-text muted" style={{ 'font-size': '0.82rem' }}>
+                {activeHousehold()?.name}
+              </span>
+            </div>
+          </Show>
           <div class="nav-link" title={isOnline() ? 'Online' : 'Offline'}>
             <span class="status-dot" classList={{ offline: !isOnline() }} aria-hidden="true" />
             <span class="sidebar-footer-text">{isOnline() ? 'Online' : 'Offline'}</span>

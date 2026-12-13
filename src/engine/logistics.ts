@@ -51,6 +51,7 @@ export type TransitStatus = 'planned' | 'booked' | 'completed' | 'cancelled';
 export interface Transit {
   id: string;
   trip: string;
+  household?: string | null;
   mode: TransitMode;
   title: string;
   status: TransitStatus;

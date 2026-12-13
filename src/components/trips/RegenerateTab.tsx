@@ -16,7 +16,7 @@ import {
   type TripEntry,
   type Visit,
 } from '@/engine';
-import { applyRegenerateDiff, updateTrip, type TripRecord } from '@/lib/pb-trips';
+import { applyRegenerateDiff, upsertTripListConfig, type TripRecord } from '@/lib/pb-trips';
 import { OrderFormFields } from './OrderFormFields';
 
 export interface RegenerateTabProps {
@@ -139,7 +139,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
     setBusy(true);
     try {
       const gen = generation();
-      await updateTrip(props.trip.id, {
+      await upsertTripListConfig(props.trip.id, {
         answers: gen.activeAnswers,
         setup: gen.setupId,
       });
@@ -157,7 +157,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
     setError(null);
     setBusy(true);
     try {
-      await updateTrip(props.trip.id, {
+      await upsertTripListConfig(props.trip.id, {
         answers: generation().activeAnswers,
         setup: generation().setupId,
       });
@@ -183,7 +183,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
     };
 
     try {
-      await updateTrip(props.trip.id, {
+      await upsertTripListConfig(props.trip.id, {
         answers: generation().activeAnswers,
         setup: generation().setupId,
       });

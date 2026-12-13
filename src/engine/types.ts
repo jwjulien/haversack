@@ -196,6 +196,7 @@ export interface GeneratedEntry {
 export interface TripEntry extends Omit<GeneratedEntry, 'item'> {
   id: string;
   trip: string;
+  household?: string;
   item: string | null;
   state: TripEntryState;
   added_late: boolean;

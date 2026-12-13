@@ -1,5 +1,5 @@
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, Pencil, RefreshCw, Trash2 } from 'lucide-solid';
+import { ArrowLeft, Calendar, Pencil, RefreshCw, Share2, Trash2 } from 'lucide-solid';
 import {
   For,
   Match,
@@ -22,6 +22,7 @@ import {
 } from '@/components/trips/ItineraryTab';
 import { OfflineTripControl } from '@/components/trips/OfflineTripControl';
 import { ReviewTab } from '@/components/trips/ReviewTab';
+import { TripSharingModal } from '@/components/trips/TripSharingModal';
 import {
   TRIP_LIST_SECTIONS,
   TripListsTab,
@@ -34,7 +35,11 @@ import {
   buildLodgingSplitExpenseDrafts,
   buildSpotExpenseDraft,
   buildTransitExpenseDraft,
+  canEditTrip,
+  canManageTripSharing,
   computeDerivedVariables,
+  isSharedTrip,
+  resolveTripRole,
   type ExpenseStatus,
   type Lodging,
   type Spot,
@@ -70,10 +75,12 @@ import {
 } from '@/lib/pb-journal';
 import { listLodgings, listTransits } from '@/lib/pb-logistics';
 import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
+import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import {
   addLateTripEntry,
   deleteTrip,
   getTrip,
+  getTripListConfig,
   listTripEntries,
   listTrips,
   subscribeToTripEntries,
@@ -168,7 +175,8 @@ async function fetchTripWorkspace(tripId: string) {
 
   try {
     const [
-      trip,
+      rawTrip,
+      listConfig,
       entries,
       catalogData,
       allTrips,
@@ -185,6 +193,7 @@ async function fetchTripWorkspace(tripId: string) {
       fileToken,
     ] = await Promise.all([
       getTrip(tripId),
+      getTripListConfig(tripId).catch(() => null),
       listTripEntries(tripId),
       fetchCatalogData(),
       listTrips(),
@@ -200,6 +209,13 @@ async function fetchTripWorkspace(tripId: string) {
       listExpenses().catch(() => []),
       getProtectedFileToken().catch(() => ''),
     ]);
+
+    // Merge the active household's private Order Form answers & setup onto the Trip view
+    const trip = listConfig
+      ? { ...rawTrip, answers: listConfig.answers, setup: listConfig.setup }
+      : rawTrip.household && activeHouseholdId() && rawTrip.household !== activeHouseholdId()
+        ? { ...rawTrip, answers: {}, setup: null }
+        : rawTrip;
 
     // Opportunistically keep any pinned offline snapshot fresh when viewing online
     void refreshOfflinePackSnapshotIfPinned(tripId, {
@@ -249,6 +265,7 @@ export function TripDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
+  const [showSharingModal, setShowSharingModal] = createSignal(false);
   const activeItinerarySection = createMemo<ItinerarySection>(() =>
     parseItinerarySection(searchParams.section, searchParams.tab),
   );
@@ -749,7 +766,14 @@ export function TripDetailPage() {
         </Show>
 
         <Show when={data()}>
-          {(loaded) => (
+          {(loaded) => {
+            const tripRole = () =>
+              resolveTripRole(loaded().trip, currentUser()?.id, myHouseholdIds());
+            const canEdit = () => canEditTrip(tripRole());
+            const canShare = () => canManageTripSharing(tripRole());
+            const shared = () => isSharedTrip(loaded().trip, activeHouseholdId());
+
+            return (
             <>
               <header class="page-header">
                 <div>
@@ -758,6 +782,11 @@ export function TripDetailPage() {
                     <span class="badge" style={{ 'margin-bottom': 0 }}>
                       {loaded().trip.status}
                     </span>
+                    <Show when={shared()}>
+                      <span class="pill">
+                        Shared{tripRole() === 'viewer' ? ' · View Only' : tripRole() === 'editor' ? ' · Editor' : ''}
+                      </span>
+                    </Show>
                     <Show when={setupName()}>
                       {(sName) => <span class="pill pill-warm">Setup: {sName()}</span>}
                     </Show>
@@ -788,6 +817,17 @@ export function TripDetailPage() {
                     photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
                     documentCount={loaded().documents.length}
                   />
+                  <Show when={canShare()}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      disabled={!isOnline()}
+                      onClick={() => setShowSharingModal(true)}
+                    >
+                      <Share2 size={15} />
+                      Share
+                    </button>
+                  </Show>
                   <button
                     type="button"
                     class="btn btn-sm"
@@ -797,19 +837,31 @@ export function TripDetailPage() {
                     <RefreshCw size={15} />
                     Sync
                   </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    disabled={!isOnline()}
-                    onClick={() =>
-                      editingDetails() ? setEditingDetails(false) : openEditDetails()
-                    }
-                  >
-                    <Pencil size={15} />
-                    {editingDetails() ? 'Close' : 'Edit'}
-                  </button>
+                  <Show when={canEdit()}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      disabled={!isOnline()}
+                      onClick={() =>
+                        editingDetails() ? setEditingDetails(false) : openEditDetails()
+                      }
+                    >
+                      <Pencil size={15} />
+                      {editingDetails() ? 'Close' : 'Edit'}
+                    </button>
+                  </Show>
                 </div>
               </header>
+
+              <Show when={showSharingModal() && canShare()}>
+                <TripSharingModal
+                  trip={loaded().trip}
+                  onClose={() => setShowSharingModal(false)}
+                  onSaved={async () => {
+                    await refetch();
+                  }}
+                />
+              </Show>
 
               <Show when={actionError()}>
                 {(msg) => (
@@ -1111,7 +1163,8 @@ export function TripDetailPage() {
                 </Match>
               </Switch>
             </>
-          )}
+            );
+          }}
         </Show>
       </section>
     );

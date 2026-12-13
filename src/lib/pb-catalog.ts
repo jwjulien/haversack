@@ -38,6 +38,7 @@ import {
   type Spot,
 } from '@/engine';
 import { currentUser, pb } from './pocketbase';
+import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 
 export interface HouseholdUser {
   id: string;
@@ -249,15 +250,18 @@ export async function fetchCatalogData(): Promise<{
   snapshot: CatalogSnapshot;
   users: HouseholdUser[];
 }> {
+  const hhId = activeHouseholdId();
+  const hhFilter = hhId ? { filter: `household = "${hhId}"` } : {};
+
   const [setups, locations, items, itemLocations, modules, questions, rules, users, destinations] =
     await Promise.all([
-      pb.collection('setups').getFullList({ sort: 'name' }),
-      pb.collection('locations').getFullList({ sort: 'sort_order,name' }),
-      pb.collection('items').getFullList({ sort: 'name' }),
-      pb.collection('item_locations').getFullList(),
-      pb.collection('modules').getFullList({ sort: 'name' }),
-      pb.collection('questions').getFullList({ sort: 'order,key' }),
-      pb.collection('rules').getFullList({ sort: 'sort_order,created' }),
+      pb.collection('setups').getFullList({ sort: 'name', ...hhFilter }),
+      pb.collection('locations').getFullList({ sort: 'sort_order,name', ...hhFilter }),
+      pb.collection('items').getFullList({ sort: 'name', ...hhFilter }),
+      pb.collection('item_locations').getFullList({ ...hhFilter }),
+      pb.collection('modules').getFullList({ sort: 'name', ...hhFilter }),
+      pb.collection('questions').getFullList({ sort: 'order,key', ...hhFilter }),
+      pb.collection('rules').getFullList({ sort: 'sort_order,created', ...hhFilter }),
       pb.collection('users').getFullList({ sort: 'name,email' }),
       pb
         .collection('destinations')
@@ -307,6 +311,7 @@ async function upsertItemLocation(payload: ItemLocationSetPayload): Promise<Item
   }
 
   const body = {
+    household: requireActiveHouseholdId(),
     item: payload.item,
     setup: payload.setup,
     target_location: payload.target.kind === 'location' ? payload.target.id : '',
@@ -325,6 +330,7 @@ async function upsertItemLocation(payload: ItemLocationSetPayload): Promise<Item
 export const pbCatalogGateway: CatalogGateway = {
   async createSetup(payload: SetupCreatePayload): Promise<Setup> {
     const rec = await pb.collection('setups').create({
+      household: requireActiveHouseholdId(),
       name: payload.name.trim(),
       description: payload.description?.trim() ?? '',
     });
@@ -345,6 +351,7 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async createLocation(payload: LocationCreatePayload): Promise<Location> {
     const rec = await pb.collection('locations').create({
+      household: requireActiveHouseholdId(),
       name: payload.name.trim(),
       parent: payload.parent ?? '',
       sort_order: payload.sort_order ?? 0,
@@ -366,7 +373,10 @@ export const pbCatalogGateway: CatalogGateway = {
   },
 
   async createItem(payload: ItemCreatePayload): Promise<Item> {
-    const rec = await pb.collection('items').create(serializeItemPayload(payload));
+    const rec = await pb.collection('items').create({
+      household: requireActiveHouseholdId(),
+      ...serializeItemPayload(payload),
+    });
     if (payload.kind === 'pack' && payload.setup_locations) {
       for (const [setupId, target] of Object.entries(payload.setup_locations)) {
         if (target) {
@@ -395,6 +405,7 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async createModule(payload: ModuleCreatePayload): Promise<Module> {
     const rec = await pb.collection('modules').create({
+      household: requireActiveHouseholdId(),
       name: payload.name.trim(),
       description: payload.description?.trim() ?? '',
       items: payload.items ?? [],
@@ -417,6 +428,7 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async createQuestion(payload: QuestionCreatePayload): Promise<Question> {
     const rec = await pb.collection('questions').create({
+      household: requireActiveHouseholdId(),
       key: payload.key.trim(),
       label: payload.label.trim(),
       type: payload.type,
@@ -451,6 +463,7 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async createRule(payload: RuleCreatePayload): Promise<Rule> {
     const rec = await pb.collection('rules').create({
+      household: requireActiveHouseholdId(),
       name: payload.name?.trim() ?? '',
       when: payload.when ?? null,
       include_module: payload.include_module ?? '',
@@ -482,7 +495,9 @@ export const pbCatalogGateway: CatalogGateway = {
   },
 
   async createDestination(payload: DestinationCreatePayload): Promise<Destination> {
+    const household = requireActiveHouseholdId();
     const rec = await pb.collection('destinations').create({
+      household,
       name: payload.name.trim(),
       latitude: payload.latitude ?? null,
       longitude: payload.longitude ?? null,
@@ -490,6 +505,7 @@ export const pbCatalogGateway: CatalogGateway = {
     });
     return {
       id: rec.id,
+      household: String(rec.household ?? household),
       name: String(rec.name ?? ''),
       latitude: typeof rec.latitude === 'number' ? rec.latitude : null,
       longitude: typeof rec.longitude === 'number' ? rec.longitude : null,
@@ -571,8 +587,11 @@ export const pbCatalogGateway: CatalogGateway = {
             snapshot,
           );
 
+    const household = requireActiveHouseholdId();
     const tripRec = await pb.collection('trips').create(
       {
+        household,
+        owners: me ? [me] : members,
         name: payload.name.trim(),
         start: start ?? '',
         end: end ?? '',
@@ -588,12 +607,26 @@ export const pbCatalogGateway: CatalogGateway = {
       { requestKey: null },
     );
 
+    await pb
+      .collection('trip_list_configs')
+      .create(
+        {
+          trip: tripRec.id,
+          household,
+          answers,
+          setup: generated?.setupId ?? payload.setup ?? '',
+        },
+        { requestKey: null },
+      )
+      .catch(() => {});
+
     if (generated && generated.entries.length > 0) {
       try {
         for (const entry of generated.entries) {
           await pb.collection('trip_entries').create(
             {
               trip: tripRec.id,
+              household,
               item: entry.item ?? '',
               name: entry.name,
               kind: entry.kind,

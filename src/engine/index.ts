@@ -19,3 +19,4 @@ export * from './itinerary';
 export * from './suggestions';
 export * from './documents';
 export * from './offline';
+export * from './permissions';

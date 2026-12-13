@@ -3375,3 +3375,81 @@ input:focus-visible {
     height: min(72vh, calc(100vh - 135px));
   }
 }
+
+/* ── Households & Sharing Modals ──────────────────────────────────────────── */
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.modal-card {
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.45);
+}
+
+.callout-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.sidebar-household-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+}
+
+.sidebar-household-switcher:focus-within {
+  border-color: var(--accent-primary);
+}
+
+.sidebar-household-icon {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.sidebar-household-select {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+}
+
+.sidebar-household-select option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}

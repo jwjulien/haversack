@@ -8,6 +8,7 @@ import {
 } from '@/commands';
 import type { GenerationCatalog } from '@/engine';
 import { pbCatalogGateway } from './pb-catalog';
+import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 import { currentUser, pb } from './pocketbase';
 
 export interface ChangeSetRecord extends ChangeSet {
@@ -34,9 +35,13 @@ function mapChangeSet(rec: Record<string, unknown>): ChangeSetRecord {
 
 export async function listChangeSets(status?: ChangeSetStatus): Promise<ChangeSetRecord[]> {
   try {
+    const hhId = activeHouseholdId();
+    const filters: string[] = [];
+    if (hhId) filters.push(`household = "${hhId}"`);
+    if (status) filters.push(`status = "${status}"`);
     const records = await pb.collection('change_sets').getFullList({
       sort: '-created',
-      filter: status ? `status = "${status}"` : undefined,
+      filter: filters.length > 0 ? filters.join(' && ') : undefined,
       requestKey: null,
     });
     return records.map((r) => mapChangeSet(r as Record<string, unknown>));
@@ -48,8 +53,12 @@ export async function listChangeSets(status?: ChangeSetStatus): Promise<ChangeSe
 
 export async function countProposedChangeSets(): Promise<number> {
   try {
+    const hhId = activeHouseholdId();
+    const filter = hhId
+      ? `household = "${hhId}" && status = "proposed"`
+      : 'status = "proposed"';
     const page = await pb.collection('change_sets').getList(1, 1, {
-      filter: 'status = "proposed"',
+      filter,
       requestKey: null,
     });
     return page.totalItems;
@@ -69,6 +78,7 @@ export async function createChangeSetRecord(input: {
   const status = input.status ?? 'proposed';
   const rec = await pb.collection('change_sets').create(
     {
+      household: requireActiveHouseholdId(),
       title: input.title.trim(),
       source: input.source,
       commands: input.commands,

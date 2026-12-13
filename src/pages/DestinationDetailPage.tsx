@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-solid';
@@ -27,10 +28,15 @@ import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationSpotsMap } from '@/components/maps/DestinationSpotsMap';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import { DestinationSharingModal } from '@/components/places/DestinationSharingModal';
 import {
   buildDestinationSpotPins,
+  canEditDestination,
+  canManageDestinationSharing,
   formatRelativeDate,
+  isSharedDestination,
   parseCoordinatePair,
+  resolveDestinationRole,
   suggestAttributeKeys,
   suggestAttributeValues,
   type EstimatedCostUnit,
@@ -38,6 +44,8 @@ import {
   type SpotCategory,
   type SpotStance,
 } from '@/engine';
+import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
+import { currentUser } from '@/lib/pocketbase';
 import { focusField } from '@/lib/focus';
 import { listOfflinePlacesData } from '@/lib/offline-packs';
 import { getProtectedFileToken, listTripPhotos } from '@/lib/pb-journal';
@@ -100,6 +108,7 @@ export function DestinationDetailPage() {
   const [data, { refetch }] = createResource(fetchDestinationDetailData);
 
   const [highlightedSpotId, setHighlightedSpotId] = createSignal<string | null>(null);
+  const [showSharingModal, setShowSharingModal] = createSignal(false);
 
   // Edit Destination form
   const [editingDest, setEditingDest] = createSignal(false);
@@ -740,11 +749,25 @@ export function DestinationDetailPage() {
       </Show>
 
       <Show when={destination()}>
-        {(dest) => (
+        {(dest) => {
+          const destRole = () =>
+            resolveDestinationRole(dest(), currentUser()?.id, myHouseholdIds());
+          const canEditDest = () => canEditDestination(destRole());
+          const canShareDest = () => canManageDestinationSharing(destRole());
+          const sharedDest = () => isSharedDestination(dest(), activeHouseholdId());
+
+          return (
           <div class="tab-panel">
             <header class="page-header" style={{ 'margin-bottom': 0 }}>
               <div>
-                <h1 class="page-title">{dest().name}</h1>
+                <div class="list-row-title-line">
+                  <h1 class="page-title">{dest().name}</h1>
+                  <Show when={sharedDest()}>
+                    <span class="pill">
+                      Shared{destRole() === 'viewer' ? ' · View Only' : destRole() === 'editor' ? ' · Editor' : ''}
+                    </span>
+                  </Show>
+                </div>
                 <Show when={dest().latitude !== null && dest().longitude !== null}>
                   <p class="page-subtitle">
                     {dest().latitude}, {dest().longitude}
@@ -752,6 +775,16 @@ export function DestinationDetailPage() {
                 </Show>
               </div>
               <div class="header-actions">
+                <Show when={canShareDest()}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => setShowSharingModal(true)}
+                  >
+                    <Share2 size={15} />
+                    Share
+                  </button>
+                </Show>
                 <button
                   type="button"
                   class="btn btn-sm"
@@ -761,16 +794,28 @@ export function DestinationDetailPage() {
                   <RefreshCw size={15} />
                   Refresh
                 </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  onClick={() => (editingDest() ? guardNavigation(closeEditDest) : openEditDest())}
-                >
-                  <Pencil size={15} />
-                  {editingDest() ? 'Close' : 'Edit'}
-                </button>
+                <Show when={canEditDest()}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => (editingDest() ? guardNavigation(closeEditDest) : openEditDest())}
+                  >
+                    <Pencil size={15} />
+                    {editingDest() ? 'Close' : 'Edit'}
+                  </button>
+                </Show>
               </div>
             </header>
+
+            <Show when={showSharingModal() && canShareDest()}>
+              <DestinationSharingModal
+                destination={dest()}
+                onClose={() => setShowSharingModal(false)}
+                onSaved={async () => {
+                  await refetch();
+                }}
+              />
+            </Show>
 
             <Show when={error()}>
               {(msg) => (
@@ -1114,7 +1159,8 @@ export function DestinationDetailPage() {
               </Show>
             </div>
           </div>
-        )}
+          );
+        }}
       </Show>
     </section>
   );

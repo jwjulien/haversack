@@ -17,6 +17,11 @@ export type VisitVerdict = 'repeat' | 'once' | 'skip_next_time';
 
 export interface Destination {
   id: string;
+  household?: string;
+  shared_editor_households?: string[];
+  shared_viewer_households?: string[];
+  shared_editors?: string[];
+  shared_viewers?: string[];
   name: string;
   latitude: number | null;
   longitude: number | null;

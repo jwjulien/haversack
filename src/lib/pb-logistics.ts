@@ -118,6 +118,7 @@ function mapTransit(rec: RecordModel): Transit {
   return {
     id: rec.id,
     trip: String(rec.trip ?? ''),
+    household: typeof rec.household === 'string' && rec.household ? rec.household : null,
     mode: (TRANSIT_MODES.includes(rec.mode as TransitMode) ? rec.mode : 'drive') as TransitMode,
     title: String(rec.title ?? ''),
     status: (TRANSIT_STATUSES.includes(rec.status as TransitStatus)
@@ -279,6 +280,7 @@ export async function createTransit(payload: Omit<Transit, 'id'>): Promise<Trans
   const rec = await pb.collection('transits').create(
     {
       trip: payload.trip,
+      household: payload.household ?? '',
       mode: payload.mode,
       title,
       status: payload.status,
@@ -329,6 +331,7 @@ export async function updateTransit(
   }
 
   const body: Record<string, unknown> = {};
+  if (patch.household !== undefined) body.household = patch.household ?? '';
   if (patch.mode !== undefined) body.mode = patch.mode;
   if (patch.title !== undefined) {
     const trimmed = patch.title.trim();

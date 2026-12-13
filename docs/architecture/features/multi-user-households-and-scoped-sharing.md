@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: f3f58d6f-5d6a-4fce-955d-5c0f6c4fc9e3
 modified_by: jared
-modified_on: "2026-12-13T15:40:00-05:00"
+modified_on: "2026-12-13T16:48:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Multi-User Households and Scoped Sharing
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

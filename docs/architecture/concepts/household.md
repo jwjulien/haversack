@@ -3,8 +3,8 @@ created_by: jared
 created_on: "2026-12-13T12:18:00-05:00"
 id: d4467334-0af4-40f9-a930-b4d4307e0ea2
 modified_by: jared
-modified_on: "2026-12-13T15:40:00-05:00"
-status: draft
+modified_on: "2026-12-13T16:48:00-05:00"
+status: completed
 title: Household
 ---
 

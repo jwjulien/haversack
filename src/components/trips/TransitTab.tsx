@@ -38,6 +38,7 @@ import {
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { createTransit, deleteTransit, updateTransit } from '@/lib/pb-logistics';
+import { activeHousehold, activeHouseholdId } from '@/lib/pb-households';
 import type { TripRecord } from '@/lib/pb-trips';
 import {
   createFormDirtyTracker,
@@ -113,6 +114,7 @@ export function TransitTab(props: TransitTabProps) {
   const [showTransitForm, setShowTransitForm] = createSignal(false);
   const [editingTransitId, setEditingTransitId] = createSignal<string | null>(null);
   const [tMode, setTMode] = createSignal<TransitMode>('flight');
+  const [tHousehold, setTHousehold] = createSignal<string>('');
   const [tTitle, setTTitle] = createSignal('');
   const [tStatus, setTStatus] = createSignal<TransitStatus>('planned');
   const [tDepDate, setTDepDate] = createSignal('');
@@ -196,6 +198,7 @@ export function TransitTab(props: TransitTabProps) {
     guardNavigation(() => {
       setEditingTransitId(null);
       setTMode(prefill?.mode ?? 'flight');
+      setTHousehold('');
       setTTitle(prefill?.title ?? '');
       setTStatus('planned');
       setTDepDate(prefill?.departure_date ?? props.trip.start ?? '');
@@ -234,6 +237,7 @@ export function TransitTab(props: TransitTabProps) {
     guardNavigation(() => {
       setEditingTransitId(t.id);
       setTMode(t.mode);
+      setTHousehold(t.household ?? '');
       setTTitle(t.title);
       setTStatus(t.status);
       setTDepDate(t.departure_date ?? '');
@@ -312,6 +316,7 @@ export function TransitTab(props: TransitTabProps) {
     try {
       const id = editingTransitId();
       const payload = {
+        household: tHousehold() || null,
         mode: tMode(),
         title: tTitle().trim(),
         status: tStatus(),
@@ -609,7 +614,34 @@ export function TransitTab(props: TransitTabProps) {
 
             <div class="editor-grid">
               <div class="field">
-                <label for="t-orig-coords">Origin Coords (optional "lat, lng")</label>
+                <div class="row-between">
+                  <label for="t-orig-coords">Origin Coords (optional "lat, lng")</label>
+                  <Show
+                    when={
+                      activeHousehold()?.home_latitude !== null &&
+                      activeHousehold()?.home_latitude !== undefined &&
+                      activeHousehold()?.home_longitude !== null &&
+                      activeHousehold()?.home_longitude !== undefined
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      style={{ padding: '2px 8px', 'font-size': '0.75rem' }}
+                      onClick={() => {
+                        const hh = activeHousehold();
+                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
+                          if (!tOriginName().trim()) setTOriginName(hh.home_label || 'Home');
+                          setTOriginCoords(
+                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
+                          );
+                        }
+                      }}
+                    >
+                      Use Home
+                    </button>
+                  </Show>
+                </div>
                 <input
                   id="t-orig-coords"
                   type="text"
@@ -619,7 +651,52 @@ export function TransitTab(props: TransitTabProps) {
                 />
               </div>
               <div class="field">
-                <label for="t-dest-coords">Destination Coords (optional "lat, lng")</label>
+                <label for="t-household">Applies To</label>
+                <select
+                  id="t-household"
+                  class="select-input"
+                  value={tHousehold()}
+                  onChange={(e) => setTHousehold(e.currentTarget.value)}
+                >
+                  <option value="">All Trip Members (Shared)</option>
+                  <Show when={activeHouseholdId()}>
+                    {(hhId) => (
+                      <option value={hhId()}>
+                        {activeHousehold()?.name ?? 'My Household'} only
+                      </option>
+                    )}
+                  </Show>
+                </select>
+              </div>
+              <div class="field">
+                <div class="row-between">
+                  <label for="t-dest-coords">Destination Coords (optional "lat, lng")</label>
+                  <Show
+                    when={
+                      activeHousehold()?.home_latitude !== null &&
+                      activeHousehold()?.home_latitude !== undefined &&
+                      activeHousehold()?.home_longitude !== null &&
+                      activeHousehold()?.home_longitude !== undefined
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      style={{ padding: '2px 8px', 'font-size': '0.75rem' }}
+                      onClick={() => {
+                        const hh = activeHousehold();
+                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
+                          if (!tDestName().trim()) setTDestName(hh.home_label || 'Home');
+                          setTDestCoords(
+                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
+                          );
+                        }
+                      }}
+                    >
+                      Use Home
+                    </button>
+                  </Show>
+                </div>
                 <input
                   id="t-dest-coords"
                   type="text"

@@ -1,5 +1,6 @@
 import { CheckCircle2, ExternalLink, FolderOpen, Upload } from 'lucide-solid';
 import { For, Show, createEffect, createMemo, createResource, createSignal } from 'solid-js';
+import { HouseholdSettingsCard } from '@/components/HouseholdSettingsCard';
 import {
   buildLegacyImportPlan,
   parsePhpMyAdminPlacesJson,
@@ -174,6 +175,8 @@ export function SettingsPage() {
       </header>
 
       <div class="tab-panel">
+        <HouseholdSettingsCard />
+
         <div class="card editor-card">
           <h2 class="card-title">Account &amp; Backend</h2>
           <p class="card-body">
