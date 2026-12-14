@@ -11,6 +11,14 @@ import { pbCatalogGateway } from './pb-catalog';
 import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 import { currentUser, pb } from './pocketbase';
 
+const CHANGE_SETS_CHANGED_EVENT = 'haversack:change-sets-changed';
+
+export function notifyChangeSetsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CHANGE_SETS_CHANGED_EVENT));
+  }
+}
+
 export interface ChangeSetRecord extends ChangeSet {
   id: string;
   created: string;
@@ -88,6 +96,7 @@ export async function createChangeSetRecord(input: {
     },
     { requestKey: null },
   );
+  notifyChangeSetsChanged();
   return mapChangeSet(rec as Record<string, unknown>);
 }
 
@@ -148,6 +157,7 @@ export async function applyChangeSetRecord(
     { requestKey: null },
   );
 
+  notifyChangeSetsChanged();
   return {
     record: mapChangeSet(updatedRaw as Record<string, unknown>),
     appliedCommands,
@@ -174,6 +184,7 @@ export async function discardChangeSetRecord(id: string): Promise<ChangeSetRecor
     { requestKey: null },
   );
 
+  notifyChangeSetsChanged();
   return mapChangeSet(updatedRaw as Record<string, unknown>);
 }
 
@@ -203,11 +214,14 @@ export function subscribeChangeSets(onChange: () => void): () => void {
     });
 
   const onOnline = () => schedule();
+  const onLocalChange = () => schedule();
   window.addEventListener('online', onOnline);
+  window.addEventListener(CHANGE_SETS_CHANGED_EVENT, onLocalChange);
 
   return () => {
     disposed = true;
     window.removeEventListener('online', onOnline);
+    window.removeEventListener(CHANGE_SETS_CHANGED_EVENT, onLocalChange);
     if (timer !== null) clearTimeout(timer);
     if (unsub) void unsub().catch(() => {});
   };

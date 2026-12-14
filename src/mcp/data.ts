@@ -94,6 +94,13 @@ export interface HaversackDataSource {
     commands: CatalogCommand[];
     source?: ChangeSetSource;
   }): Promise<McpChangeSetRecord>;
+  updateChangeSet?(
+    id: string,
+    input: {
+      title: string;
+      commands: CatalogCommand[];
+    },
+  ): Promise<McpChangeSetRecord>;
 }
 
 function asString(v: unknown, fallback = ''): string {
@@ -431,7 +438,10 @@ async function safeList(
   }
 }
 
-export function createPocketBaseDataSource(pb: PocketBase): HaversackDataSource {
+export function createPocketBaseDataSource(
+  pb: PocketBase,
+  options?: { householdId?: string | null },
+): HaversackDataSource {
   return {
     async getCatalogSnapshot(): Promise<CatalogSnapshot> {
       const [setups, locations, items, itemLocations, modules, questions, rules, destinations] =
@@ -536,24 +546,33 @@ export function createPocketBaseDataSource(pb: PocketBase): HaversackDataSource 
     },
 
     async listChangeSets(status?: ChangeSetStatus): Promise<McpChangeSetRecord[]> {
+      const filters: string[] = [];
+      if (options?.householdId) {
+        filters.push(`household = "${options.householdId.replace(/"/g, '\\"')}"`);
+      }
+      if (status) {
+        filters.push(`status = "${status}"`);
+      }
       const rows = await safeList(pb, 'change_sets', {
         sort: '-created',
-        filter: status ? `status = "${status}"` : undefined,
+        filter: filters.length > 0 ? filters.join(' && ') : undefined,
       });
       return rows.map(mapChangeSet);
     },
 
     async proposeChangeSet(input): Promise<McpChangeSetRecord> {
       const authId = pb.authStore.record?.id ?? null;
-      let householdId = '';
-      try {
-        const hhs = await pb.collection('households').getFullList({
-          sort: 'created',
-          requestKey: null,
-        });
-        householdId = hhs[0]?.id ?? '';
-      } catch {
-        householdId = '';
+      let householdId = options?.householdId?.trim() ?? '';
+      if (!householdId) {
+        try {
+          const hhs = await pb.collection('households').getFullList({
+            sort: 'created',
+            requestKey: null,
+          });
+          householdId = hhs[0]?.id ?? '';
+        } catch {
+          householdId = '';
+        }
       }
       const rec = await pb.collection('change_sets').create(
         {
@@ -564,6 +583,24 @@ export function createPocketBaseDataSource(pb: PocketBase): HaversackDataSource 
           status: 'proposed',
           created_by: authId,
           applied_by: null,
+        },
+        { requestKey: null },
+      );
+      return mapChangeSet(rec);
+    },
+
+    async updateChangeSet(id, input): Promise<McpChangeSetRecord> {
+      const existing = await pb.collection('change_sets').getOne(id, { requestKey: null });
+      if (String(existing.status ?? '') !== 'proposed') {
+        throw new Error(
+          `Change set "${id}" is already ${String(existing.status ?? 'closed')} and cannot be modified.`,
+        );
+      }
+      const rec = await pb.collection('change_sets').update(
+        id,
+        {
+          title: input.title.trim(),
+          commands: input.commands,
         },
         { requestKey: null },
       );

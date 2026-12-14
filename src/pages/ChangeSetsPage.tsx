@@ -25,6 +25,7 @@ import {
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import type { GenerationCatalog } from '@/engine';
 import { createOnlineStatus } from '@/lib/network';
+import { activeHouseholdId } from '@/lib/pb-households';
 import {
   fetchCatalogData,
   subscribeToCatalog,
@@ -61,7 +62,7 @@ async function fetchWorkspace(): Promise<ChangeSetsWorkspace> {
 
 export function ChangeSetsPage() {
   const isOnline = createOnlineStatus();
-  const [workspace, { refetch }] = createResource(fetchWorkspace);
+  const [workspace, { refetch }] = createResource(activeHouseholdId, () => fetchWorkspace());
   const [filter, setFilter] = createSignal<FilterTab>('proposed');
   const [selectedBySet, setSelectedBySet] = createSignal<Record<string, Set<number>>>({});
   const [expandedDetails, setExpandedDetails] = createSignal<Set<string>>(new Set());

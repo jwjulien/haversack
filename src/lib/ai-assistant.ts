@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { createPocketBaseDataSource, type HaversackDataSource } from '@/mcp/data';
+import {
+  createPocketBaseDataSource,
+  type HaversackDataSource,
+  type McpChangeSetRecord,
+} from '@/mcp/data';
 import { createHaversackMcpTools, type HaversackMcpTool } from '@/mcp/tools';
 import {
   callGeminiProxy,
@@ -7,6 +11,8 @@ import {
   type AiToolTrace,
   type ProposedChangeSetRef,
 } from './pb-ai';
+import { notifyChangeSetsChanged } from './pb-change-sets';
+import { activeHouseholdId } from './pb-households';
 import { pb } from './pocketbase';
 
 export interface GeminiFunctionDeclaration {
@@ -168,7 +174,10 @@ export function extractPageContext(pathname: string): AssistantPageContext {
   };
 }
 
-function buildSystemInstruction(ctx?: AssistantPageContext): string {
+function buildSystemInstruction(
+  ctx?: AssistantPageContext,
+  openChangeSet?: McpChangeSetRecord | null,
+): string {
   const lines = [
     'You are the Haversack AI Planning Assistant for a personal travel-planning and packing-list app.',
     'Use the provided tools to inspect the user’s real catalog, modules, rules, order-form questions, destinations, spots, trips, itineraries, and past review findings before answering.',
@@ -177,6 +186,16 @@ function buildSystemInstruction(ctx?: AssistantPageContext): string {
     'When chaining new entities in a single Change Set (e.g. a new item added to a module, or a new destination linked to a new spot and trip), use `$tempId` strings (like `"$item_1"` or `"$dest_1"`).',
     'Keep responses concise, practical, and formatted in clean Markdown.',
   ];
+
+  if (openChangeSet) {
+    lines.push(
+      `OPEN PLAN IN THIS CONVERSATION: There is already a pending (proposed) Change Set with id "${openChangeSet.id}" titled "${openChangeSet.title}".`,
+      'When the user asks to tweak, add to, or revise the plan, MODIFY this open Change Set in-place by calling `propose_change_set` with `change_set_id: "' +
+        openChangeSet.id +
+        '"` and the COMPLETE revised `commands` array (keep unchanged commands and apply the requested edits). Do NOT create a duplicate plan.',
+      `Current commands in "${openChangeSet.id}": ${JSON.stringify(openChangeSet.commands)}`,
+    );
+  }
 
   if (ctx?.tripId) {
     lines.push(
@@ -189,6 +208,16 @@ function buildSystemInstruction(ctx?: AssistantPageContext): string {
   }
 
   return lines.join('\n');
+}
+
+function findLatestProposedChangeSetId(history: AiChatMessage[]): string | null {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const list = history[i].proposedChangeSets;
+    if (list && list.length > 0) {
+      return list[list.length - 1].id;
+    }
+  }
+  return null;
 }
 
 function toGeminiHistory(messages: AiChatMessage[]): GeminiContent[] {
@@ -209,9 +238,26 @@ export async function runAssistantTurn(options: {
   generateFn?: GeminiGenerateFn;
   onToolActivity?: (trace: AiToolTrace) => void;
 }): Promise<AssistantTurnResult> {
-  const ds = options.dataSource ?? createPocketBaseDataSource(pb);
+  const ds =
+    options.dataSource ?? createPocketBaseDataSource(pb, { householdId: activeHouseholdId() });
   const generateFn = options.generateFn ?? callGeminiProxy;
-  const tools = createHaversackMcpTools(ds, { defaultSource: 'ai_assistant' });
+
+  // Check if this conversation already has an open (still `proposed`) Change Set to edit in-place.
+  let openChangeSet: McpChangeSetRecord | null = null;
+  const latestChangeSetId = findLatestProposedChangeSetId(options.history);
+  if (latestChangeSetId) {
+    try {
+      const proposed = await ds.listChangeSets('proposed');
+      openChangeSet = proposed.find((cs) => cs.id === latestChangeSetId) ?? null;
+    } catch {
+      openChangeSet = null;
+    }
+  }
+
+  const tools = createHaversackMcpTools(ds, {
+    defaultSource: 'ai_assistant',
+    activeProposedChangeSetId: openChangeSet?.id ?? null,
+  });
   const toolByName = new Map(tools.map((t) => [t.name, t]));
   const functionDeclarations = buildGeminiToolDeclarations(tools);
 
@@ -227,7 +273,7 @@ export async function runAssistantTurn(options: {
     const rawResp = (await generateFn({
       model: options.model,
       systemInstruction: {
-        parts: [{ text: buildSystemInstruction(options.pageContext) }],
+        parts: [{ text: buildSystemInstruction(options.pageContext, openChangeSet) }],
       },
       contents,
       tools: [{ functionDeclarations }],
@@ -302,6 +348,7 @@ export async function runAssistantTurn(options: {
           typeof parsed.id === 'string' &&
           typeof parsed.title === 'string'
         ) {
+          notifyChangeSetsChanged();
           proposedChangeSets.push({
             id: parsed.id,
             title: parsed.title,

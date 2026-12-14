@@ -56,9 +56,10 @@ const commandSchema = z.object({
 
 export function createHaversackMcpTools(
   ds: HaversackDataSource,
-  options?: { defaultSource?: ChangeSetSource },
+  options?: { defaultSource?: ChangeSetSource; activeProposedChangeSetId?: string | null },
 ): HaversackMcpTool<any>[] {
   const defaultSource: ChangeSetSource = options?.defaultSource ?? 'mcp';
+  let currentProposedChangeSetId: string | null = options?.activeProposedChangeSetId ?? null;
   return [
     // 1. search_catalog
     {
@@ -638,15 +639,25 @@ export function createHaversackMcpTools(
     {
       name: 'propose_change_set',
       description:
-        'Validate and create a PROPOSED Change Set for user review in Haversack (/changes). Supports catalog/module/rule/question commands as well as destination.create, spot.create, and trip.create (with $tempId chaining). Never mutates live data directly.',
+        'Validate and create or update a PROPOSED Change Set for user review in Haversack (/changes). Supports catalog/module/rule/question commands as well as destination.create, spot.create, and trip.create (with $tempId chaining). Pass change_set_id (or rely on the open conversation plan) to modify an existing proposed Change Set in-place instead of creating a duplicate. Never mutates live data directly.',
       inputSchema: {
+        change_set_id: z
+          .string()
+          .optional()
+          .describe(
+            'Optional ID of an existing proposed Change Set to update in-place with the revised title and full command list.',
+          ),
         title: z.string().min(1).max(200).describe('Short human-readable title for the proposal.'),
         commands: z
           .array(commandSchema)
           .min(1)
           .describe('Ordered list of typed Haversack commands with { type, payload, summary }.'),
       },
-      handler: async (args: { title: string; commands: Array<{ type: string; payload: Record<string, unknown>; summary: string }> }) => {
+      handler: async (args: {
+        change_set_id?: string;
+        title: string;
+        commands: Array<{ type: string; payload: Record<string, unknown>; summary: string }>;
+      }) => {
         const snap = await ds.getCatalogSnapshot();
         const commands = args.commands as unknown as CatalogCommand[];
         const candidate: ChangeSet = {
@@ -664,9 +675,33 @@ export function createHaversackMcpTools(
             message,
           }));
           return errText(
-            dryRun.bundleError ?? 'Change set failed validation and was NOT created.',
+            dryRun.bundleError ?? 'Change set failed validation and was NOT saved.',
             { errors },
           );
+        }
+
+        const targetId = args.change_set_id?.trim() || currentProposedChangeSetId || null;
+        if (targetId && ds.updateChangeSet) {
+          try {
+            const updated = await ds.updateChangeSet(targetId, {
+              title: candidate.title,
+              commands,
+            });
+            currentProposedChangeSetId = updated.id;
+            return okJson({
+              id: updated.id,
+              title: updated.title,
+              status: updated.status,
+              source: updated.source,
+              command_count: updated.commands.length,
+              updated: true,
+              message:
+                'Updated the existing open Proposed Change Set in-place. Ask the user to review and approve it on the Changes page (/changes) in Haversack.',
+            });
+          } catch {
+            // If the previous change set was already applied/discarded/deleted, fall through to create a fresh one.
+            currentProposedChangeSetId = null;
+          }
         }
 
         const created = await ds.proposeChangeSet({
@@ -674,6 +709,7 @@ export function createHaversackMcpTools(
           commands,
           source: defaultSource,
         });
+        currentProposedChangeSetId = created.id;
 
         return okJson({
           id: created.id,
@@ -681,6 +717,7 @@ export function createHaversackMcpTools(
           status: created.status,
           source: created.source,
           command_count: created.commands.length,
+          updated: false,
           message:
             'Proposed Change Set created. Ask the user to review and approve it on the Changes page (/changes) in Haversack.',
         });

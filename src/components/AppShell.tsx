@@ -62,6 +62,12 @@ export function AppShell(props: RouteSectionProps) {
     onCleanup(unsub);
   });
 
+  createEffect(() => {
+    const hhId = activeHouseholdId();
+    if (!isAuthenticated() || !hhId) return;
+    void countProposedChangeSets().then((n) => setPendingChangesCount(n));
+  });
+
   onMount(() => {
     initOfflineRuntime();
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {

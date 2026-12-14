@@ -12,6 +12,7 @@ import {
 function makeMockDataSource(): {
   ds: HaversackDataSource;
   proposeSpy: ReturnType<typeof vi.fn>;
+  updateSpy: ReturnType<typeof vi.fn>;
 } {
   const snapshot: CatalogSnapshot = {
     setups: [{ id: 's_1', name: 'Trailer' }],
@@ -48,6 +49,18 @@ function makeMockDataSource(): {
     updated: '2026-12-12T17:30:00Z',
   }));
 
+  const updateSpy = vi.fn(async (id: string, input): Promise<McpChangeSetRecord> => ({
+    id,
+    title: input.title,
+    source: 'ai_assistant',
+    commands: input.commands,
+    status: 'proposed',
+    created_by: 'u_1',
+    applied_by: null,
+    created: '2026-12-12T17:30:00Z',
+    updated: '2026-12-12T17:35:00Z',
+  }));
+
   const ds: HaversackDataSource = {
     getCatalogSnapshot: async () => snapshot,
     listUsers: async () => [{ id: 'u_1', name: 'Jared', email: 'jared@example.com' }],
@@ -59,9 +72,10 @@ function makeMockDataSource(): {
     getTripDetail: async () => null,
     listChangeSets: async () => [],
     proposeChangeSet: proposeSpy,
+    updateChangeSet: updateSpy,
   };
 
-  return { ds, proposeSpy };
+  return { ds, proposeSpy, updateSpy };
 }
 
 describe('AI Planning Assistant', () => {
@@ -182,5 +196,95 @@ describe('AI Planning Assistant', () => {
       tripId: null,
       destinationId: 'd99',
     });
+  });
+
+  it('updates an open proposed Change Set in-place instead of creating a duplicate', async () => {
+    const { ds, proposeSpy, updateSpy } = makeMockDataSource();
+    ds.listChangeSets = async () => [
+      {
+        id: 'cs_open_1',
+        title: 'Add Bear Spray',
+        source: 'ai_assistant',
+        commands: [],
+        status: 'proposed',
+        created_by: 'u_1',
+        applied_by: null,
+        created: '2026-12-12T17:30:00Z',
+        updated: '2026-12-12T17:30:00Z',
+      },
+    ];
+
+    const generateFn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: {
+                    name: 'propose_change_set',
+                    args: {
+                      title: 'Add Bear Spray & Whistle',
+                      commands: [
+                        {
+                          type: 'item.create',
+                          payload: {
+                            name: 'Bear Spray',
+                            kind: 'pack',
+                            default_location: null,
+                            is_container: false,
+                            qty_expr: '1',
+                            due_offset_days: null,
+                            due_anchor: null,
+                            default_assignee: null,
+                          },
+                          summary: 'Create Bear Spray',
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: 'Updated your open plan.' }],
+            },
+          },
+        ],
+      });
+
+    const result = await runAssistantTurn({
+      history: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          text: 'Created plan.',
+          createdAt: '2026-12-12T17:30:00Z',
+          proposedChangeSets: [{ id: 'cs_open_1', title: 'Add Bear Spray', command_count: 1 }],
+        },
+      ],
+      userText: 'Also add a whistle',
+      dataSource: ds,
+      generateFn,
+    });
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith(
+      'cs_open_1',
+      expect.objectContaining({ title: 'Add Bear Spray & Whistle' }),
+    );
+    expect(proposeSpy).not.toHaveBeenCalled();
+    expect(result.proposedChangeSets).toEqual([
+      { id: 'cs_open_1', title: 'Add Bear Spray & Whistle', command_count: 1 },
+    ]);
   });
 });
