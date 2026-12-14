@@ -23,3 +23,4 @@ export * from './offline';
 export * from './permissions';
 export * from './today';
 export * from './weather';
+export * from './geo-zones';

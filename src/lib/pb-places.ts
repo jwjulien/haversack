@@ -1,6 +1,7 @@
 import type { RecordModel } from 'pocketbase';
 import {
   validateCoordinates,
+  validateRadiusMeters,
   type Destination,
   type EstimatedCostUnit,
   type Spot,
@@ -23,6 +24,12 @@ function mapCoordPair(lat: unknown, lng: unknown): { latitude: number | null; lo
   return { latitude: nLat, longitude: nLng };
 }
 
+function mapRadiusM(raw: unknown): number | null {
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  if (n === null || n <= 0) return null;
+  return Math.round(n);
+}
+
 function mapDestination(rec: RecordModel): Destination {
   const coords = mapCoordPair(rec.latitude, rec.longitude);
   return {
@@ -39,6 +46,7 @@ function mapDestination(rec: RecordModel): Destination {
     name: String(rec.name ?? ''),
     latitude: coords.latitude,
     longitude: coords.longitude,
+    radius_m: coords.latitude !== null && coords.longitude !== null ? mapRadiusM(rec.radius_m) : null,
     notes: typeof rec.notes === 'string' ? rec.notes : '',
   };
 }
@@ -82,6 +90,7 @@ function mapSpot(rec: RecordModel): Spot {
     address: typeof rec.address === 'string' ? rec.address : '',
     latitude: coords.latitude,
     longitude: coords.longitude,
+    radius_m: coords.latitude !== null && coords.longitude !== null ? mapRadiusM(rec.radius_m) : null,
     estimated_cost: rawCost,
     estimated_cost_currency:
       typeof rec.estimated_cost_currency === 'string' && rec.estimated_cost_currency
@@ -135,12 +144,17 @@ export async function createDestination(payload: Omit<Destination, 'id'>): Promi
   if (!name) throw new Error('Destination name is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
+  const normalizedRadius =
+    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
+  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
+  if (radiusErr) throw new Error(radiusErr);
 
   const rec = await pb.collection('destinations').create({
     household: payload.household || requireActiveHouseholdId(),
     name,
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
+    radius_m: normalizedRadius ?? 0,
     notes: payload.notes.trim(),
   });
   return mapDestination(rec);
@@ -164,11 +178,16 @@ export async function updateDestination(payload: Destination): Promise<Destinati
   if (!name) throw new Error('Destination name is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
+  const normalizedRadius =
+    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
+  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
+  if (radiusErr) throw new Error(radiusErr);
 
   const rec = await pb.collection('destinations').update(payload.id, {
     name,
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
+    radius_m: normalizedRadius ?? 0,
     notes: payload.notes.trim(),
   });
   return mapDestination(rec);
@@ -193,6 +212,10 @@ export async function createSpot(payload: Omit<Spot, 'id'>): Promise<Spot> {
   if (!payload.destination) throw new Error('A destination is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
+  const normalizedRadius =
+    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
+  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
+  if (radiusErr) throw new Error(radiusErr);
 
   const rec = await pb.collection('spots').create({
     destination: payload.destination,
@@ -204,6 +227,7 @@ export async function createSpot(payload: Omit<Spot, 'id'>): Promise<Spot> {
     address: payload.address.trim(),
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
+    radius_m: normalizedRadius ?? 0,
     estimated_cost: payload.estimated_cost ?? null,
     estimated_cost_currency: payload.estimated_cost_currency || 'USD',
     estimated_cost_unit: payload.estimated_cost_unit ?? '',
@@ -218,6 +242,10 @@ export async function updateSpot(payload: Spot): Promise<Spot> {
   if (!name) throw new Error('Spot name is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
+  const normalizedRadius =
+    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
+  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
+  if (radiusErr) throw new Error(radiusErr);
 
   const rec = await pb.collection('spots').update(payload.id, {
     destination: payload.destination,
@@ -229,6 +257,7 @@ export async function updateSpot(payload: Spot): Promise<Spot> {
     address: payload.address.trim(),
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
+    radius_m: normalizedRadius ?? 0,
     estimated_cost: payload.estimated_cost ?? null,
     estimated_cost_currency: payload.estimated_cost_currency || 'USD',
     estimated_cost_unit: payload.estimated_cost_unit ?? '',

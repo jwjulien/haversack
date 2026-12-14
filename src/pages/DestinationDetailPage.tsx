@@ -33,10 +33,15 @@ import {
   buildDestinationSpotPins,
   canEditDestination,
   canManageDestinationSharing,
+  DEFAULT_DESTINATION_RADIUS_M,
+  DESTINATION_RADIUS_PRESETS_M,
+  formatRadiusLabel,
   formatRelativeDate,
+  getDefaultSpotRadiusMeters,
   isSharedDestination,
   parseCoordinatePair,
   resolveDestinationRole,
+  SPOT_RADIUS_PRESETS_M,
   suggestAttributeKeys,
   suggestAttributeValues,
   type EstimatedCostUnit,
@@ -114,6 +119,7 @@ export function DestinationDetailPage() {
   const [editingDest, setEditingDest] = createSignal(false);
   const [destName, setDestName] = createSignal('');
   const [destCoordsText, setDestCoordsText] = createSignal('');
+  const [destRadiusM, setDestRadiusM] = createSignal<number | null>(null);
   const [destNotes, setDestNotes] = createSignal('');
   let destNameInput: HTMLInputElement | undefined;
 
@@ -257,6 +263,7 @@ export function DestinationDetailPage() {
   const destDirty = createFormDirtyTracker(() => ({
     name: destName(),
     coords: destCoordsText(),
+    radiusM: destRadiusM(),
     notes: destNotes(),
   }));
 
@@ -273,6 +280,7 @@ export function DestinationDetailPage() {
       setDestCoordsText(
         d.latitude !== null && d.longitude !== null ? `${d.latitude}, ${d.longitude}` : '',
       );
+      setDestRadiusM(d.radius_m ?? null);
       setDestNotes(d.notes);
       setError(null);
       setEditingDest(true);
@@ -297,6 +305,7 @@ export function DestinationDetailPage() {
         name: destName().trim(),
         latitude: coords.latitude,
         longitude: coords.longitude,
+        radius_m: coords.latitude !== null && coords.longitude !== null ? destRadiusM() : null,
         notes: destNotes(),
       });
       closeEditDest();
@@ -339,6 +348,8 @@ export function DestinationDetailPage() {
     }
   };
 
+  const [spotRadiusM, setSpotRadiusM] = createSignal<number | null>(null);
+
   const spotDirty = createFormDirtyTracker(() => ({
     name: spotName(),
     category: spotCategory(),
@@ -347,6 +358,7 @@ export function DestinationDetailPage() {
     url: spotUrl(),
     address: spotAddress(),
     coords: spotCoordsText(),
+    radiusM: spotRadiusM(),
     cost: spotCost(),
     costUnit: spotCostUnit(),
     attrs: spotAttrs(),
@@ -369,6 +381,7 @@ export function DestinationDetailPage() {
       setSpotUrl('');
       setSpotAddress('');
       setSpotCoordsText('');
+      setSpotRadiusM(null);
       setSpotCost('');
       setSpotCostUnit('');
       setSpotAttrs([]);
@@ -392,6 +405,7 @@ export function DestinationDetailPage() {
       setSpotCoordsText(
         s.latitude !== null && s.longitude !== null ? `${s.latitude}, ${s.longitude}` : '',
       );
+      setSpotRadiusM(s.radius_m ?? null);
       setSpotCost(s.estimated_cost !== null ? String(s.estimated_cost) : '');
       setSpotCostUnit(s.estimated_cost_unit ?? '');
       setSpotAttrs(Object.entries(s.attributes).map(([key, value]) => ({ key, value })));
@@ -432,6 +446,7 @@ export function DestinationDetailPage() {
         address: spotAddress(),
         latitude: coords.latitude,
         longitude: coords.longitude,
+        radius_m: coords.latitude !== null && coords.longitude !== null ? spotRadiusM() : null,
         estimated_cost:
           parsedCost !== null && Number.isFinite(parsedCost) && parsedCost >= 0
             ? parsedCost
@@ -611,6 +626,13 @@ export function DestinationDetailPage() {
                         : null
                     }
                     onChangeText={setSpotCoordsText}
+                    enableRadius
+                    radiusMeters={spotRadiusM()}
+                    defaultRadiusMeters={getDefaultSpotRadiusMeters(spotCategory())}
+                    radiusPresets={SPOT_RADIUS_PRESETS_M}
+                    minRadiusMeters={25}
+                    maxRadiusMeters={10_000}
+                    onChangeRadius={setSpotRadiusM}
                   />
 
                   <div class="editor-section">
@@ -771,6 +793,9 @@ export function DestinationDetailPage() {
                 <Show when={dest().latitude !== null && dest().longitude !== null}>
                   <p class="page-subtitle">
                     {dest().latitude}, {dest().longitude}
+                    <Show when={dest().radius_m}>
+                      {(r) => ` · Zone: ${formatRadiusLabel(r(), 'imperial')} (${formatRadiusLabel(r(), 'metric')})`}
+                    </Show>
                   </p>
                 </Show>
               </div>
@@ -847,6 +872,13 @@ export function DestinationDetailPage() {
                   label='Destination Coordinates (optional "lat, lng")'
                   coordsText={destCoordsText()}
                   onChangeText={setDestCoordsText}
+                  enableRadius
+                  radiusMeters={destRadiusM()}
+                  defaultRadiusMeters={DEFAULT_DESTINATION_RADIUS_M}
+                  radiusPresets={DESTINATION_RADIUS_PRESETS_M}
+                  minRadiusMeters={500}
+                  maxRadiusMeters={50_000}
+                  onChangeRadius={setDestRadiusM}
                 />
                 <div class="field">
                   <label for="dest-edit-notes">Evergreen Notes</label>

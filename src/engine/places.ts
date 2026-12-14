@@ -25,6 +25,7 @@ export interface Destination {
   name: string;
   latitude: number | null;
   longitude: number | null;
+  radius_m?: number | null;
   notes: string;
 }
 
@@ -39,6 +40,7 @@ export interface Spot {
   address: string;
   latitude: number | null;
   longitude: number | null;
+  radius_m?: number | null;
   estimated_cost: number | null;
   estimated_cost_currency: string | null;
   estimated_cost_unit: EstimatedCostUnit | null;

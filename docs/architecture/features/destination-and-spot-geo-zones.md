@@ -6,9 +6,9 @@ depends_on:
 horizon: next
 id: 0864ca7c-5e46-47f1-b37e-2dbc3ae22f62
 modified_by: jared
-modified_on: "2026-12-13T15:00:00-05:00"
+modified_on: "2026-12-13T20:54:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Destination and Spot Geo-Zones
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190

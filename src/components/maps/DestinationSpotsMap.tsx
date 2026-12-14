@@ -1,6 +1,12 @@
 import L from 'leaflet';
+import { CircleDot } from 'lucide-solid';
 import { createEffect, createSignal, onCleanup, onMount } from 'solid-js';
-import type { Destination, SpotMapPin } from '@/engine';
+import {
+  formatRadiusLabel,
+  resolveEffectiveRadiusMeters,
+  type Destination,
+  type SpotMapPin,
+} from '@/engine';
 import {
   createDestinationPinIcon,
   createSpotPinIcon,
@@ -17,10 +23,12 @@ export interface DestinationSpotsMapProps {
 
 export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
   const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
+  const [showZones, setShowZones] = createSignal(false);
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.TileLayer | null = null;
   let layerGroup: L.LayerGroup | null = null;
+  let zonesLayerGroup: L.LayerGroup | null = null;
 
   const renderMarkers = () => {
     if (!map) return;
@@ -73,6 +81,57 @@ export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
     }
   };
 
+  const renderZones = () => {
+    if (!map) return;
+    if (zonesLayerGroup) {
+      map.removeLayer(zonesLayerGroup);
+      zonesLayerGroup = null;
+    }
+    if (!showZones()) return;
+
+    zonesLayerGroup = L.layerGroup();
+
+    if (props.destination.latitude !== null && props.destination.longitude !== null) {
+      const { radiusM, isDefault } = resolveEffectiveRadiusMeters({
+        kind: 'destination',
+        entity: props.destination,
+      });
+      const circle = L.circle([props.destination.latitude, props.destination.longitude], {
+        radius: radiusM,
+        color: '#6c9bcf',
+        weight: isDefault ? 1.5 : 2,
+        dashArray: isDefault ? '6 5' : undefined,
+        fillColor: '#6c9bcf',
+        fillOpacity: 0.08,
+      });
+      circle.bindTooltip(
+        `${props.destination.name} · ${formatRadiusLabel(radiusM, 'imperial')} (${formatRadiusLabel(radiusM, 'metric')}${isDefault ? ' default' : ''})`,
+      );
+      zonesLayerGroup.addLayer(circle);
+    }
+
+    for (const pin of props.spotPins) {
+      const { radiusM, isDefault } = resolveEffectiveRadiusMeters({
+        kind: 'spot',
+        entity: pin.spot,
+      });
+      const circle = L.circle([pin.latitude, pin.longitude], {
+        radius: radiusM,
+        color: isDefault ? '#9aa89b' : '#7fb069',
+        weight: isDefault ? 1.5 : 2,
+        dashArray: isDefault ? '5 4' : undefined,
+        fillColor: isDefault ? '#9aa89b' : '#7fb069',
+        fillOpacity: isDefault ? 0.1 : 0.18,
+      });
+      circle.bindTooltip(
+        `${pin.spot.name} · ${formatRadiusLabel(radiusM, 'imperial')} (${formatRadiusLabel(radiusM, 'metric')}${isDefault ? ' default' : ''})`,
+      );
+      zonesLayerGroup.addLayer(circle);
+    }
+
+    map.addLayer(zonesLayerGroup);
+  };
+
   onMount(() => {
     if (!mapEl) return;
     map = L.map(mapEl, {
@@ -91,6 +150,7 @@ export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
     mapEl.addEventListener('click', handlePopupClick);
 
     renderMarkers();
+    renderZones();
     requestAnimationFrame(() => map?.invalidateSize());
 
     onCleanup(() => {
@@ -98,6 +158,7 @@ export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
       map?.remove();
       map = null;
       layerGroup = null;
+      zonesLayerGroup = null;
       tileLayer = null;
     });
   });
@@ -106,6 +167,12 @@ export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
     props.destination;
     props.spotPins;
     renderMarkers();
+    renderZones();
+  });
+
+  createEffect(() => {
+    showZones();
+    renderZones();
   });
 
   createEffect(() => {
@@ -121,14 +188,25 @@ export function DestinationSpotsMap(props: DestinationSpotsMapProps) {
         <span class="section-label" style={{ margin: 0 }}>
           Spots Map ({props.spotPins.length} pinned spot{props.spotPins.length === 1 ? '' : 's'})
         </span>
-        <button
-          type="button"
-          class="chip"
-          classList={{ active: tileStyle() === 'osm' }}
-          onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
-        >
-          {tileStyle() === 'osm' ? 'OSM Trails' : 'Themed Map'}
-        </button>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="chip"
+            classList={{ active: showZones() }}
+            onClick={() => setShowZones((v) => !v)}
+          >
+            <CircleDot size={13} style={{ 'margin-right': '4px' }} />
+            Show Zones
+          </button>
+          <button
+            type="button"
+            class="chip"
+            classList={{ active: tileStyle() === 'osm' }}
+            onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
+          >
+            {tileStyle() === 'osm' ? 'OSM Trails' : 'Themed Map'}
+          </button>
+        </div>
       </div>
       <div ref={mapEl} class="map-canvas map-spots-canvas" />
     </div>

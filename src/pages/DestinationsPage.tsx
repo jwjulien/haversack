@@ -14,6 +14,8 @@ import { DestinationsMap } from '@/components/maps/DestinationsMap';
 import {
   buildDestinationMapPins,
   computeDestinationLastVisited,
+  DEFAULT_DESTINATION_RADIUS_M,
+  DESTINATION_RADIUS_PRESETS_M,
   formatRelativeDate,
   parseCoordinatePair,
   sortDestinations,
@@ -69,6 +71,7 @@ export function DestinationsPage() {
   const [showDestForm, setShowDestForm] = createSignal(false);
   const [destName, setDestName] = createSignal('');
   const [destCoordsText, setDestCoordsText] = createSignal('');
+  const [destRadiusM, setDestRadiusM] = createSignal<number | null>(null);
   const [destNotes, setDestNotes] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -129,6 +132,7 @@ export function DestinationsPage() {
   const destDirty = createFormDirtyTracker(() => ({
     name: destName(),
     coords: destCoordsText(),
+    radiusM: destRadiusM(),
     notes: destNotes(),
   }));
 
@@ -141,6 +145,7 @@ export function DestinationsPage() {
     guardNavigation(() => {
       setDestName('');
       setDestCoordsText('');
+      setDestRadiusM(null);
       setDestNotes('');
       setError(null);
       setShowDestForm(true);
@@ -175,6 +180,7 @@ export function DestinationsPage() {
         name: destName().trim(),
         latitude,
         longitude,
+        radius_m: latitude !== null && longitude !== null ? destRadiusM() : null,
         notes: destNotes(),
       });
       closeDestForm();
@@ -289,6 +295,13 @@ export function DestinationsPage() {
             label='Destination Coordinates (optional "lat, lng")'
             coordsText={destCoordsText()}
             onChangeText={setDestCoordsText}
+            enableRadius
+            radiusMeters={destRadiusM()}
+            defaultRadiusMeters={DEFAULT_DESTINATION_RADIUS_M}
+            radiusPresets={DESTINATION_RADIUS_PRESETS_M}
+            minRadiusMeters={500}
+            maxRadiusMeters={50_000}
+            onChangeRadius={setDestRadiusM}
           />
           <div class="field">
             <label for="dest-notes">Evergreen Notes</label>
