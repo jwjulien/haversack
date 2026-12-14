@@ -3453,3 +3453,122 @@ input:focus-visible {
   background: var(--bg-surface);
   color: var(--text-primary);
 }
+
+/* ── Emergency & Medical Vault ────────────────────────────────────────────── */
+
+.btn-emergency {
+  background: #c53030;
+  border-color: #e53e3e;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn-emergency:hover {
+  background: #9b2c2c;
+  border-color: #c53030;
+}
+
+.emergency-share-page {
+  max-width: 680px;
+  margin: 24px auto;
+  padding: 0 16px 40px;
+}
+
+.emergency-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 2px solid rgba(229, 62, 62, 0.55);
+}
+
+.emergency-card-compact {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+}
+
+.emergency-badge-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(229, 62, 62, 0.16);
+  color: #f56565;
+  flex-shrink: 0;
+}
+
+.emergency-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #f56565;
+}
+
+.emergency-alert-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(229, 62, 62, 0.6);
+  background: rgba(229, 62, 62, 0.14);
+  color: var(--text-primary);
+}
+
+.emergency-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emergency-section h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.emergency-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.92rem;
+}
+
+.emergency-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.emergency-tel-link:hover {
+  text-decoration: underline;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .emergency-share-page {
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .emergency-card {
+    border: 1px solid #222;
+    background: #fff !important;
+    color: #111 !important;
+    box-shadow: none;
+  }
+}

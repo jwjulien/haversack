@@ -1,5 +1,6 @@
 import type { BudgetCategory, Expense, ExpenseStatus, TripExchangeRates } from './budget';
 import type { TripDocument } from './documents';
+import type { EmergencyFacility, EmergencyProfile } from './emergency';
 import type { Lodging, Transit } from './logistics';
 import type { Destination, Spot, Visit } from './places';
 import type { JournalEntry, TripPhoto } from './timeline';
@@ -43,6 +44,8 @@ export interface OfflineTripPack {
   journalEntries: JournalEntry[];
   tripPhotos: TripPhoto[];
   documents?: TripDocument[];
+  emergencyProfiles?: EmergencyProfile[];
+  emergencyFacilities?: EmergencyFacility[];
   budgetCategories: BudgetCategory[];
   expenses: Expense[];
   destinations: Destination[];

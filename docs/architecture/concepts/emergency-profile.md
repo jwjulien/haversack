@@ -5,8 +5,8 @@ created_by: jared
 created_on: "2026-12-13T12:18:00-05:00"
 id: b6085aed-e4c1-4b35-ad49-6b817a95ae27
 modified_by: jared
-modified_on: "2026-12-13T14:46:00-05:00"
-status: draft
+modified_on: "2026-12-13T19:41:00-05:00"
+status: completed
 title: Emergency Profile
 ---
 

@@ -18,5 +18,6 @@ export * from './logistics';
 export * from './itinerary';
 export * from './suggestions';
 export * from './documents';
+export * from './emergency';
 export * from './offline';
 export * from './permissions';

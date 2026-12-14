@@ -1,5 +1,6 @@
 import { CheckCircle2, ExternalLink, FolderOpen, Upload } from 'lucide-solid';
 import { For, Show, createEffect, createMemo, createResource, createSignal } from 'solid-js';
+import { EmergencyProfilesCard } from '@/components/EmergencyProfilesCard';
 import { HouseholdSettingsCard } from '@/components/HouseholdSettingsCard';
 import {
   buildLegacyImportPlan,
@@ -176,6 +177,7 @@ export function SettingsPage() {
 
       <div class="tab-panel">
         <HouseholdSettingsCard />
+        <EmergencyProfilesCard />
 
         <div class="card editor-card">
           <h2 class="card-title">Account &amp; Backend</h2>

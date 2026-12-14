@@ -14,17 +14,22 @@ import {
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { resolveDocumentUrl } from '@/components/trips/DocumentQuickBadges';
+import { EmergencyVaultView } from '@/components/trips/EmergencyVaultView';
 import {
   DOCUMENT_CATEGORIES,
   DOCUMENT_CATEGORY_LABELS,
   filterTripDocuments,
   groupTripDocumentsByCategory,
   isPdfDocumentFile,
+  type EmergencyFacility,
+  type EmergencyProfile,
+  type Destination,
   type Lodging,
   type Spot,
   type Transit,
   type TripDocument,
   type TripDocumentCategory,
+  type TripEmergencyAttachment,
   type Visit,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
@@ -47,8 +52,14 @@ export interface DocumentsTabProps {
   transits: Transit[];
   visits: Visit[];
   spots: Spot[];
+  destinations?: Destination[];
   fileToken: string;
   isOnline: boolean;
+  canEditTrip?: boolean;
+  allEmergencyProfiles?: EmergencyProfile[];
+  emergencyAttachments?: TripEmergencyAttachment[];
+  offlineEmergencyProfiles?: EmergencyProfile[];
+  emergencyFacilities?: EmergencyFacility[];
   onRefresh: () => Promise<void>;
 }
 
@@ -597,6 +608,22 @@ export function DocumentsTab(props: DocumentsTabProps) {
           </For>
         </div>
       </Show>
+
+      <EmergencyVaultView
+        trip={props.trip}
+        lodgings={props.lodgings}
+        spots={props.spots}
+        destinations={props.destinations}
+        allHouseholdProfiles={props.allEmergencyProfiles ?? []}
+        attachments={props.emergencyAttachments ?? []}
+        offlineResolvedProfiles={props.offlineEmergencyProfiles}
+        facilities={props.emergencyFacilities ?? []}
+        insuranceDocuments={props.documents.filter((d) => d.category === 'insurance')}
+        fileToken={props.fileToken}
+        isOnline={props.isOnline}
+        canEditTrip={props.canEditTrip ?? true}
+        onRefresh={props.onRefresh}
+      />
 
       <Show when={preview()}>
         {(item) => (

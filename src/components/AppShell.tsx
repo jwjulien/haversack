@@ -1,4 +1,4 @@
-import { A, useBeforeLeave, type RouteSectionProps } from '@solidjs/router';
+import { A, useBeforeLeave, useLocation, type RouteSectionProps } from '@solidjs/router';
 import {
   ClipboardList,
   Compass,
@@ -42,9 +42,11 @@ const NAV_ITEMS = [
 ] as const;
 
 export function AppShell(props: RouteSectionProps) {
+  const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(false);
   const [pendingChangesCount, setPendingChangesCount] = createSignal(0);
   const isOnline = createOnlineStatus();
+  const isStandalonePublic = () => location.pathname.startsWith('/emergency-share/');
 
   createEffect(() => {
     if (!isAuthenticated()) {
@@ -80,6 +82,7 @@ export function AppShell(props: RouteSectionProps) {
   });
 
   return (
+    <Show when={!isStandalonePublic()} fallback={<>{props.children}</>}>
     <div class="app-shell">
       <aside class="sidebar" classList={{ collapsed: sidebarCollapsed() }} aria-label="Main">
         <div class="sidebar-header">
@@ -263,5 +266,6 @@ export function AppShell(props: RouteSectionProps) {
         <AssistantWidget />
       </Show>
     </div>
+    </Show>
   );
 }

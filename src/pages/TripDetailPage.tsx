@@ -1,5 +1,5 @@
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, Pencil, RefreshCw, Share2, Trash2 } from 'lucide-solid';
+import { ArrowLeft, Calendar, HeartPulse, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-solid';
 import {
   For,
   Match,
@@ -15,6 +15,7 @@ import {
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { BudgetTab } from '@/components/trips/BudgetTab';
 import { DocumentsTab } from '@/components/trips/DocumentsTab';
+import { EmergencyVaultView } from '@/components/trips/EmergencyVaultView';
 import {
   ITINERARY_SECTIONS,
   ItineraryTab,
@@ -39,11 +40,16 @@ import {
   canManageTripSharing,
   computeDerivedVariables,
   isSharedTrip,
+  isTripActiveNow,
+  resolveTripEmergencyProfiles,
   resolveTripRole,
+  type EmergencyFacility,
+  type EmergencyProfile,
   type ExpenseStatus,
   type Lodging,
   type Spot,
   type Transit,
+  type TripEmergencyAttachment,
   type TripEntry,
   type TripStatus,
   type Visit,
@@ -68,6 +74,11 @@ import {
 } from '@/lib/pb-budget';
 import { fetchCatalogData, type HouseholdUser } from '@/lib/pb-catalog';
 import { listTripDocuments } from '@/lib/pb-documents';
+import {
+  listEmergencyProfiles,
+  listTripEmergencyAttachments,
+  listTripEmergencyFacilities,
+} from '@/lib/pb-emergency';
 import {
   getProtectedFileToken,
   listJournalEntries,
@@ -162,6 +173,10 @@ async function loadTripFromOfflinePack(tripId: string) {
     journalEntries: pack.journalEntries,
     tripPhotos: pack.tripPhotos,
     documents: pack.documents ?? [],
+    allEmergencyProfiles: pack.emergencyProfiles ?? [],
+    emergencyAttachments: [] as TripEmergencyAttachment[],
+    offlineEmergencyProfiles: pack.emergencyProfiles ?? [],
+    emergencyFacilities: pack.emergencyFacilities ?? [],
     allBudgetCategories: pack.budgetCategories,
     allExpenses: pack.expenses,
     fileToken: '',
@@ -188,6 +203,9 @@ async function fetchTripWorkspace(tripId: string) {
       journalEntries,
       tripPhotos,
       documents,
+      allEmergencyProfiles,
+      emergencyAttachments,
+      emergencyFacilities,
       allBudgetCategories,
       allExpenses,
       fileToken,
@@ -205,6 +223,9 @@ async function fetchTripWorkspace(tripId: string) {
       listJournalEntries(tripId).catch(() => []),
       listTripPhotos(tripId).catch(() => []),
       listTripDocuments(tripId).catch(() => []),
+      listEmergencyProfiles().catch(() => [] as EmergencyProfile[]),
+      listTripEmergencyAttachments(tripId).catch(() => [] as TripEmergencyAttachment[]),
+      listTripEmergencyFacilities(tripId).catch(() => [] as EmergencyFacility[]),
       listBudgetCategories().catch(() => []),
       listExpenses().catch(() => []),
       getProtectedFileToken().catch(() => ''),
@@ -217,6 +238,12 @@ async function fetchTripWorkspace(tripId: string) {
         ? { ...rawTrip, answers: {}, setup: null }
         : rawTrip;
 
+    const resolvedEmergencyProfiles = resolveTripEmergencyProfiles(
+      allEmergencyProfiles,
+      emergencyAttachments,
+      trip.members,
+    );
+
     // Opportunistically keep any pinned offline snapshot fresh when viewing online
     void refreshOfflinePackSnapshotIfPinned(tripId, {
       trip,
@@ -227,6 +254,8 @@ async function fetchTripWorkspace(tripId: string) {
       journalEntries,
       tripPhotos,
       documents,
+      emergencyProfiles: resolvedEmergencyProfiles,
+      emergencyFacilities,
       budgetCategories: allBudgetCategories.filter((c) => c.trip === tripId),
       expenses: allExpenses.filter((e) => e.trip === tripId),
       allDestinations: destinations,
@@ -247,6 +276,10 @@ async function fetchTripWorkspace(tripId: string) {
       journalEntries,
       tripPhotos,
       documents,
+      allEmergencyProfiles,
+      emergencyAttachments,
+      offlineEmergencyProfiles: resolvedEmergencyProfiles,
+      emergencyFacilities,
       allBudgetCategories,
       allExpenses,
       fileToken,
@@ -266,6 +299,7 @@ export function TripDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
   const [showSharingModal, setShowSharingModal] = createSignal(false);
+  const [showEmergencyModal, setShowEmergencyModal] = createSignal(false);
   const activeItinerarySection = createMemo<ItinerarySection>(() =>
     parseItinerarySection(searchParams.section, searchParams.tab),
   );
@@ -803,6 +837,16 @@ export function TripDetailPage() {
                 </div>
 
                 <div class="header-actions">
+                  <Show when={isTripActiveNow(loaded().trip)}>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-emergency"
+                      onClick={() => setShowEmergencyModal(true)}
+                    >
+                      <HeartPulse size={15} aria-hidden="true" />
+                      Emergency
+                    </button>
+                  </Show>
                   <OfflineTripControl
                     tripId={loaded().trip.id}
                     isOnline={isOnline}
@@ -861,6 +905,56 @@ export function TripDetailPage() {
                     await refetch();
                   }}
                 />
+              </Show>
+
+              <Show when={showEmergencyModal()}>
+                <div
+                  class="modal-backdrop"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Emergency and Medical Vault"
+                  onClick={() => setShowEmergencyModal(false)}
+                >
+                  <div
+                    class="card editor-card modal-card"
+                    style={{ 'max-width': '720px', width: '100%' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div class="row-between">
+                      <h2 class="card-title" style={{ display: 'flex', 'align-items': 'center', gap: '8px', color: '#e05a47' }}>
+                        <HeartPulse size={20} aria-hidden="true" />
+                        Emergency &amp; Medical Vault
+                      </h2>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        aria-label="Close Emergency Vault"
+                        onClick={() => setShowEmergencyModal(false)}
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                    <EmergencyVaultView
+                      trip={loaded().trip}
+                      lodgings={loaded().lodgings}
+                      spots={loaded().spots}
+                      destinations={loaded().destinations}
+                      allHouseholdProfiles={loaded().allEmergencyProfiles}
+                      attachments={loaded().emergencyAttachments}
+                      offlineResolvedProfiles={loaded().offlineEmergencyProfiles}
+                      facilities={loaded().emergencyFacilities}
+                      insuranceDocuments={loaded().documents.filter(
+                        (d) => d.category === 'insurance',
+                      )}
+                      fileToken={loaded().fileToken}
+                      isOnline={isOnline()}
+                      canEditTrip={canEdit()}
+                      onRefresh={async () => {
+                        if (isOnline()) await refetch();
+                      }}
+                    />
+                  </div>
+                </div>
               </Show>
 
               <Show when={actionError()}>
@@ -1121,8 +1215,14 @@ export function TripDetailPage() {
                       loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
                     }
                     spots={loaded().spots}
+                    destinations={loaded().destinations}
                     fileToken={loaded().fileToken}
                     isOnline={isOnline()}
+                    canEditTrip={canEdit()}
+                    allEmergencyProfiles={loaded().allEmergencyProfiles}
+                    emergencyAttachments={loaded().emergencyAttachments}
+                    offlineEmergencyProfiles={loaded().offlineEmergencyProfiles}
+                    emergencyFacilities={loaded().emergencyFacilities}
                     onRefresh={async () => {
                       if (isOnline()) await refetch();
                     }}

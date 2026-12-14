@@ -5,6 +5,7 @@ import { CatalogPage } from '@/pages/CatalogPage';
 import { ChangeSetsPage } from '@/pages/ChangeSetsPage';
 import { DestinationDetailPage } from '@/pages/DestinationDetailPage';
 import { DestinationsPage } from '@/pages/DestinationsPage';
+import { EmergencySharePage } from '@/pages/EmergencySharePage';
 import { GalleryPage } from '@/pages/GalleryPage';
 import { ListsLayout } from '@/pages/ListsLayout';
 import { LoginPage } from '@/pages/LoginPage';
@@ -85,6 +86,7 @@ export function App() {
           </RequireAuth>
         )}
       />
+      <Route path="/emergency-share/:token" component={EmergencySharePage} />
       <Route path="/login" component={LoginPage} />
       <Route path="*404" component={NotFoundPage} />
     </Router>

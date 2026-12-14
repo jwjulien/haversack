@@ -2,7 +2,10 @@ import { createSignal } from 'solid-js';
 import {
   collectTripGeoPoints,
   computeTripTilePlan,
+  resolveTripEmergencyProfiles,
   type Destination,
+  type EmergencyFacility,
+  type EmergencyProfile,
   type OfflinePackSummary,
   type OfflineTripPack,
   type Spot,
@@ -24,6 +27,11 @@ import { downloadTilePlan, pruneUnusedTiles } from './offline-tiles';
 import { listBudgetCategories, listExpenses } from './pb-budget';
 import { fetchCatalogData } from './pb-catalog';
 import { getDocumentFileUrl, listTripDocuments } from './pb-documents';
+import {
+  listEmergencyProfiles,
+  listTripEmergencyAttachments,
+  listTripEmergencyFacilities,
+} from './pb-emergency';
 import {
   getPhotoUrl,
   getProtectedFileToken,
@@ -154,6 +162,9 @@ export async function saveTripOffline(
     documents,
     budgetCategories,
     expenses,
+    allEmergencyProfiles,
+    emergencyAttachments,
+    emergencyFacilities,
   ] = await Promise.all([
     getTrip(tripId),
     listTripEntries(tripId),
@@ -168,7 +179,16 @@ export async function saveTripOffline(
     listTripDocuments(tripId).catch(() => []),
     listBudgetCategories(tripId).catch(() => []),
     listExpenses(tripId).catch(() => []),
+    listEmergencyProfiles().catch(() => [] as EmergencyProfile[]),
+    listTripEmergencyAttachments(tripId).catch(() => []),
+    listTripEmergencyFacilities(tripId).catch(() => [] as EmergencyFacility[]),
   ]);
+
+  const emergencyProfiles = resolveTripEmergencyProfiles(
+    allEmergencyProfiles,
+    emergencyAttachments,
+    trip.members,
+  );
 
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -324,6 +344,8 @@ export async function saveTripOffline(
     journalEntries,
     tripPhotos,
     documents,
+    emergencyProfiles,
+    emergencyFacilities,
     budgetCategories,
     expenses,
     destinations,
@@ -365,6 +387,8 @@ export async function refreshOfflinePackSnapshotIfPinned(
     journalEntries: OfflineTripPack['journalEntries'];
     tripPhotos: TripPhoto[];
     documents?: TripDocument[];
+    emergencyProfiles?: EmergencyProfile[];
+    emergencyFacilities?: EmergencyFacility[];
     budgetCategories: OfflineTripPack['budgetCategories'];
     expenses: OfflineTripPack['expenses'];
     allDestinations: Destination[];
@@ -403,6 +427,8 @@ export async function refreshOfflinePackSnapshotIfPinned(
     journalEntries: fresh.journalEntries,
     tripPhotos: fresh.tripPhotos,
     documents: fresh.documents ?? existing.documents ?? [],
+    emergencyProfiles: fresh.emergencyProfiles ?? existing.emergencyProfiles ?? [],
+    emergencyFacilities: fresh.emergencyFacilities ?? existing.emergencyFacilities ?? [],
     budgetCategories: fresh.budgetCategories,
     expenses: fresh.expenses,
     destinations,

@@ -9,6 +9,11 @@ import {
   type TransitMode,
   type TransitStatus,
 } from '@/engine';
+import {
+  discoverNearbyFacilitiesForLodging,
+  listEmergencyProfiles,
+  listTripEmergencyAttachments,
+} from './pb-emergency';
 import { pb } from './pocketbase';
 
 const LODGING_KINDS: readonly LodgingKind[] = [
@@ -200,7 +205,26 @@ export async function createLodging(payload: Omit<Lodging, 'id'>): Promise<Lodgi
     },
     { requestKey: null },
   );
-  return mapLodging(rec);
+  const mapped = mapLodging(rec);
+  if (mapped.latitude !== null && mapped.longitude !== null) {
+    void triggerAutoFacilityDiscovery(mapped.trip, mapped);
+  }
+  return mapped;
+}
+
+async function triggerAutoFacilityDiscovery(tripId: string, lodging: Lodging): Promise<void> {
+  try {
+    const [profiles, attachments] = await Promise.all([
+      listEmergencyProfiles().catch(() => []),
+      listTripEmergencyAttachments(tripId).catch(() => []),
+    ]);
+    const hasAttachedPet = profiles.some(
+      (p) => p.kind === 'pet' && attachments.some((a) => a.profile === p.id && a.included),
+    );
+    await discoverNearbyFacilitiesForLodging(tripId, lodging, hasAttachedPet);
+  } catch {
+    // Non-blocking: Lodging save always succeeds even if Overpass is unreachable
+  }
 }
 
 export async function updateLodging(
@@ -246,7 +270,15 @@ export async function updateLodging(
   if (patch.notes !== undefined) body.notes = patch.notes.trim();
 
   const rec = await pb.collection('lodgings').update(id, body, { requestKey: null });
-  return mapLodging(rec);
+  const mapped = mapLodging(rec);
+  if (
+    (patch.latitude !== undefined || patch.longitude !== undefined) &&
+    mapped.latitude !== null &&
+    mapped.longitude !== null
+  ) {
+    void triggerAutoFacilityDiscovery(mapped.trip, mapped);
+  }
+  return mapped;
 }
 
 export async function deleteLodging(id: string): Promise<void> {

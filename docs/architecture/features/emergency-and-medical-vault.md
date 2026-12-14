@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 22e8fceb-03bb-4e52-963f-bc2d7e030158
 modified_by: jared
-modified_on: "2026-12-13T14:46:00-05:00"
+modified_on: "2026-12-13T19:41:00-05:00"
 priority: high
-status: draft
+status: completed
 title: Emergency and Medical Vault
 uses_concepts:
   - 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b
