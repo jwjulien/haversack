@@ -125,6 +125,19 @@ export function buildExternalMapsUrl(opts: {
 }
 
 /**
+ * Returns true when `todayIso` falls within `[trip.start, trip.end ?? trip.start]`.
+ * Returns false if `trip.start` is unset.
+ */
+export function isTodayWithinTripDates(
+  trip: { start: string | null; end: string | null },
+  todayIso: string = getLocalTodayIso(),
+): boolean {
+  if (!trip.start) return false;
+  const end = trip.end ?? trip.start;
+  return todayIso >= trip.start && todayIso <= end;
+}
+
+/**
  * Filters and prioritizes Trips that are currently active (explicit `status === 'active'`
  * or today's date falls within `[start, end]`).
  */

@@ -41,6 +41,7 @@ import {
   canManageTripSharing,
   computeDerivedVariables,
   isSharedTrip,
+  isTodayWithinTripDates,
   isTripActiveNow,
   resolveTripEmergencyProfiles,
   resolveTripRole,
@@ -932,16 +933,27 @@ export function TripDetailPage() {
                 </div>
 
                 <div class="header-actions">
-                  <Show when={isTripActiveNow(loaded().trip) || Boolean(loaded().trip.start)}>
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      classList={{ 'btn-primary': isTripActiveNow(loaded().trip) }}
-                      onClick={() => setViewMode('today')}
-                    >
-                      <Compass size={15} aria-hidden="true" />
-                      Today Mode
-                    </button>
+                  <Show when={loaded().trip.status === 'active'}>
+                    {(() => {
+                      const withinDates = () => isTodayWithinTripDates(loaded().trip);
+                      const disabledTitle = () =>
+                        loaded().trip.start
+                          ? `Available during trip dates (${loaded().trip.start}${loaded().trip.end ? ` – ${loaded().trip.end}` : ''})`
+                          : 'Set trip dates covering today to open Today Mode';
+                      return (
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          classList={{ 'btn-primary': withinDates() }}
+                          disabled={!withinDates()}
+                          title={withinDates() ? 'Open Today Mode' : disabledTitle()}
+                          onClick={() => setViewMode('today')}
+                        >
+                          <Compass size={15} aria-hidden="true" />
+                          Today Mode
+                        </button>
+                      );
+                    })()}
                   </Show>
                   <Show when={isTripActiveNow(loaded().trip)}>
                     <button

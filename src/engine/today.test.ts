@@ -3,6 +3,7 @@ import {
   buildTodaySnapshot,
   describeWmoWeatherCode,
   isCachedForecastFresh,
+  isTodayWithinTripDates,
   parseOpenMeteoDailyForecast,
   pickActiveTodayTrips,
   relativeDayLabel,
@@ -273,6 +274,23 @@ describe('buildTodaySnapshot', () => {
 
     expect(snap.dayOfChecklist?.kind).toBe('return');
     expect(snap.dayOfChecklist?.tasks.map((t) => t.id)).toEqual(['e1', 'e3']);
+  });
+
+  it('checks whether today falls within trip start/end date range', () => {
+    expect(isTodayWithinTripDates({ start: '2026-07-05', end: '2026-07-10' }, '2026-07-04')).toBe(
+      false,
+    );
+    expect(isTodayWithinTripDates({ start: '2026-07-05', end: '2026-07-10' }, '2026-07-05')).toBe(
+      true,
+    );
+    expect(isTodayWithinTripDates({ start: '2026-07-05', end: '2026-07-10' }, '2026-07-10')).toBe(
+      true,
+    );
+    expect(isTodayWithinTripDates({ start: '2026-07-05', end: '2026-07-10' }, '2026-07-11')).toBe(
+      false,
+    );
+    expect(isTodayWithinTripDates({ start: null, end: null }, '2026-07-06')).toBe(false);
+    expect(isTodayWithinTripDates({ start: '2026-07-06', end: null }, '2026-07-06')).toBe(true);
   });
 });
 

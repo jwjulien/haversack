@@ -11,7 +11,7 @@ depends_on:
 horizon: next
 id: eda26a75-cce3-44c8-a0bd-f0273e12ac60
 modified_by: jared
-modified_on: "2026-12-13T20:32:00-05:00"
+modified_on: "2026-12-13T21:20:00-05:00"
 priority: high
 status: completed
 title: On-Trip Today Mode
@@ -43,7 +43,7 @@ Provides a simplified, mobile-first **"Today" dashboard** that automatically sur
 
 ## Behavior
 
-- **Non-blocking entry, zero lock-in:** Surfaces a prominent **"Jump to Today"** hero card at the top of `/trips` whenever a Trip is `active` or `today` falls inside `trip.start..trip.end`, without hijacking navigation or hiding other Trips; inside Today Mode, a one-tap toggle switches to the full 6-tab Trip workspace.
+- **Non-blocking entry, zero lock-in:** Surfaces a prominent **"Jump to Today"** hero card at the top of `/trips` whenever a Trip is `active` or `today` falls inside `trip.start..trip.end`, without hijacking navigation or hiding other Trips; inside a Trip workspace, the **Today Mode** header button is shown only when `trip.status === "active"` and enabled only when today's date falls within `trip.start..trip.end`; inside Today Mode, a one-tap toggle switches to the full Trip workspace.
 - **Departure & return day Punch List tasks:** On `trip.start` and `trip.end`, surfaces remaining `pending` Punch List tasks due on (or overdue before) that day—allowing quick checkoff while online and read-only visibility while offline.
 - **Glanceable Confirmation Vault:** Automatically aggregates today's relevant confirmation codes and attached **Trip Documents** (today's Transit boarding passes/tickets, active Lodging check-in confirmation, today's Visit tickets) so travelers don't have to hunt through tabs at an airport gate or campground check-in kiosk.
 - **Short-range local forecast:** Fetches a compact 2–3 day live forecast (today + next 1–2 days: high/low, precipitation chance, conditions) from keyless Open-Meteo using the active Base's coordinates (falling back to the Trip's Destination), caching the latest snapshot locally so it stays readable offline with a subtle "Last updated…" timestamp.
