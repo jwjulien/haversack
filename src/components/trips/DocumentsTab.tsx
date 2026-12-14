@@ -435,223 +435,223 @@ export function DocumentsTab(props: DocumentsTabProps) {
   return (
     <div class="tab-panel">
       <div class="toolbar">
-        <div class="search-field" style={{ flex: 1, 'max-width': '340px' }}>
-          <Search size={15} class="search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            class="search-input"
-            placeholder="Search documents, confirmation codes, notes…"
-            value={search()}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-          />
-        </div>
+          <div class="search-wrap">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              class="search-input"
+              placeholder="Search documents, confirmation codes, notes…"
+              value={search()}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+            />
+          </div>
 
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          disabled={!props.isOnline || busy()}
-          title={props.isOnline ? 'Add a trip document or confirmation' : 'Reconnect to add documents'}
-          onClick={openNew}
-        >
-          <Plus size={15} />
-          Add Document
-        </button>
-      </div>
-
-      <Show when={props.documents.length > 0}>
-        <div class="chip-list" style={{ 'margin-bottom': '16px' }}>
           <button
             type="button"
-            class="chip"
-            classList={{ active: categoryFilter() === 'all' }}
-            onClick={() => setCategoryFilter('all')}
+            class="btn btn-primary btn-sm"
+            disabled={!props.isOnline || busy()}
+            title={props.isOnline ? 'Add a trip document or confirmation' : 'Reconnect to add documents'}
+            onClick={openNew}
           >
-            All ({props.documents.length})
+            <Plus size={15} />
+            Add Document
           </button>
-          <For each={DOCUMENT_CATEGORIES}>
-            {(cat) => {
-              const count = () => props.documents.filter((d) => d.category === cat).length;
-              return (
-                <Show when={count() > 0}>
-                  <button
-                    type="button"
-                    class="chip"
-                    classList={{ active: categoryFilter() === cat }}
-                    onClick={() => setCategoryFilter(cat)}
-                  >
-                    {DOCUMENT_CATEGORY_LABELS[cat]} ({count()})
-                  </button>
-                </Show>
-              );
-            }}
-          </For>
         </div>
-      </Show>
 
-      <Show when={error()}>
-        {(msg) => (
-          <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
-            {msg()}
-          </div>
-        )}
-      </Show>
-
-      <Show when={editingId() === 'new'}>{renderDocumentForm('new', false)}</Show>
-
-      <Show
-        when={grouped().length > 0}
-        fallback={
-          <div class="card empty-state">
-            <Show
-              when={props.documents.length > 0}
-              fallback="No trip documents yet. Add boarding passes, reservation PDFs, event tickets, or park maps for quick access (including offline)."
+        <Show when={props.documents.length > 0}>
+          <div class="chip-list" style={{ 'margin-bottom': '16px' }}>
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: categoryFilter() === 'all' }}
+              onClick={() => setCategoryFilter('all')}
             >
-              No documents match your current search or category filter.
-            </Show>
+              All ({props.documents.length})
+            </button>
+            <For each={DOCUMENT_CATEGORIES}>
+              {(cat) => {
+                const count = () => props.documents.filter((d) => d.category === cat).length;
+                return (
+                  <Show when={count() > 0}>
+                    <button
+                      type="button"
+                      class="chip"
+                      classList={{ active: categoryFilter() === cat }}
+                      onClick={() => setCategoryFilter(cat)}
+                    >
+                      {DOCUMENT_CATEGORY_LABELS[cat]} ({count()})
+                    </button>
+                  </Show>
+                );
+              }}
+            </For>
           </div>
-        }
-      >
-        <div class="doc-groups-stack">
-          <For each={grouped()}>
-            {(group) => (
-              <section class="editor-section">
-                <div class="section-label">
-                  {group.label} ({group.documents.length})
-                </div>
-                <div class="list-stack">
-                  <For each={group.documents}>
-                    {(doc) => (
-                      <Show
-                        when={editingId() === doc.id}
-                        fallback={
-                          <article class="doc-card">
-                            <div class="doc-card-header">
-                              <div class="list-row-main" style={{ flex: 1 }}>
-                                <div class="list-row-title-line">
-                                  <span class="list-row-title">{doc.title}</span>
-                                  <Show when={linkLabelFor(doc)}>
-                                    {(label) => <span class="pill">{label()}</span>}
+        </Show>
+
+        <Show when={error()}>
+          {(msg) => (
+            <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
+              {msg()}
+            </div>
+          )}
+        </Show>
+
+        <Show when={editingId() === 'new'}>{renderDocumentForm('new', false)}</Show>
+
+        <Show
+          when={grouped().length > 0}
+          fallback={
+            <div class="card empty-state">
+              <Show
+                when={props.documents.length > 0}
+                fallback="No trip documents yet. Add boarding passes, reservation PDFs, event tickets, or park maps for quick access (including offline)."
+              >
+                No documents match your current search or category filter.
+              </Show>
+            </div>
+          }
+        >
+          <div class="doc-groups-stack">
+            <For each={grouped()}>
+              {(group) => (
+                <section class="editor-section">
+                  <div class="section-label">
+                    {group.label} ({group.documents.length})
+                  </div>
+                  <div class="list-stack">
+                    <For each={group.documents}>
+                      {(doc) => (
+                        <Show
+                          when={editingId() === doc.id}
+                          fallback={
+                            <article class="doc-card">
+                              <div class="doc-card-header">
+                                <div class="list-row-main" style={{ flex: 1 }}>
+                                  <div class="list-row-title-line">
+                                    <span class="list-row-title">{doc.title}</span>
+                                    <Show when={linkLabelFor(doc)}>
+                                      {(label) => <span class="pill">{label()}</span>}
+                                    </Show>
+                                  </div>
+                                </div>
+
+                                <div class="doc-card-actions">
+                                  <Show when={doc.confirmation_code}>
+                                    <button
+                                      type="button"
+                                      class="btn btn-sm doc-copy-btn"
+                                      title="Copy confirmation code"
+                                      onClick={() => void handleCopyCode(doc)}
+                                    >
+                                      <Show
+                                        when={copiedId() === doc.id}
+                                        fallback={<Copy size={13} aria-hidden="true" />}
+                                      >
+                                        <Check size={13} aria-hidden="true" />
+                                      </Show>
+                                      <span>
+                                        {copiedId() === doc.id ? 'Copied!' : doc.confirmation_code}
+                                      </span>
+                                    </button>
+                                  </Show>
+
+                                  <Show when={doc.file}>
+                                    <button
+                                      type="button"
+                                      class="btn btn-sm"
+                                      onClick={() => void handleOpenFile(doc)}
+                                    >
+                                      <Show
+                                        when={isPdfDocumentFile(doc.file)}
+                                        fallback={<ImageIcon size={13} aria-hidden="true" />}
+                                      >
+                                        <FileText size={13} aria-hidden="true" />
+                                      </Show>
+                                      <span>
+                                        {isPdfDocumentFile(doc.file) ? 'Open PDF' : 'View Image'}
+                                      </span>
+                                      <Show when={isPdfDocumentFile(doc.file)}>
+                                        <ExternalLink size={12} aria-hidden="true" />
+                                      </Show>
+                                    </button>
+                                  </Show>
+
+                                  <Show when={props.isOnline}>
+                                    <button
+                                      type="button"
+                                      class="icon-btn"
+                                      title="Edit document"
+                                      aria-label="Edit document"
+                                      onClick={() => openEdit(doc)}
+                                    >
+                                      <Pencil size={14} />
+                                    </button>
                                   </Show>
                                 </div>
                               </div>
 
-                              <div class="doc-card-actions">
-                                <Show when={doc.confirmation_code}>
-                                  <button
-                                    type="button"
-                                    class="btn btn-sm doc-copy-btn"
-                                    title="Copy confirmation code"
-                                    onClick={() => void handleCopyCode(doc)}
-                                  >
-                                    <Show
-                                      when={copiedId() === doc.id}
-                                      fallback={<Copy size={13} aria-hidden="true" />}
-                                    >
-                                      <Check size={13} aria-hidden="true" />
-                                    </Show>
-                                    <span>
-                                      {copiedId() === doc.id ? 'Copied!' : doc.confirmation_code}
-                                    </span>
-                                  </button>
-                                </Show>
+                              <Show when={doc.notes.trim()}>
+                                <div class="doc-card-notes">
+                                  <MarkdownContent content={doc.notes} class="md-compact" />
+                                </div>
+                              </Show>
+                            </article>
+                          }
+                        >
+                          {renderDocumentForm(doc.id, true)}
+                        </Show>
+                      )}
+                    </For>
+                  </div>
+                </section>
+              )}
+            </For>
+          </div>
+        </Show>
 
-                                <Show when={doc.file}>
-                                  <button
-                                    type="button"
-                                    class="btn btn-sm"
-                                    onClick={() => void handleOpenFile(doc)}
-                                  >
-                                    <Show
-                                      when={isPdfDocumentFile(doc.file)}
-                                      fallback={<ImageIcon size={13} aria-hidden="true" />}
-                                    >
-                                      <FileText size={13} aria-hidden="true" />
-                                    </Show>
-                                    <span>
-                                      {isPdfDocumentFile(doc.file) ? 'Open PDF' : 'View Image'}
-                                    </span>
-                                    <Show when={isPdfDocumentFile(doc.file)}>
-                                      <ExternalLink size={12} aria-hidden="true" />
-                                    </Show>
-                                  </button>
-                                </Show>
+        <EmergencyVaultView
+          trip={props.trip}
+          lodgings={props.lodgings}
+          spots={props.spots}
+          destinations={props.destinations}
+          allHouseholdProfiles={props.allEmergencyProfiles ?? []}
+          attachments={props.emergencyAttachments ?? []}
+          offlineResolvedProfiles={props.offlineEmergencyProfiles}
+          facilities={props.emergencyFacilities ?? []}
+          insuranceDocuments={props.documents.filter((d) => d.category === 'insurance')}
+          fileToken={props.fileToken}
+          isOnline={props.isOnline}
+          canEditTrip={props.canEditTrip ?? true}
+          onRefresh={props.onRefresh}
+        />
 
-                                <Show when={props.isOnline}>
-                                  <button
-                                    type="button"
-                                    class="icon-btn"
-                                    title="Edit document"
-                                    aria-label="Edit document"
-                                    onClick={() => openEdit(doc)}
-                                  >
-                                    <Pencil size={14} />
-                                  </button>
-                                </Show>
-                              </div>
-                            </div>
-
-                            <Show when={doc.notes.trim()}>
-                              <div class="doc-card-notes">
-                                <MarkdownContent content={doc.notes} class="md-compact" />
-                              </div>
-                            </Show>
-                          </article>
-                        }
-                      >
-                        {renderDocumentForm(doc.id, true)}
-                      </Show>
-                    )}
-                  </For>
+        <Show when={preview()}>
+          {(item) => (
+            <div
+              class="lightbox-backdrop"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setPreview(null)}
+            >
+              <div class="lightbox-panel" onClick={(e) => e.stopPropagation()}>
+                <div class="lightbox-topbar">
+                  <strong>{item().title}</strong>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label="Close document preview"
+                    onClick={() => setPreview(null)}
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
-              </section>
-            )}
-          </For>
-        </div>
-      </Show>
-
-      <EmergencyVaultView
-        trip={props.trip}
-        lodgings={props.lodgings}
-        spots={props.spots}
-        destinations={props.destinations}
-        allHouseholdProfiles={props.allEmergencyProfiles ?? []}
-        attachments={props.emergencyAttachments ?? []}
-        offlineResolvedProfiles={props.offlineEmergencyProfiles}
-        facilities={props.emergencyFacilities ?? []}
-        insuranceDocuments={props.documents.filter((d) => d.category === 'insurance')}
-        fileToken={props.fileToken}
-        isOnline={props.isOnline}
-        canEditTrip={props.canEditTrip ?? true}
-        onRefresh={props.onRefresh}
-      />
-
-      <Show when={preview()}>
-        {(item) => (
-          <div
-            class="lightbox-backdrop"
-            role="dialog"
-            aria-modal="true"
-            onClick={() => setPreview(null)}
-          >
-            <div class="lightbox-panel" onClick={(e) => e.stopPropagation()}>
-              <div class="lightbox-topbar">
-                <strong>{item().title}</strong>
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label="Close document preview"
-                  onClick={() => setPreview(null)}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div class="lightbox-stage">
-                <img src={item().url} alt={item().title} class="lightbox-img" />
+                <div class="lightbox-stage">
+                  <img src={item().url} alt={item().title} class="lightbox-img" />
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </Show>
-    </div>
-  );
+          )}
+        </Show>
+      </div>
+      );
 }
