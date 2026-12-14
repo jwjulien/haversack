@@ -99,6 +99,9 @@ export interface OutboxPhotoUpload extends OutboxBase {
     fileName: string;
     mimeType: string;
     uploaded_by: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    taken_at?: string | null;
   };
 }
 
@@ -435,6 +438,9 @@ export function applyOutboxToTripData(
         file: item.payload.blobKey,
         caption: item.payload.caption,
         uploaded_by: item.payload.uploaded_by,
+        latitude: item.payload.latitude ?? null,
+        longitude: item.payload.longitude ?? null,
+        taken_at: item.payload.taken_at ?? null,
         created: item.createdAt,
       });
     } else if (item.kind === 'expense.create') {

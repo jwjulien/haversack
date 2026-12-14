@@ -6,6 +6,7 @@ import {
   Clock,
   MapPin,
   NotebookPen,
+  Plus,
   Sparkles,
   Trash2,
   X,
@@ -21,13 +22,21 @@ import {
   onCleanup,
 } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { ImpromptuSpotModal } from '@/components/media/ImpromptuSpotModal';
+import { PhotoLocationPickerModal } from '@/components/media/PhotoLocationPickerModal';
 import {
   buildRecapDays,
   buildRecapSavePlan,
+  extractExifDateAndTime,
   findNextRecapDay,
+  formatExifTimestamp,
   formatShortDayLabel,
   getLocalTodayIso,
+  matchPhotoToTripEntities,
+  type Destination,
   type JournalEntry,
+  type Lodging,
+  type PhotoTripMatchResult,
   type RecapPhotoDraft,
   type Spot,
   type TripPhoto,
@@ -36,6 +45,7 @@ import {
   type VisitStatus,
   type VisitVerdict,
 } from '@/engine';
+import { extractPhotoExif } from '@/lib/exif';
 import {
   enqueueJournalEntry,
   enqueueTripPhoto,
@@ -79,6 +89,8 @@ export interface DailyRecapDrawerProps {
   todayIso?: string;
   visits: Visit[];
   spots: Spot[];
+  destinations?: Destination[];
+  lodgings?: Lodging[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
   isOnline: boolean;
@@ -88,6 +100,11 @@ export interface DailyRecapDrawerProps {
 
 interface QueuedPhotoItem extends RecapPhotoDraft {
   previewUrl: string;
+  latitude: number | null;
+  longitude: number | null;
+  takenAt: string | null;
+  matchResult: PhotoTripMatchResult | null;
+  customVisitLabel?: string | null;
 }
 
 const VERDICT_OPTIONS: Array<{ value: VisitVerdict; label: string }> = [
@@ -113,6 +130,9 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [savedToast, setSavedToast] = createSignal<string | null>(null);
+  const [pickingLocationPhotoIdx, setPickingLocationPhotoIdx] = createSignal<number | null>(null);
+  const [impromptuPhotoIdx, setImpromptuPhotoIdx] = createSignal<number | null>(null);
+  const [extraVisits, setExtraVisits] = createSignal<Array<{ visit: Visit; spot: Spot }>>([]);
 
   let photoInputRef: HTMLInputElement | undefined;
 
@@ -183,14 +203,32 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     onCleanup(() => window.removeEventListener('keydown', handleKeyDown));
   }
 
-  const currentDayVisits = createMemo(() => currentDay()?.visits ?? []);
+  const currentDayVisits = createMemo(() => {
+    const base = currentDay()?.visits ?? [];
+    const seen = new Set(base.map((v) => v.visit.id));
+    const extras = extraVisits().filter(
+      (ev) => !seen.has(ev.visit.id) && ev.visit.date === selectedDate(),
+    );
+    return [...base, ...extras];
+  });
+
+  const allTripVisitsWithSpots = createMemo(() => {
+    const spotsById = new Map(props.spots.map((s) => [s.id, s]));
+    const base = props.visits.map((visit) => ({
+      visit,
+      spot: spotsById.get(visit.spot) ?? null,
+    }));
+    const seen = new Set(base.map((v) => v.visit.id));
+    const extras = extraVisits().filter((ev) => !seen.has(ev.visit.id));
+    return [...base, ...extras];
+  });
 
   const currentSavePlan = createMemo(() => {
     const day = currentDay();
     if (!day) return null;
     return buildRecapSavePlan({
       date: day.date,
-      originalVisits: day.visits.map((v) => v.visit),
+      originalVisits: allTripVisitsWithSpots().map((v) => v.visit),
       visitDrafts: visitDrafts(),
       highlightTitle: highlightTitle(),
       highlightBody: highlightBody(),
@@ -235,29 +273,83 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     patchDraft(visit, { verdict: nextVerdict, status: nextStatus });
   };
 
+  const runExifMatchForCoords = (
+    latitude: number | null,
+    longitude: number | null,
+    takenAt: string | null,
+  ): PhotoTripMatchResult | null => {
+    if (latitude === null || longitude === null) return null;
+    return matchPhotoToTripEntities({
+      latitude,
+      longitude,
+      takenAt,
+      selectedDate: selectedDate(),
+      tripDestinationIds: props.trip.destinations,
+      visits: allTripVisitsWithSpots().map((v) => v.visit),
+      spots: [...props.spots, ...extraVisits().map((ev) => ev.spot)],
+      lodgings: props.lodgings ?? [],
+      destinations: props.destinations ?? [],
+    });
+  };
+
   const handleFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const additions: QueuedPhotoItem[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (!file.type.startsWith('image/')) continue;
+      if (!file.type.startsWith('image/') && !/\.(heic|heif)$/i.test(file.name)) continue;
       additions.push({
         id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`,
         file,
         caption: '',
         target: 'highlight',
         previewUrl: URL.createObjectURL(file),
+        latitude: null,
+        longitude: null,
+        takenAt: null,
+        matchResult: null,
+        customVisitLabel: null,
       });
     }
     if (additions.length > 0) {
       setQueuedPhotos((prev) => [...prev, ...additions]);
+      // Extract EXIF & match against Geo-Zones asynchronously (100% client-side, works offline)
+      for (const added of additions) {
+        void extractPhotoExif(added.file).then((exif) => {
+          const matchResult = runExifMatchForCoords(exif.latitude, exif.longitude, exif.takenAt);
+          const suggestedVisitId =
+            matchResult?.bestMatch?.kind === 'visit' ? matchResult.bestMatch.visitId : null;
+          setQueuedPhotos((prev) =>
+            prev.map((item) =>
+              item.id === added.id
+                ? {
+                    ...item,
+                    latitude: exif.latitude,
+                    longitude: exif.longitude,
+                    takenAt: exif.takenAt,
+                    matchResult,
+                    target:
+                      item.target === 'highlight' && suggestedVisitId
+                        ? suggestedVisitId
+                        : item.target,
+                  }
+                : item,
+            ),
+          );
+        });
+      }
     }
     if (photoInputRef) photoInputRef.value = '';
   };
 
   const updateQueuedPhoto = (
     index: number,
-    patch: Partial<Pick<QueuedPhotoItem, 'caption' | 'target'>>,
+    patch: Partial<
+      Pick<
+        QueuedPhotoItem,
+        'caption' | 'target' | 'latitude' | 'longitude' | 'matchResult' | 'customVisitLabel'
+      >
+    >,
   ) => {
     setQueuedPhotos((prev) =>
       prev.map((item, i) => (i === index ? { ...item, ...patch } : item)),
@@ -322,6 +414,9 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
             journal_entry: photo.attachToHighlight ? createdJournalId : null,
             file: photo.file,
             caption: photo.caption,
+            latitude: photo.latitude,
+            longitude: photo.longitude,
+            taken_at: photo.takenAt,
           });
         }
 
@@ -351,6 +446,9 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
             journal_entry: photo.attachToHighlight ? queuedJournalTempId : null,
             file: photo.file,
             caption: photo.caption,
+            latitude: photo.latitude,
+            longitude: photo.longitude,
+            taken_at: photo.takenAt,
           });
         }
 
@@ -645,7 +743,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
               <input
                 ref={photoInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.heic,.heif"
                 multiple
                 style={{ display: 'none' }}
                 onChange={(e) => handleFilesSelected(e.currentTarget.files)}
@@ -655,59 +753,128 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
             <Show when={queuedPhotos().length > 0}>
               <div class="recap-photo-grid">
                 <Index each={queuedPhotos()}>
-                  {(photo, idx) => (
-                    <div class="recap-photo-card">
-                      <div class="recap-photo-thumb-wrap">
-                        <img
-                          src={photo().previewUrl}
-                          alt={photo().file.name}
-                          class="recap-photo-thumb"
-                        />
-                        <button
-                          type="button"
-                          class="icon-btn recap-photo-remove"
-                          title="Remove photo"
-                          aria-label="Remove photo"
-                          onClick={() => removeQueuedPhoto(idx)}
+                  {(photo, idx) => {
+                    const formattedTime = () => formatExifTimestamp(photo().takenAt);
+                    const bestMatch = () => photo().matchResult?.bestMatch ?? null;
+                    const outsideAllSpots = () =>
+                      Boolean(
+                        photo().latitude !== null &&
+                          photo().longitude !== null &&
+                          photo().matchResult?.outsideAllSpots,
+                      );
+                    return (
+                      <div class="recap-photo-card">
+                        <div class="recap-photo-thumb-wrap">
+                          <img
+                            src={photo().previewUrl}
+                            alt={photo().file.name}
+                            class="recap-photo-thumb"
+                          />
+                          <button
+                            type="button"
+                            class="icon-btn recap-photo-pin-btn"
+                            classList={{ active: photo().latitude !== null }}
+                            title={
+                              photo().latitude !== null
+                                ? `GPS pin set (${photo().latitude!.toFixed(4)}, ${photo().longitude!.toFixed(4)}) — click to adjust`
+                                : 'Set photo location pin'
+                            }
+                            aria-label="Set photo location pin"
+                            onClick={() => setPickingLocationPhotoIdx(idx)}
+                          >
+                            <MapPin size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            class="icon-btn recap-photo-remove"
+                            title="Remove photo"
+                            aria-label="Remove photo"
+                            onClick={() => removeQueuedPhoto(idx)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+
+                        <Show when={bestMatch() || formattedTime()}>
+                          <div class="exif-match-chip">
+                            <MapPin size={11} aria-hidden="true" />
+                            <span>
+                              {bestMatch()
+                                ? `Matched: ${bestMatch()!.label}`
+                                : 'EXIF'}
+                              {formattedTime() ? ` · ${formattedTime()}` : ''}
+                            </span>
+                          </div>
+                        </Show>
+
+                        <Show when={outsideAllSpots() && props.isOnline}>
+                          <button
+                            type="button"
+                            class="btn btn-sm exif-impromptu-btn"
+                            onClick={() => setImpromptuPhotoIdx(idx)}
+                          >
+                            <Plus size={12} aria-hidden="true" />
+                            Create Spot Here
+                          </button>
+                        </Show>
+
+                        <select
+                          class="select-input recap-photo-select"
+                          aria-label="Attach photo to"
+                          value={photo().target}
+                          onChange={(e) =>
+                            updateQueuedPhoto(idx, { target: e.currentTarget.value })
+                          }
                         >
-                          <Trash2 size={13} />
-                        </button>
+                          <option value="highlight" selected={photo().target === 'highlight'}>
+                            {highlightBody().trim()
+                              ? "Attach to Day's Highlight"
+                              : 'Trip-level photo'}
+                          </option>
+                          <For each={currentDayVisits()}>
+                            {(v) => (
+                              <option
+                                value={v.visit.id}
+                                selected={photo().target === v.visit.id}
+                              >
+                                Stop: {v.spot?.name ?? 'Scheduled Stop'}
+                              </option>
+                            )}
+                          </For>
+                          <Show
+                            when={
+                              photo().target !== 'highlight' &&
+                              photo().target !== 'trip' &&
+                              !currentDayVisits().some((v) => v.visit.id === photo().target)
+                            }
+                          >
+                            {(() => {
+                              const match = allTripVisitsWithSpots().find(
+                                (v) => v.visit.id === photo().target,
+                              );
+                              return (
+                                <option value={photo().target} selected={true}>
+                                  Stop:{' '}
+                                  {photo().customVisitLabel ??
+                                    match?.spot?.name ??
+                                    'Matched Stop'}
+                                </option>
+                              );
+                            })()}
+                          </Show>
+                        </select>
+                        <input
+                          type="text"
+                          class="recap-photo-caption"
+                          placeholder="Caption (optional)…"
+                          value={photo().caption}
+                          onInput={(e) =>
+                            updateQueuedPhoto(idx, { caption: e.currentTarget.value })
+                          }
+                        />
                       </div>
-                      <select
-                        class="select-input recap-photo-select"
-                        aria-label="Attach photo to"
-                        value={photo().target}
-                        onChange={(e) =>
-                          updateQueuedPhoto(idx, { target: e.currentTarget.value })
-                        }
-                      >
-                        <option value="highlight" selected={photo().target === 'highlight'}>
-                          {highlightBody().trim()
-                            ? "Attach to Day's Highlight"
-                            : 'Trip-level photo'}
-                        </option>
-                        <For each={currentDayVisits()}>
-                          {(v) => (
-                            <option
-                              value={v.visit.id}
-                              selected={photo().target === v.visit.id}
-                            >
-                              Stop: {v.spot?.name ?? 'Scheduled Stop'}
-                            </option>
-                          )}
-                        </For>
-                      </select>
-                      <input
-                        type="text"
-                        class="recap-photo-caption"
-                        placeholder="Caption (optional)…"
-                        value={photo().caption}
-                        onInput={(e) =>
-                          updateQueuedPhoto(idx, { caption: e.currentTarget.value })
-                        }
-                      />
-                    </div>
-                  )}
+                    );
+                  }}
                 </Index>
               </div>
             </Show>
@@ -759,6 +926,81 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
         </footer>
       </div>
     </div>
+
+    <Show when={pickingLocationPhotoIdx() !== null}>
+      {(() => {
+        const idx = pickingLocationPhotoIdx()!;
+        const photo = queuedPhotos()[idx];
+        if (!photo) return null;
+        return (
+          <PhotoLocationPickerModal
+            previewUrl={photo.previewUrl}
+            caption={photo.caption || photo.file.name}
+            latitude={photo.latitude}
+            longitude={photo.longitude}
+            onClose={() => setPickingLocationPhotoIdx(null)}
+            onSave={(coords) => {
+              const matchResult = runExifMatchForCoords(
+                coords.latitude,
+                coords.longitude,
+                photo.takenAt,
+              );
+              updateQueuedPhoto(idx, {
+                latitude: coords.latitude,
+                longitude: coords.longitude,
+                matchResult,
+              });
+            }}
+          />
+        );
+      })()}
+    </Show>
+
+    <Show when={impromptuPhotoIdx() !== null}>
+      {(() => {
+        const idx = impromptuPhotoIdx()!;
+        const photo = queuedPhotos()[idx];
+        if (!photo || photo.latitude === null || photo.longitude === null) return null;
+        const { date: exifDate, time: exifTime } = extractExifDateAndTime(photo.takenAt);
+        return (
+          <ImpromptuSpotModal
+            tripId={props.trip.id}
+            tripDestinationIds={props.trip.destinations}
+            destinations={props.destinations ?? []}
+            latitude={photo.latitude}
+            longitude={photo.longitude}
+            defaultDestinationId={photo.matchResult?.nearestDestinationId ?? null}
+            defaultDate={exifDate ?? selectedDate()}
+            defaultTime={exifTime}
+            onClose={() => setImpromptuPhotoIdx(null)}
+            onCreated={async ({ spot, visit }) => {
+              setExtraVisits((prev) => [...prev, { visit, spot }]);
+              updateQueuedPhoto(idx, {
+                target: visit.id,
+                customVisitLabel: spot.name,
+                matchResult: {
+                  bestMatch: {
+                    kind: 'visit',
+                    visitId: visit.id,
+                    spotId: spot.id,
+                    lodgingId: null,
+                    destinationId: spot.destination,
+                    label: spot.name,
+                    distanceM: 0,
+                    effectiveRadiusM: 300,
+                    dateMatches: true,
+                  },
+                  allMatches: [],
+                  nearestDestinationId: spot.destination,
+                  outsideAllSpots: false,
+                },
+              });
+              await props.onSaved();
+            }}
+          />
+        );
+      })()}
+    </Show>
     </Portal>
   );
 }

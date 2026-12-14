@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 47655ce9-0b53-45cc-9852-68fc1de9e94b
 modified_by: jared
-modified_on: "2026-12-13T15:00:00-05:00"
+modified_on: "2026-12-13T21:27:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: EXIF Photo Auto-Linking and Location Picker
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190
@@ -44,11 +44,11 @@ Parses photo **EXIF GPS coordinates and timestamps** entirely client-side (via `
 
 ## Acceptance Criteria
 
-- [ ] Selecting photos extracts `DateTimeOriginal` and GPS `(latitude, longitude)` client-side via `exifr` before canvas resizing, both online and offline.
-- [ ] Extracted `latitude`, `longitude`, and `taken_at` persist on PocketBase `photos` records (and through the offline Outbox) and drive exact pin placement on the global **Photo Map** (falling back to Spot/Destination when unset).
-- [ ] Geotagged photos falling inside a Spot/Destination Geo-Zone (`radius_m`) propose an accurate one-tap link before upload, preferring the most specific matching Spot zone.
-- [ ] Geotagged photos outside existing Spot zones offer a one-tap **Create Impromptu Spot** flow prefilled with coordinates and timestamp.
-- [ ] Users can open an interactive **Photo Location Picker** on any photo (defaulting to EXIF GPS, then attached Spot/Destination) to set or override its exact coordinates.
+- [x] Selecting photos extracts `DateTimeOriginal` and GPS `(latitude, longitude)` client-side via `exifr` before canvas resizing, both online and offline.
+- [x] Extracted `latitude`, `longitude`, and `taken_at` persist on PocketBase `photos` records (and through the offline Outbox) and drive exact pin placement on the global **Photo Map** (falling back to Spot/Destination when unset).
+- [x] Geotagged photos falling inside a Spot/Destination Geo-Zone (`radius_m`) propose an accurate one-tap link before upload, preferring the most specific matching Spot zone.
+- [x] Geotagged photos outside existing Spot zones offer a one-tap **Create Impromptu Spot** flow prefilled with coordinates and timestamp.
+- [x] Users can open an interactive **Photo Location Picker** on any photo (defaulting to EXIF GPS, then attached Spot/Destination) to set or override its exact coordinates.
 
 ## Open Questions
 

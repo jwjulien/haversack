@@ -1,12 +1,14 @@
-import { Camera, ChevronLeft, ChevronRight, Trash2, X } from 'lucide-solid';
+import { Camera, ChevronLeft, ChevronRight, Clock, MapPin, Trash2, X } from 'lucide-solid';
 import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
-import type { TripPhoto } from '@/engine';
+import { PhotoLocationPickerModal } from '@/components/media/PhotoLocationPickerModal';
+import { formatExifTimestamp, type TripPhoto } from '@/engine';
 import { getOfflineBlobUrl, photoThumbBlobKey } from '@/lib/offline-packs';
 import { enqueueTripPhoto } from '@/lib/offline-sync';
 import {
   deleteTripPhoto,
   getPhotoUrl,
   updatePhotoCaption,
+  updatePhotoLocation,
   uploadTripPhoto,
 } from '@/lib/pb-journal';
 
@@ -28,6 +30,7 @@ export function PhotoStrip(props: PhotoStripProps) {
   const [lightboxIdx, setLightboxIdx] = createSignal<number | null>(null);
   const [editingCaption, setEditingCaption] = createSignal('');
   const [savingCaption, setSavingCaption] = createSignal(false);
+  const [showLocationPicker, setShowLocationPicker] = createSignal(false);
   const [localUrls, setLocalUrls] = createSignal<Record<string, string>>({});
 
   let fileInput: HTMLInputElement | undefined;
@@ -215,10 +218,39 @@ export function PhotoStrip(props: PhotoStripProps) {
           <div class="lightbox-backdrop" role="dialog" aria-modal="true" onClick={closeLightbox}>
             <div class="lightbox-panel" onClick={(e) => e.stopPropagation()}>
               <div class="lightbox-topbar">
-                <span class="list-row-sub">
-                  {(lightboxIdx() ?? 0) + 1} / {props.photos.length}
-                </span>
+                <div class="chip-list" style={{ 'align-items': 'center' }}>
+                  <span class="list-row-sub">
+                    {(lightboxIdx() ?? 0) + 1} / {props.photos.length}
+                  </span>
+                  <Show when={formatExifTimestamp(photo().taken_at)}>
+                    {(ts) => (
+                      <span class="pill">
+                        <Clock size={12} aria-hidden="true" />
+                        {ts()}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={photo().latitude !== null && photo().latitude !== undefined}>
+                    <span class="pill pill-accent">
+                      <MapPin size={12} aria-hidden="true" />
+                      Pinned
+                    </span>
+                  </Show>
+                </div>
                 <div class="header-actions">
+                  <Show when={props.uploadTarget && photo().collectionId !== 'offline_outbox'}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      title="Set or override photo location on map"
+                      onClick={() => setShowLocationPicker(true)}
+                    >
+                      <MapPin size={14} aria-hidden="true" />
+                      {photo().latitude !== null && photo().latitude !== undefined
+                        ? 'Edit Pin'
+                        : 'Set Location'}
+                    </button>
+                  </Show>
                   <Show when={props.uploadTarget}>
                     <button
                       type="button"
@@ -302,6 +334,22 @@ export function PhotoStrip(props: PhotoStripProps) {
               </Show>
             </div>
           </div>
+        )}
+      </Show>
+
+      <Show when={showLocationPicker() && activePhoto()}>
+        {(photo) => (
+          <PhotoLocationPickerModal
+            previewUrl={photoSrc(photo(), '300x300')}
+            caption={photo().caption || 'Trip photo'}
+            latitude={photo().latitude ?? null}
+            longitude={photo().longitude ?? null}
+            onClose={() => setShowLocationPicker(false)}
+            onSave={async (coords) => {
+              await updatePhotoLocation(photo().id, coords);
+              await props.onChanged?.();
+            }}
+          />
         )}
       </Show>
     </div>

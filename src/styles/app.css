@@ -4128,3 +4128,86 @@ input:focus-visible {
     border-left: none;
   }
 }
+
+/* ── EXIF Photo Auto-Linking & Photo Location Picker ─────────────────────── */
+
+.photo-picker-backdrop {
+  z-index: 1050;
+}
+
+.photo-picker-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.photo-picker-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.photo-picker-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exif-match-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 168, 123, 0.45);
+  background: rgba(125, 168, 123, 0.14);
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  line-height: 1.25;
+}
+
+.exif-match-chip svg {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.exif-coords-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  width: fit-content;
+}
+
+.exif-impromptu-btn {
+  width: 100%;
+  justify-content: center;
+  font-size: 0.75rem;
+  padding: 4px 8px;
+}
+
+.recap-photo-pin-btn {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  border-radius: 6px;
+}
+
+.recap-photo-pin-btn.active {
+  background: var(--accent-primary);
+  color: #0e1410;
+}

@@ -17,6 +17,7 @@ import {
   getEarlierUnrecappedDays,
   getLocalTodayIso,
   spotHref,
+  type Destination,
   type JournalEntry,
   type Lodging,
   type Spot,
@@ -46,6 +47,7 @@ export interface JournalTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   spots: Spot[];
+  destinations?: Destination[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
   fileToken: string;
@@ -845,6 +847,8 @@ export function JournalTab(props: JournalTabProps) {
             todayIso={todayIso}
             visits={props.visits}
             spots={props.spots}
+            destinations={props.destinations}
+            lodgings={props.lodgings}
             journalEntries={props.journalEntries}
             photos={props.photos}
             isOnline={isOnline()}

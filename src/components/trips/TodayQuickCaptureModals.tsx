@@ -1,12 +1,21 @@
-import { Camera, DollarSign, MapPin, NotebookPen, X } from 'lucide-solid';
+import { Camera, DollarSign, MapPin, NotebookPen, Plus, X } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type {
-  BudgetCategory,
-  Destination,
-  Spot,
-  SpotCategory,
-  TodayVisitItem,
+import { ImpromptuSpotModal } from '@/components/media/ImpromptuSpotModal';
+import { PhotoLocationPickerModal } from '@/components/media/PhotoLocationPickerModal';
+import {
+  extractExifDateAndTime,
+  formatExifTimestamp,
+  matchPhotoToTripEntities,
+  type BudgetCategory,
+  type Destination,
+  type Lodging,
+  type PhotoTripMatchResult,
+  type Spot,
+  type SpotCategory,
+  type TodayVisitItem,
+  type Visit,
 } from '@/engine';
+import { extractPhotoExif } from '@/lib/exif';
 import { focusField } from '@/lib/focus';
 import { enqueueExpense, enqueueJournalEntry, enqueueTripPhoto } from '@/lib/offline-sync';
 import {
@@ -347,8 +356,13 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
 }
 
 export interface QuickPhotoModalProps {
-  tripId: string;
+  trip: TripRecord;
+  targetDate: string;
   todayVisits: TodayVisitItem[];
+  allVisits: Visit[];
+  spots: Spot[];
+  destinations: Destination[];
+  lodgings: Lodging[];
   isOnline: boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -362,8 +376,56 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
   const [file, setFile] = createSignal<File | null>(null);
   const [visitId, setVisitId] = createSignal(defaultVisitId);
   const [caption, setCaption] = createSignal('');
+  const [latitude, setLatitude] = createSignal<number | null>(null);
+  const [longitude, setLongitude] = createSignal<number | null>(null);
+  const [takenAt, setTakenAt] = createSignal<string | null>(null);
+  const [matchResult, setMatchResult] = createSignal<PhotoTripMatchResult | null>(null);
+  const [customVisit, setCustomVisit] = createSignal<{ id: string; label: string } | null>(null);
+  const [showPinPicker, setShowPinPicker] = createSignal(false);
+  const [showImpromptu, setShowImpromptu] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+
+  const runMatch = (lat: number | null, lng: number | null, ts: string | null) => {
+    if (lat === null || lng === null) {
+      setMatchResult(null);
+      return null;
+    }
+    const res = matchPhotoToTripEntities({
+      latitude: lat,
+      longitude: lng,
+      takenAt: ts,
+      selectedDate: props.targetDate,
+      tripDestinationIds: props.trip.destinations,
+      visits: props.allVisits,
+      spots: props.spots,
+      lodgings: props.lodgings,
+      destinations: props.destinations,
+    });
+    setMatchResult(res);
+    return res;
+  };
+
+  const handleFileChange = (chosen: File | null) => {
+    setFile(chosen);
+    setLatitude(null);
+    setLongitude(null);
+    setTakenAt(null);
+    setMatchResult(null);
+    if (!chosen) return;
+    void extractPhotoExif(chosen).then((exif) => {
+      setLatitude(exif.latitude);
+      setLongitude(exif.longitude);
+      setTakenAt(exif.takenAt);
+      const res = runMatch(exif.latitude, exif.longitude, exif.takenAt);
+      if (res?.bestMatch?.kind === 'visit' && res.bestMatch.visitId) {
+        setVisitId(res.bestMatch.visitId);
+        if (!props.todayVisits.some((v) => v.visit.id === res.bestMatch!.visitId)) {
+          setCustomVisit({ id: res.bestMatch.visitId, label: res.bestMatch.label });
+        }
+      }
+    });
+  };
 
   const handleSubmit = async (e: SubmitEvent) => {
     e.preventDefault();
@@ -377,11 +439,14 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
     setBusy(true);
     try {
       const payload = {
-        trip: props.tripId,
+        trip: props.trip.id,
         visit: visitId() || null,
         journal_entry: null,
         file: chosen,
         caption: caption().trim(),
+        latitude: latitude(),
+        longitude: longitude(),
+        taken_at: takenAt(),
       };
       if (props.isOnline) {
         await uploadTripPhoto(payload);
@@ -396,6 +461,9 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
       setBusy(false);
     }
   };
+
+  const formattedTime = () => formatExifTimestamp(takenAt());
+  const bestMatch = () => matchResult()?.bestMatch ?? null;
 
   return (
     <div
@@ -434,13 +502,61 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
           <input
             id="qp-file"
             type="file"
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             required
-            onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+            onChange={(e) => handleFileChange(e.currentTarget.files?.[0] ?? null)}
           />
         </div>
 
-        <Show when={props.todayVisits.length > 0}>
+        <Show when={file()}>
+          <div class="row-between" style={{ gap: '8px', 'flex-wrap': 'wrap' }}>
+            <Show
+              when={bestMatch() || formattedTime()}
+              fallback={
+                <span class="field-hint">
+                  {latitude() !== null ? 'EXIF GPS detected' : 'No EXIF GPS found'}
+                </span>
+              }
+            >
+              <div class="exif-match-chip">
+                <MapPin size={12} aria-hidden="true" />
+                <span>
+                  {bestMatch() ? `Matched: ${bestMatch()!.label}` : 'EXIF'}
+                  {formattedTime() ? ` · ${formattedTime()}` : ''}
+                </span>
+              </div>
+            </Show>
+            <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap' }}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => setShowPinPicker(true)}
+              >
+                <MapPin size={13} aria-hidden="true" />
+                {latitude() !== null ? 'Edit Pin' : 'Set Pin'}
+              </button>
+              <Show
+                when={
+                  props.isOnline &&
+                  latitude() !== null &&
+                  longitude() !== null &&
+                  matchResult()?.outsideAllSpots
+                }
+              >
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => setShowImpromptu(true)}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  Create Spot Here
+                </button>
+              </Show>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={props.todayVisits.length > 0 || customVisit()}>
           <div class="field">
             <label for="qp-visit">Link to Stop (optional)</label>
             <select
@@ -449,7 +565,9 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
               value={visitId()}
               onChange={(e) => setVisitId(e.currentTarget.value)}
             >
-              <option value="">General trip photo</option>
+              <option value="" selected={visitId() === ''}>
+                General trip photo
+              </option>
               <For each={props.todayVisits}>
                 {(item) => (
                   <option value={item.visit.id} selected={item.visit.id === visitId()}>
@@ -457,6 +575,20 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
                   </option>
                 )}
               </For>
+              <Show
+                when={
+                  customVisit() &&
+                  !props.todayVisits.some((v) => v.visit.id === customVisit()!.id)
+                    ? customVisit()
+                    : null
+                }
+              >
+                {(cv) => (
+                  <option value={cv().id} selected={cv().id === visitId()}>
+                    {cv().label}
+                  </option>
+                )}
+              </Show>
             </select>
           </div>
         </Show>
@@ -481,6 +613,60 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
           </button>
         </div>
       </form>
+
+      <Show when={showPinPicker()}>
+        <PhotoLocationPickerModal
+          caption={caption() || file()?.name || 'Photo'}
+          latitude={latitude()}
+          longitude={longitude()}
+          onClose={() => setShowPinPicker(false)}
+          onSave={(coords) => {
+            setLatitude(coords.latitude);
+            setLongitude(coords.longitude);
+            runMatch(coords.latitude, coords.longitude, takenAt());
+          }}
+        />
+      </Show>
+
+      <Show when={showImpromptu() && latitude() !== null && longitude() !== null}>
+        {(() => {
+          const { date: exifDate, time: exifTime } = extractExifDateAndTime(takenAt());
+          return (
+            <ImpromptuSpotModal
+              tripId={props.trip.id}
+              tripDestinationIds={props.trip.destinations}
+              destinations={props.destinations}
+              latitude={latitude()!}
+              longitude={longitude()!}
+              defaultDestinationId={matchResult()?.nearestDestinationId ?? null}
+              defaultDate={exifDate ?? props.targetDate}
+              defaultTime={exifTime}
+              onClose={() => setShowImpromptu(false)}
+              onCreated={async ({ spot, visit }) => {
+                setCustomVisit({ id: visit.id, label: spot.name });
+                setVisitId(visit.id);
+                setMatchResult({
+                  bestMatch: {
+                    kind: 'visit',
+                    visitId: visit.id,
+                    spotId: spot.id,
+                    lodgingId: null,
+                    destinationId: spot.destination,
+                    label: spot.name,
+                    distanceM: 0,
+                    effectiveRadiusM: 300,
+                    dateMatches: true,
+                  },
+                  allMatches: [],
+                  nearestDestinationId: spot.destination,
+                  outsideAllSpots: false,
+                });
+                await props.onSaved();
+              }}
+            />
+          );
+        })()}
+      </Show>
     </div>
   );
 }

@@ -60,6 +60,9 @@ export interface RecapPhotoDraft {
   caption: string;
   /** `'highlight'` attaches to the newly created highlight journal entry (or trip-level if no highlight); `'trip'` attaches trip-level; otherwise a Visit ID. */
   target: 'highlight' | 'trip' | string;
+  latitude?: number | null;
+  longitude?: number | null;
+  takenAt?: string | null;
 }
 
 export interface RecapSavePlan {
@@ -75,6 +78,9 @@ export interface RecapSavePlan {
     caption: string;
     visitId: string | null;
     attachToHighlight: boolean;
+    latitude: number | null;
+    longitude: number | null;
+    takenAt: string | null;
   }>;
   hasChanges: boolean;
 }
@@ -323,6 +329,9 @@ export function buildRecapSavePlan(input: {
       caption: p.caption.trim(),
       visitId: isVisitTarget ? p.target : null,
       attachToHighlight: !isVisitTarget && p.target === 'highlight' && journalEntry !== null,
+      latitude: p.latitude ?? null,
+      longitude: p.longitude ?? null,
+      takenAt: p.takenAt ?? null,
     };
   });
 

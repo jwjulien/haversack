@@ -216,4 +216,49 @@ describe('global gallery projections', () => {
     expect(sitePin.label).toBe('Site 68D');
     expect(sitePin.photos).toHaveLength(1);
   });
+
+  it('prioritizes exact photo EXIF/Location Picker coordinates and taken_at over Spot/Destination', () => {
+    const photoWithExif: TripPhoto = {
+      id: 'p-exif',
+      collectionId: 'c',
+      collectionName: 'trip_photos',
+      trip: 't1',
+      visit: 'v1',
+      journal_entry: null,
+      file: 'exact.jpg',
+      caption: 'Exact overlook',
+      uploaded_by: 'u1',
+      latitude: 55.9486,
+      longitude: -3.1999,
+      taken_at: '2024-09-21T16:45:00',
+      created: '2025-01-01 10:00:00Z',
+    };
+    const photoTripLevelExif: TripPhoto = {
+      ...photoWithExif,
+      id: 'p-exif-trip',
+      visit: null,
+      taken_at: '2024-09-22T09:15:00',
+    };
+
+    const res = enrichGalleryPhotos(
+      [photoWithExif, photoTripLevelExif],
+      trips,
+      visits,
+      spots,
+      destinations,
+    );
+    const e1 = res.find((x) => x.photo.id === 'p-exif')!;
+    expect(e1.coordSource).toBe('photo');
+    expect(e1.latitude).toBe(55.9486);
+    expect(e1.longitude).toBe(-3.1999);
+
+    const e2 = res.find((x) => x.photo.id === 'p-exif-trip')!;
+    expect(e2.coordSource).toBe('photo');
+    expect(e2.date).toBe('2024-09-22');
+
+    const proj = buildPhotoMapLocations(res);
+    expect(proj.mappedPhotoCount).toBe(2);
+    expect(proj.locations).toHaveLength(1);
+    expect(proj.locations[0].latitude).toBe(55.9486);
+  });
 });

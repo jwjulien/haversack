@@ -25,3 +25,4 @@ export * from './today';
 export * from './weather';
 export * from './geo-zones';
 export * from './recap';
+export * from './exif';

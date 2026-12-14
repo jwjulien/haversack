@@ -23,6 +23,9 @@ export interface TripPhoto {
   file: string;
   caption: string;
   uploaded_by: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  taken_at?: string | null;
   created: string;
 }
 

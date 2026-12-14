@@ -253,6 +253,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             spots={props.spots}
+            destinations={props.destinations}
             journalEntries={props.journalEntries}
             photos={props.photos}
             fileToken={props.fileToken}

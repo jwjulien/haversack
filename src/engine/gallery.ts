@@ -27,7 +27,7 @@ export interface EnrichedGalleryPhoto {
   destinationName: string | null;
   latitude: number | null;
   longitude: number | null;
-  coordSource: 'spot' | 'destination' | null;
+  coordSource: 'photo' | 'spot' | 'destination' | null;
 }
 
 export interface GalleryFilterOptions {
@@ -130,13 +130,27 @@ export function enrichGalleryPhotos(
       : null;
 
     // Coordinate resolution cascade:
-    // 1. Visit's Spot (with Destination fallback via resolveSpotCoordinates)
-    // 2. If trip-level photo and trip has exactly 1 linked Destination with coordinates, use that
+    // 1. Exact photo coordinates (EXIF GPS or manual Location Picker override)
+    // 2. Visit's Spot (with Destination fallback via resolveSpotCoordinates)
+    // 3. If trip-level photo and trip has exactly 1 linked Destination with coordinates, use that
     let latitude: number | null = null;
     let longitude: number | null = null;
-    let coordSource: 'spot' | 'destination' | null = null;
+    let coordSource: 'photo' | 'spot' | 'destination' | null = null;
 
-    if (spot) {
+    if (
+      typeof photo.latitude === 'number' &&
+      typeof photo.longitude === 'number' &&
+      Number.isFinite(photo.latitude) &&
+      Number.isFinite(photo.longitude) &&
+      !(photo.latitude === 0 && photo.longitude === 0)
+    ) {
+      latitude = photo.latitude;
+      longitude = photo.longitude;
+      coordSource = 'photo';
+      if (!destination && trip && trip.destinations.length === 1) {
+        destination = destinationsById.get(trip.destinations[0]) ?? null;
+      }
+    } else if (spot) {
       const resolved = resolveSpotCoordinates(spot, destinationsById);
       if (resolved) {
         latitude = resolved.latitude;
@@ -157,6 +171,7 @@ export function enrichGalleryPhotos(
 
     const date =
       normalizeDatePrefix(visit?.date) ??
+      normalizeDatePrefix(photo.taken_at) ??
       normalizeDatePrefix(trip?.start) ??
       normalizeDatePrefix(photo.created);
     const year = date ? date.slice(0, 4) : 'Undated';
@@ -309,22 +324,28 @@ export function buildPhotoMapLocations(items: EnrichedGalleryPhoto[]): PhotoMapP
 
     mappedPhotoCount++;
 
-    // Key by spot (when spot has own coords), else destination, else rounded coords
+    // Key by exact photo coords (when photo has own pin), else spot, else destination, else rounded coords
     const locKey =
-      item.coordSource === 'spot' && item.spotId
-        ? `spot:${item.spotId}`
-        : item.destinationId
-          ? `dest:${item.destinationId}`
-          : `coord:${item.latitude.toFixed(4)},${item.longitude.toFixed(4)}`;
+      item.coordSource === 'photo'
+        ? `photo:${item.latitude.toFixed(4)},${item.longitude.toFixed(4)}`
+        : item.coordSource === 'spot' && item.spotId
+          ? `spot:${item.spotId}`
+          : item.destinationId
+            ? `dest:${item.destinationId}`
+            : `coord:${item.latitude.toFixed(4)},${item.longitude.toFixed(4)}`;
 
     let loc = locMap.get(locKey);
     if (!loc) {
       const label =
-        item.coordSource === 'spot' && item.spotName && item.spotName !== item.destinationName
-          ? item.spotName
-          : item.destinationName ?? item.spotName ?? item.tripName;
+        item.coordSource === 'photo'
+          ? item.spotName ?? item.destinationName ?? item.tripName
+          : item.coordSource === 'spot' && item.spotName && item.spotName !== item.destinationName
+            ? item.spotName
+            : item.destinationName ?? item.spotName ?? item.tripName;
       const subtitle =
-        item.coordSource === 'spot' && item.destinationName && item.destinationName !== label
+        (item.coordSource === 'spot' || item.coordSource === 'photo') &&
+        item.destinationName &&
+        item.destinationName !== label
           ? item.destinationName
           : item.tripName;
 

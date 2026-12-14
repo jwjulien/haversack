@@ -1,9 +1,15 @@
 import { A } from '@solidjs/router';
-import { Calendar, ChevronLeft, ChevronRight, Compass, MapPin, Trash2, X } from 'lucide-solid';
+import { Calendar, ChevronLeft, ChevronRight, Clock, Compass, MapPin, Trash2, X } from 'lucide-solid';
 import { Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
-import type { EnrichedGalleryPhoto } from '@/engine';
-import { deleteTripPhoto, getPhotoUrl, updatePhotoCaption } from '@/lib/pb-journal';
+import { PhotoLocationPickerModal } from '@/components/media/PhotoLocationPickerModal';
+import { formatExifTimestamp, type EnrichedGalleryPhoto } from '@/engine';
+import {
+  deleteTripPhoto,
+  getPhotoUrl,
+  updatePhotoCaption,
+  updatePhotoLocation,
+} from '@/lib/pb-journal';
 
 export interface GalleryLightboxProps {
   photos: EnrichedGalleryPhoto[];
@@ -16,6 +22,7 @@ export interface GalleryLightboxProps {
 export function GalleryLightbox(props: GalleryLightboxProps) {
   const [editingCaption, setEditingCaption] = createSignal('');
   const [saving, setSaving] = createSignal(false);
+  const [showLocationPicker, setShowLocationPicker] = createSignal(false);
 
   const activeItem = () => {
     const idx = props.activeIndex;
@@ -138,9 +145,27 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
                       </>
                     )}
                   </Show>
+                  <Show when={formatExifTimestamp(item().photo.taken_at)}>
+                    {(ts) => (
+                      <span class="pill">
+                        <Clock size={12} aria-hidden="true" />
+                        {ts()}
+                      </span>
+                    )}
+                  </Show>
                 </div>
 
                 <div class="header-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    title="Set or override photo pin on the Photo Map"
+                    disabled={saving()}
+                    onClick={() => setShowLocationPicker(true)}
+                  >
+                    <MapPin size={14} aria-hidden="true" />
+                    {item().coordSource === 'photo' ? 'Edit Pin' : 'Set Location'}
+                  </button>
                   <button
                     type="button"
                     class="icon-btn"
@@ -206,6 +231,31 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
                 </button>
               </form>
             </div>
+
+            <Show when={showLocationPicker()}>
+              <PhotoLocationPickerModal
+                previewUrl={getPhotoUrl(item().photo, props.fileToken, '300x300')}
+                caption={item().photo.caption || item().spotName || item().tripName}
+                latitude={item().photo.latitude ?? null}
+                longitude={item().photo.longitude ?? null}
+                fallbackCoords={
+                  item().coordSource !== 'photo' &&
+                  item().latitude !== null &&
+                  item().longitude !== null
+                    ? {
+                        latitude: item().latitude!,
+                        longitude: item().longitude!,
+                        label: placeLabel() ?? item().tripName,
+                      }
+                    : null
+                }
+                onClose={() => setShowLocationPicker(false)}
+                onSave={async (coords) => {
+                  await updatePhotoLocation(item().photo.id, coords);
+                  await props.onChanged?.();
+                }}
+              />
+            </Show>
           </div>
         );
       }}

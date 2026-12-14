@@ -10,6 +10,7 @@ import {
   type OutboxReceiptRef,
   type OutboxVisitUpdate,
 } from '@/engine';
+import { extractPhotoExif } from './exif';
 import {
   dbDeleteMediaBlob,
   dbDeleteOutboxItem,
@@ -114,7 +115,21 @@ export async function enqueueTripPhoto(payload: {
   journal_entry?: string | null;
   file: File;
   caption?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  taken_at?: string | null;
 }): Promise<OutboxPhotoUpload> {
+  // Extract EXIF BEFORE preparePhotoForUpload strips metadata
+  const needExif =
+    payload.latitude === undefined ||
+    payload.longitude === undefined ||
+    payload.taken_at === undefined;
+  const extracted = needExif ? await extractPhotoExif(payload.file) : null;
+  const latitude = payload.latitude !== undefined ? payload.latitude : (extracted?.latitude ?? null);
+  const longitude =
+    payload.longitude !== undefined ? payload.longitude : (extracted?.longitude ?? null);
+  const taken_at = payload.taken_at !== undefined ? payload.taken_at : (extracted?.takenAt ?? null);
+
   const prepared = await preparePhotoForUpload(payload.file);
   const id = generateId();
   const blobKey = `outbox_photo:${id}`;
@@ -143,6 +158,9 @@ export async function enqueueTripPhoto(payload: {
       fileName: prepared.name || 'photo.jpg',
       mimeType: prepared.type || 'image/jpeg',
       uploaded_by: currentUser()?.id ?? null,
+      latitude,
+      longitude,
+      taken_at,
     },
   };
   await dbPutOutboxItem(item);
@@ -340,6 +358,9 @@ export async function syncOutbox(): Promise<{ synced: number; failed: number }> 
             journal_entry: resolvedJournalId,
             file,
             caption: item.payload.caption,
+            latitude: item.payload.latitude ?? null,
+            longitude: item.payload.longitude ?? null,
+            taken_at: item.payload.taken_at ?? null,
           });
           await dbDeleteMediaBlob(item.payload.blobKey);
           revokeCachedBlobUrl(item.payload.blobKey);

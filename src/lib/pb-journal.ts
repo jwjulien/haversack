@@ -1,5 +1,6 @@
 import type { RecordModel } from 'pocketbase';
-import type { JournalEntry, TripPhoto } from '@/engine';
+import { validateCoordinates, type JournalEntry, type TripPhoto } from '@/engine';
+import { extractPhotoExif } from './exif';
 import { pb } from './pocketbase';
 
 let cachedFileToken: { token: string; fetchedAt: number } | null = null;
@@ -99,6 +100,10 @@ function mapJournalEntry(rec: RecordModel): JournalEntry {
 }
 
 function mapTripPhoto(rec: RecordModel): TripPhoto {
+  const rawLat = typeof rec.latitude === 'number' && Number.isFinite(rec.latitude) ? rec.latitude : null;
+  const rawLng = typeof rec.longitude === 'number' && Number.isFinite(rec.longitude) ? rec.longitude : null;
+  const hasCoords = rawLat !== null && rawLng !== null && !(rawLat === 0 && rawLng === 0);
+
   return {
     id: rec.id,
     collectionId: rec.collectionId,
@@ -110,6 +115,9 @@ function mapTripPhoto(rec: RecordModel): TripPhoto {
     file: String(rec.file ?? ''),
     caption: typeof rec.caption === 'string' ? rec.caption : '',
     uploaded_by: typeof rec.uploaded_by === 'string' && rec.uploaded_by ? rec.uploaded_by : null,
+    latitude: hasCoords ? rawLat : null,
+    longitude: hasCoords ? rawLng : null,
+    taken_at: typeof rec.taken_at === 'string' && rec.taken_at.trim() ? rec.taken_at.trim() : null,
     created: String(rec.created ?? ''),
   };
 }
@@ -171,7 +179,22 @@ export async function uploadTripPhoto(payload: {
   journal_entry?: string | null;
   file: File;
   caption?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  taken_at?: string | null;
 }): Promise<TripPhoto> {
+  // Extract EXIF BEFORE preparePhotoForUpload strips metadata via canvas resize
+  const needExif =
+    payload.latitude === undefined ||
+    payload.longitude === undefined ||
+    payload.taken_at === undefined;
+  const extracted = needExif ? await extractPhotoExif(payload.file) : null;
+
+  const latitude = payload.latitude !== undefined ? payload.latitude : (extracted?.latitude ?? null);
+  const longitude =
+    payload.longitude !== undefined ? payload.longitude : (extracted?.longitude ?? null);
+  const takenAt = payload.taken_at !== undefined ? payload.taken_at : (extracted?.takenAt ?? null);
+
   const prepared = await preparePhotoForUpload(payload.file);
   const form = new FormData();
   form.append('trip', payload.trip);
@@ -179,8 +202,37 @@ export async function uploadTripPhoto(payload: {
   if (payload.journal_entry) form.append('journal_entry', payload.journal_entry);
   form.append('file', prepared);
   form.append('caption', payload.caption?.trim() ?? '');
+  if (
+    latitude !== null &&
+    longitude !== null &&
+    validateCoordinates(latitude, longitude) === null &&
+    !(latitude === 0 && longitude === 0)
+  ) {
+    form.append('latitude', String(latitude));
+    form.append('longitude', String(longitude));
+  }
+  if (takenAt) {
+    form.append('taken_at', takenAt);
+  }
 
   const rec = await pb.collection('trip_photos').create(form, { requestKey: null });
+  return mapTripPhoto(rec);
+}
+
+export async function updatePhotoLocation(
+  id: string,
+  coords: { latitude: number | null; longitude: number | null },
+): Promise<TripPhoto> {
+  const err = validateCoordinates(coords.latitude, coords.longitude);
+  if (err) throw new Error(err);
+  const hasCoords =
+    coords.latitude !== null &&
+    coords.longitude !== null &&
+    !(coords.latitude === 0 && coords.longitude === 0);
+  const rec = await pb.collection('trip_photos').update(id, {
+    latitude: hasCoords ? coords.latitude : 0,
+    longitude: hasCoords ? coords.longitude : 0,
+  });
   return mapTripPhoto(rec);
 }
 

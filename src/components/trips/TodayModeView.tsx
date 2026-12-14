@@ -993,8 +993,13 @@ export function TodayModeView(props: TodayModeViewProps) {
 
       <Show when={activeModal() === 'photo'}>
         <QuickPhotoModal
-          tripId={props.trip.id}
+          trip={props.trip}
+          targetDate={targetDate()}
           todayVisits={snapshot().visits}
+          allVisits={props.visits}
+          spots={props.spots}
+          destinations={props.destinations}
+          lodgings={props.lodgings}
           isOnline={props.isOnline}
           onClose={() => setActiveModal(null)}
           onSaved={props.onRefresh}
@@ -1020,6 +1025,8 @@ export function TodayModeView(props: TodayModeViewProps) {
             todayIso={todayIso}
             visits={props.visits}
             spots={props.spots}
+            destinations={props.destinations}
+            lodgings={props.lodgings}
             journalEntries={props.journalEntries}
             photos={props.photos}
             isOnline={props.isOnline}
