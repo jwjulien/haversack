@@ -1,12 +1,21 @@
 import { A } from '@solidjs/router';
-import { BedDouble, BookOpen, MapPin, Pencil, Plus, Trash2 } from 'lucide-solid';
+import { BedDouble, BookOpen, MapPin, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import {
+  DailyRecapDrawer,
+  buildCatchupFingerprint,
+  dismissRecapCatchup,
+  isRecapCatchupDismissed,
+} from '@/components/trips/DailyRecapDrawer';
 import { TransitModeIcon } from '@/components/trips/TransitTab';
 import {
+  buildRecapDays,
   buildTripTimeline,
+  getEarlierUnrecappedDays,
+  getLocalTodayIso,
   spotHref,
   type JournalEntry,
   type Lodging,
@@ -42,6 +51,8 @@ export interface JournalTabProps {
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
   pendingIds?: Set<string>;
+  isOnline?: boolean;
+  canEdit?: boolean;
   onRefresh: () => Promise<void>;
 }
 
@@ -62,8 +73,55 @@ export function JournalTab(props: JournalTabProps) {
 
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  const [recapDate, setRecapDate] = createSignal<string | null>(null);
+  const [dismissVersion, setDismissVersion] = createSignal(0);
+
+  const todayIso = getLocalTodayIso();
+  const canEdit = () => props.canEdit ?? true;
+  const isOnline = () =>
+    props.isOnline ?? (typeof navigator === 'undefined' ? true : navigator.onLine);
 
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+
+  const recapDays = createMemo(() =>
+    buildRecapDays({
+      trip: props.trip,
+      visits: props.visits,
+      spots: props.spots,
+      journalEntries: props.journalEntries,
+      photos: props.photos,
+      todayIso,
+    }),
+  );
+
+  const earlierUnrecapped = createMemo(() =>
+    getEarlierUnrecappedDays(recapDays(), todayIso),
+  );
+
+  const catchupFingerprint = createMemo(() =>
+    buildCatchupFingerprint(earlierUnrecapped().map((d) => d.date)),
+  );
+
+  const showCatchupPill = createMemo(() => {
+    void dismissVersion();
+    if (!canEdit()) return false;
+    if (earlierUnrecapped().length === 0) return false;
+    return !isRecapCatchupDismissed(props.trip.id, catchupFingerprint());
+  });
+
+  const handleDismissCatchup = () => {
+    dismissRecapCatchup(props.trip.id, catchupFingerprint());
+    setDismissVersion((v) => v + 1);
+  };
+
+  const defaultRecapDate = () => {
+    const unrecapped = earlierUnrecapped();
+    if (unrecapped.length > 0) return unrecapped[0].date;
+    const days = recapDays();
+    const todayMatch = days.find((d) => d.date === todayIso);
+    if (todayMatch) return todayMatch.date;
+    return days[days.length - 1]?.date ?? props.trip.start ?? todayIso;
+  };
 
   const timelineDays = createMemo(() =>
     buildTripTimeline(
@@ -325,11 +383,48 @@ export function JournalTab(props: JournalTabProps) {
         <p class="toolbar-hint">
           Chronological trip story stitching together Visits, Journal notes, and private photos.
         </p>
-        <button type="button" class="btn btn-primary btn-sm" onClick={() => openNewNote()}>
-          <Plus size={15} />
-          Add Journal Note
-        </button>
+        <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+          <Show when={canEdit()}>
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={() => setRecapDate(defaultRecapDate())}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              Daily Recap
+            </button>
+          </Show>
+          <button type="button" class="btn btn-primary btn-sm" onClick={() => openNewNote()}>
+            <Plus size={15} />
+            Add Journal Note
+          </button>
+        </div>
       </div>
+
+      <Show when={showCatchupPill()}>
+        <div class="recap-catchup-pill" role="region" aria-label="Earlier un-recapped days">
+          <button
+            type="button"
+            class="recap-catchup-action"
+            onClick={() => setRecapDate(earlierUnrecapped()[0].date)}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>
+              {earlierUnrecapped().length} earlier day
+              {earlierUnrecapped().length === 1 ? '' : 's'} un-recapped — catch up
+            </span>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Dismiss catch-up reminder"
+            title="Dismiss"
+            onClick={handleDismissCatchup}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </Show>
 
       <Show when={error()}>
         {(msg) => (
@@ -431,14 +526,28 @@ export function JournalTab(props: JournalTabProps) {
                     <TimeAgoBadge date={day.date} />
                   </div>
                   <Show when={day.date}>
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      onClick={() => openNewNote(day.date)}
-                    >
-                      <Plus size={14} />
-                      Add Note
-                    </button>
+                    {(dayDate) => (
+                      <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap' }}>
+                        <Show when={canEdit()}>
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            onClick={() => setRecapDate(dayDate())}
+                          >
+                            <Sparkles size={13} aria-hidden="true" />
+                            Recap
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          onClick={() => openNewNote(dayDate())}
+                        >
+                          <Plus size={14} />
+                          Add Note
+                        </button>
+                      </div>
+                    )}
                   </Show>
                 </div>
 
@@ -726,6 +835,23 @@ export function JournalTab(props: JournalTabProps) {
             )}
           </For>
         </div>
+      </Show>
+
+      <Show when={recapDate()}>
+        {(date) => (
+          <DailyRecapDrawer
+            trip={props.trip}
+            initialDate={date()}
+            todayIso={todayIso}
+            visits={props.visits}
+            spots={props.spots}
+            journalEntries={props.journalEntries}
+            photos={props.photos}
+            isOnline={isOnline()}
+            onClose={() => setRecapDate(null)}
+            onSaved={props.onRefresh}
+          />
+        )}
       </Show>
     </div>
   );

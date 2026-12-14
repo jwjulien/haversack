@@ -25,10 +25,18 @@ import {
   NotebookPen,
   Plus,
   RefreshCw,
+  Sparkles,
   Sun,
   TrainFront,
+  X,
 } from 'lucide-solid';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import {
+  DailyRecapDrawer,
+  buildCatchupFingerprint,
+  dismissRecapCatchup,
+  isRecapCatchupDismissed,
+} from '@/components/trips/DailyRecapDrawer';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
   QuickAddStopModal,
@@ -39,9 +47,11 @@ import {
 import {
   addDaysIso,
   buildExternalMapsUrl,
+  buildRecapDays,
   buildTodaySnapshot,
   describeWmoWeatherCode,
   formatShortDayLabel,
+  getEarlierUnrecappedDays,
   getLocalTodayIso,
   type BudgetCategory,
   type CachedTripForecast,
@@ -128,10 +138,43 @@ export function TodayModeView(props: TodayModeViewProps) {
   const [savingVisitId, setSavingVisitId] = createSignal<string | null>(null);
   const [actionError, setActionError] = createSignal<string | null>(null);
 
-  // Quick capture modals
+  // Quick capture modals & Daily Recap drawer
   const [activeModal, setActiveModal] = createSignal<
     'expense' | 'note' | 'photo' | 'stop' | null
   >(null);
+  const [recapDate, setRecapDate] = createSignal<string | null>(null);
+  const [dismissVersion, setDismissVersion] = createSignal(0);
+
+  const recapDays = createMemo(() =>
+    buildRecapDays({
+      trip: props.trip,
+      visits: props.visits,
+      spots: props.spots,
+      journalEntries: props.journalEntries,
+      photos: props.photos,
+      todayIso,
+    }),
+  );
+
+  const earlierUnrecapped = createMemo(() =>
+    getEarlierUnrecappedDays(recapDays(), todayIso),
+  );
+
+  const catchupFingerprint = createMemo(() =>
+    buildCatchupFingerprint(earlierUnrecapped().map((d) => d.date)),
+  );
+
+  const showCatchupPill = createMemo(() => {
+    void dismissVersion();
+    if (!props.canEdit) return false;
+    if (earlierUnrecapped().length === 0) return false;
+    return !isRecapCatchupDismissed(props.trip.id, catchupFingerprint());
+  });
+
+  const handleDismissCatchup = () => {
+    dismissRecapCatchup(props.trip.id, catchupFingerprint());
+    setDismissVersion((v) => v + 1);
+  };
 
   const snapshot = createMemo(() =>
     buildTodaySnapshot({
@@ -394,10 +437,22 @@ export function TodayModeView(props: TodayModeViewProps) {
               )}
             </Show>
           </div>
-          <button type="button" class="btn btn-sm" onClick={props.onOpenFullWorkspace}>
-            <LayoutGrid size={14} aria-hidden="true" />
-            Full Workspace
-          </button>
+          <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap' }}>
+            <Show when={props.canEdit}>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onClick={() => setRecapDate(targetDate())}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                Daily Recap
+              </button>
+            </Show>
+            <button type="button" class="btn btn-sm" onClick={props.onOpenFullWorkspace}>
+              <LayoutGrid size={14} aria-hidden="true" />
+              Full Workspace
+            </button>
+          </div>
         </div>
 
         <div class="today-stepper-row">
@@ -436,6 +491,32 @@ export function TodayModeView(props: TodayModeViewProps) {
           </button>
         </div>
       </div>
+
+      {/* Subtle dismissible catch-up pill for earlier un-recapped trip days */}
+      <Show when={showCatchupPill()}>
+        <div class="recap-catchup-pill" role="region" aria-label="Earlier un-recapped days">
+          <button
+            type="button"
+            class="recap-catchup-action"
+            onClick={() => setRecapDate(earlierUnrecapped()[0].date)}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>
+              {earlierUnrecapped().length} earlier day
+              {earlierUnrecapped().length === 1 ? '' : 's'} un-recapped — catch up
+            </span>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Dismiss catch-up reminder"
+            title="Dismiss"
+            onClick={handleDismissCatchup}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </Show>
 
       <Show when={actionError()}>
         {(msg) => (
@@ -929,6 +1010,23 @@ export function TodayModeView(props: TodayModeViewProps) {
           onClose={() => setActiveModal(null)}
           onSaved={props.onRefresh}
         />
+      </Show>
+
+      <Show when={recapDate()}>
+        {(date) => (
+          <DailyRecapDrawer
+            trip={props.trip}
+            initialDate={date()}
+            todayIso={todayIso}
+            visits={props.visits}
+            spots={props.spots}
+            journalEntries={props.journalEntries}
+            photos={props.photos}
+            isOnline={props.isOnline}
+            onClose={() => setRecapDate(null)}
+            onSaved={props.onRefresh}
+          />
+        )}
       </Show>
     </div>
   );

@@ -54,6 +54,8 @@ export interface ItineraryTabProps {
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
   pendingIds?: Set<string>;
+  isOnline?: boolean;
+  canEdit?: boolean;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
@@ -256,6 +258,8 @@ export function ItineraryTab(props: ItineraryTabProps) {
             fileToken={props.fileToken}
             usersById={props.usersById}
             pendingIds={props.pendingIds}
+            isOnline={props.isOnline}
+            canEdit={props.canEdit}
             onRefresh={props.onRefresh}
           />
         </Match>

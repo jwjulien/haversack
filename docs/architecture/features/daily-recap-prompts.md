@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 955c6ced-4a9a-4f35-b7fd-2d5eec2f5105
 modified_by: jared
-modified_on: "2026-12-13T15:14:00-05:00"
+modified_on: "2026-12-13T21:13:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Daily Recap Prompts
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab
@@ -42,11 +42,11 @@ Offers a lightweight, zero-pressure **End-of-Day Recap** drawer/card for any day
 
 ## Acceptance Criteria
 
-- [ ] Users can open a **Daily Recap** card/drawer for today or any earlier trip day from **On-Trip Today Mode** or the **Trip Journal** timeline, with a subtle indicator for prior un-recapped days.
-- [ ] Inside the recap drawer, users can switch between previous days and use **Save & Next Day** to catch up across multiple missed days in one sitting.
-- [ ] Daily Recap allows rapid inline updates to that day's Visits (`status`, `verdict`, brief notes), creation of an optional "Highlight of the day" Journal Entry, and batch photo upload.
-- [ ] Saving a Daily Recap works both online and offline (queuing Visit updates, Journal Entry, and Photos into the Outbox without duplicating records on sync).
-- [ ] Leaving any section blank (e.g., no highlight note or no photos) saves cleanly without creating empty records.
+- [x] Users can open a **Daily Recap** card/drawer for today or any earlier trip day from **On-Trip Today Mode** or the **Trip Journal** timeline, with a subtle indicator for prior un-recapped days.
+- [x] Inside the recap drawer, users can switch between previous days and use **Save & Next Day** to catch up across multiple missed days in one sitting.
+- [x] Daily Recap allows rapid inline updates to that day's Visits (`status`, `verdict`, brief notes), creation of an optional "Highlight of the day" Journal Entry, and batch photo upload.
+- [x] Saving a Daily Recap works both online and offline (queuing Visit updates, Journal Entry, and Photos into the Outbox without duplicating records on sync).
+- [x] Leaving any section blank (e.g., no highlight note or no photos) saves cleanly without creating empty records.
 
 ## Open Questions
 

@@ -1248,6 +1248,8 @@ export function TripDetailPage() {
                     fileToken={loaded().fileToken}
                     usersById={usersById()}
                     pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
+                    isOnline={isOnline()}
+                    canEdit={canEdit()}
                     onPromoteVisitToBudget={handlePromoteVisitToBudget}
                     onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
                     onSplitLodgingToBudget={handleSplitLodgingToBudget}
