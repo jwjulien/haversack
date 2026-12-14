@@ -1,4 +1,4 @@
-import { Navigate, Route, Router } from '@solidjs/router';
+import { Navigate, Route, Router, useParams } from '@solidjs/router';
 import { AppShell } from '@/components/AppShell';
 import { RequireAuth } from '@/components/RequireAuth';
 import { CatalogPage } from '@/pages/CatalogPage';
@@ -35,6 +35,13 @@ export function App() {
             <TripDetailPage />
           </RequireAuth>
         )}
+      />
+      <Route
+        path="/trips/:id/today"
+        component={() => {
+          const params = useParams<{ id: string }>();
+          return <Navigate href={`/trips/${params.id}?view=today`} />;
+        }}
       />
       <Route
         path="/destinations"

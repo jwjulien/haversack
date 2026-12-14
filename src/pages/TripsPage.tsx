@@ -2,6 +2,7 @@ import { A, useNavigate } from '@solidjs/router';
 import { Calendar, CheckCircle2, ChevronRight, Plus, RefreshCw, Search, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { ActiveTripHeroCard } from '@/components/trips/ActiveTripHeroCard';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import type { TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
@@ -411,6 +412,11 @@ export function TripsPage() {
               </div>
             }
           >
+            <ActiveTripHeroCard
+              trips={loaded().trips}
+              destinations={loaded().destinations}
+            />
+
             <div class="toolbar" style={{ 'margin-bottom': '16px' }}>
               <div class="search-wrap">
                 <Search size={15} aria-hidden="true" />

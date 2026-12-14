@@ -21,3 +21,5 @@ export * from './documents';
 export * from './emergency';
 export * from './offline';
 export * from './permissions';
+export * from './today';
+export * from './weather';

@@ -1,5 +1,5 @@
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, HeartPulse, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-solid';
+import { ArrowLeft, Calendar, Compass, HeartPulse, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-solid';
 import {
   For,
   Match,
@@ -23,6 +23,7 @@ import {
 } from '@/components/trips/ItineraryTab';
 import { OfflineTripControl } from '@/components/trips/OfflineTripControl';
 import { ReviewTab } from '@/components/trips/ReviewTab';
+import { TodayModeView } from '@/components/trips/TodayModeView';
 import { TripSharingModal } from '@/components/trips/TripSharingModal';
 import {
   TRIP_LIST_SECTIONS,
@@ -298,6 +299,17 @@ export function TripDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = createMemo<TripWorkspaceTab>(() => parseTripWorkspaceTab(searchParams.tab));
+  const isTodayMode = createMemo(() => {
+    const raw = Array.isArray(searchParams.view) ? searchParams.view[0] : searchParams.view;
+    return raw === 'today';
+  });
+  const setViewMode = (mode: 'today' | 'workspace') => {
+    guardNavigation(() => {
+      setSearchParams({
+        view: mode === 'today' ? 'today' : undefined,
+      });
+    });
+  };
   const [showSharingModal, setShowSharingModal] = createSignal(false);
   const [showEmergencyModal, setShowEmergencyModal] = createSignal(false);
   const activeItinerarySection = createMemo<ItinerarySection>(() =>
@@ -809,6 +821,89 @@ export function TripDetailPage() {
 
             return (
             <>
+              <Show when={showEmergencyModal()}>
+                <div
+                  class="modal-backdrop"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Emergency and Medical Vault"
+                  onClick={() => setShowEmergencyModal(false)}
+                >
+                  <div
+                    class="card editor-card modal-card"
+                    style={{ 'max-width': '720px', width: '100%' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div class="row-between">
+                      <h2 class="card-title" style={{ display: 'flex', 'align-items': 'center', gap: '8px', color: '#e05a47' }}>
+                        <HeartPulse size={20} aria-hidden="true" />
+                        Emergency &amp; Medical Vault
+                      </h2>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        aria-label="Close Emergency Vault"
+                        onClick={() => setShowEmergencyModal(false)}
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                    <EmergencyVaultView
+                      trip={loaded().trip}
+                      lodgings={loaded().lodgings}
+                      spots={loaded().spots}
+                      destinations={loaded().destinations}
+                      allHouseholdProfiles={loaded().allEmergencyProfiles}
+                      attachments={loaded().emergencyAttachments}
+                      offlineResolvedProfiles={loaded().offlineEmergencyProfiles}
+                      facilities={loaded().emergencyFacilities}
+                      insuranceDocuments={loaded().documents.filter(
+                        (d) => d.category === 'insurance',
+                      )}
+                      fileToken={loaded().fileToken}
+                      isOnline={isOnline()}
+                      canEditTrip={canEdit()}
+                      onRefresh={async () => {
+                        if (isOnline()) await refetch();
+                      }}
+                    />
+                  </div>
+                </div>
+              </Show>
+
+              <Show
+                when={!isTodayMode()}
+                fallback={
+                  <TodayModeView
+                    trip={loaded().trip}
+                    lodgings={loaded().lodgings}
+                    transits={loaded().transits}
+                    visits={
+                      mergedOutbox()?.tripVisits ??
+                      loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                    }
+                    spots={loaded().spots}
+                    destinations={loaded().destinations}
+                    documents={loaded().documents}
+                    entries={loaded().entries}
+                    journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
+                    photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
+                    budgetCategories={loaded().allBudgetCategories.filter(
+                      (c) => c.trip === loaded().trip.id,
+                    )}
+                    fileToken={loaded().fileToken}
+                    isOnline={isOnline()}
+                    canEdit={canEdit()}
+                    pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
+                    onToggleDone={handleToggleDone}
+                    onOpenFullWorkspace={() => setViewMode('workspace')}
+                    onOpenEmergency={() => setShowEmergencyModal(true)}
+                    onRefresh={async () => {
+                      if (isOnline()) await refetch();
+                    }}
+                  />
+                }
+              >
               <header class="page-header">
                 <div>
                   <div class="list-row-title-line">
@@ -837,6 +932,17 @@ export function TripDetailPage() {
                 </div>
 
                 <div class="header-actions">
+                  <Show when={isTripActiveNow(loaded().trip) || Boolean(loaded().trip.start)}>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      classList={{ 'btn-primary': isTripActiveNow(loaded().trip) }}
+                      onClick={() => setViewMode('today')}
+                    >
+                      <Compass size={15} aria-hidden="true" />
+                      Today Mode
+                    </button>
+                  </Show>
                   <Show when={isTripActiveNow(loaded().trip)}>
                     <button
                       type="button"
@@ -905,56 +1011,6 @@ export function TripDetailPage() {
                     await refetch();
                   }}
                 />
-              </Show>
-
-              <Show when={showEmergencyModal()}>
-                <div
-                  class="modal-backdrop"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Emergency and Medical Vault"
-                  onClick={() => setShowEmergencyModal(false)}
-                >
-                  <div
-                    class="card editor-card modal-card"
-                    style={{ 'max-width': '720px', width: '100%' }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div class="row-between">
-                      <h2 class="card-title" style={{ display: 'flex', 'align-items': 'center', gap: '8px', color: '#e05a47' }}>
-                        <HeartPulse size={20} aria-hidden="true" />
-                        Emergency &amp; Medical Vault
-                      </h2>
-                      <button
-                        type="button"
-                        class="icon-btn"
-                        aria-label="Close Emergency Vault"
-                        onClick={() => setShowEmergencyModal(false)}
-                      >
-                        <X size={18} />
-                      </button>
-                    </div>
-                    <EmergencyVaultView
-                      trip={loaded().trip}
-                      lodgings={loaded().lodgings}
-                      spots={loaded().spots}
-                      destinations={loaded().destinations}
-                      allHouseholdProfiles={loaded().allEmergencyProfiles}
-                      attachments={loaded().emergencyAttachments}
-                      offlineResolvedProfiles={loaded().offlineEmergencyProfiles}
-                      facilities={loaded().emergencyFacilities}
-                      insuranceDocuments={loaded().documents.filter(
-                        (d) => d.category === 'insurance',
-                      )}
-                      fileToken={loaded().fileToken}
-                      isOnline={isOnline()}
-                      canEditTrip={canEdit()}
-                      onRefresh={async () => {
-                        if (isOnline()) await refetch();
-                      }}
-                    />
-                  </div>
-                </div>
               </Show>
 
               <Show when={actionError()}>
@@ -1262,6 +1318,7 @@ export function TripDetailPage() {
                   />
                 </Match>
               </Switch>
+              </Show>
             </>
             );
           }}

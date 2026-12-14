@@ -11,9 +11,9 @@ depends_on:
 horizon: next
 id: eda26a75-cce3-44c8-a0bd-f0273e12ac60
 modified_by: jared
-modified_on: "2026-12-13T15:31:00-05:00"
+modified_on: "2026-12-13T20:32:00-05:00"
 priority: high
-status: draft
+status: completed
 title: On-Trip Today Mode
 uses_concepts:
   - 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b
