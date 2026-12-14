@@ -1,11 +1,16 @@
 import {
   AlertTriangle,
+  ArrowRight,
   Bus,
   Car,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   DollarSign,
   ExternalLink,
+  Home,
   Info,
+  MapPin,
   Navigation,
   ParkingSquare,
   Pencil,
@@ -149,7 +154,18 @@ export function TransitTab(props: TransitTabProps) {
   const [tLeadUnit, setTLeadUnit] = createSignal<BookingLeadUnit>('days');
   const [tOpenTime, setTOpenTime] = createSignal('');
   const [tBookBy, setTBookBy] = createSignal('');
+  const [showCoords, setShowCoords] = createSignal(false);
   let transitTitleInput: HTMLInputElement | undefined;
+
+  const hasHomeCoords = createMemo(() => {
+    const hh = activeHousehold();
+    return (
+      hh?.home_latitude !== null &&
+      hh?.home_latitude !== undefined &&
+      hh?.home_longitude !== null &&
+      hh?.home_longitude !== undefined
+    );
+  });
 
   const sortedLodgings = createMemo(() => sortLodgings(props.lodgings));
   const sortedTransits = createMemo(() => sortTransits(props.transits));
@@ -254,6 +270,7 @@ export function TransitTab(props: TransitTabProps) {
       setTLeadUnit('days');
       setTOpenTime('');
       setTBookBy('');
+      setShowCoords(false);
       setError(null);
       setShowTransitForm(true);
       transitDirty.captureBaseline();
@@ -306,6 +323,12 @@ export function TransitTab(props: TransitTabProps) {
       setTLeadUnit(t.booking_lead_unit ?? 'days');
       setTOpenTime(t.booking_open_time ?? '');
       setTBookBy(t.book_by ?? '');
+      setShowCoords(
+        t.origin_lat !== null ||
+          t.origin_lng !== null ||
+          t.destination_lat !== null ||
+          t.destination_lng !== null,
+      );
       setError(null);
       setShowTransitForm(true);
       transitDirty.captureBaseline();
@@ -476,7 +499,7 @@ export function TransitTab(props: TransitTabProps) {
               />
             </div>
 
-            <div class="editor-grid">
+            <div class="transit-meta-grid">
               <div class="field">
                 <label for="t-mode">Mode</label>
                 <select
@@ -505,6 +528,24 @@ export function TransitTab(props: TransitTabProps) {
                 </select>
               </div>
               <div class="field">
+                <label for="t-household">Applies To</label>
+                <select
+                  id="t-household"
+                  class="select-input"
+                  value={tHousehold()}
+                  onChange={(e) => setTHousehold(e.currentTarget.value)}
+                >
+                  <option value="">All Trip Members (Shared)</option>
+                  <Show when={activeHouseholdId()}>
+                    {(hhId) => (
+                      <option value={hhId()}>
+                        {activeHousehold()?.name ?? 'My Household'} only
+                      </option>
+                    )}
+                  </Show>
+                </select>
+              </div>
+              <div class="field">
                 <label for="t-order">Leg Order</label>
                 <input
                   id="t-order"
@@ -516,109 +557,218 @@ export function TransitTab(props: TransitTabProps) {
               </div>
             </div>
 
-            <div class="editor-grid">
-              <div class="field">
-                <label for="t-dep-date">Departure / Start Date</label>
-                <input
-                  id="t-dep-date"
-                  type="date"
-                  value={tDepDate()}
-                  onInput={(e) => setTDepDate(e.currentTarget.value)}
-                />
+            <div class="transit-route-split">
+              <div class="transit-endpoint-card">
+                <div class="transit-endpoint-header">
+                  <span class="transit-endpoint-title">Departure</span>
+                  <Show when={hasHomeCoords()}>
+                    <button
+                      type="button"
+                      class="btn btn-sm transit-home-btn"
+                      onClick={() => {
+                        const hh = activeHousehold();
+                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
+                          if (!tOriginName().trim()) setTOriginName(hh.home_label || 'Home');
+                          setTOriginCoords(
+                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
+                          );
+                          setShowCoords(true);
+                        }
+                      }}
+                    >
+                      <Home size={12} aria-hidden="true" />
+                      Use Home
+                    </button>
+                  </Show>
+                </div>
+
+                <div class="transit-datetime-row">
+                  <div class="field">
+                    <label for="t-dep-date">Date</label>
+                    <input
+                      id="t-dep-date"
+                      type="date"
+                      value={tDepDate()}
+                      onInput={(e) => setTDepDate(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="t-dep-time">Time</label>
+                    <input
+                      id="t-dep-time"
+                      type="text"
+                      placeholder="e.g. 08:15"
+                      value={tDepTime()}
+                      onInput={(e) => setTDepTime(e.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="t-orig">Origin (e.g. MBS, Home)</label>
+                  <input
+                    id="t-orig"
+                    type="text"
+                    placeholder="Airport, station, or town"
+                    value={tOriginName()}
+                    onInput={(e) => setTOriginName(e.currentTarget.value)}
+                  />
+                </div>
+
+                <Show when={sortedLodgings().length > 0}>
+                  <div class="field">
+                    <label for="t-from-l">From Lodging (optional)</label>
+                    <select
+                      id="t-from-l"
+                      class="select-input"
+                      value={tFromLodging()}
+                      onChange={(e) => setTFromLodging(e.currentTarget.value)}
+                    >
+                      <option value="">None</option>
+                      <For each={sortedLodgings()}>
+                        {(l) => (
+                          <option value={l.id}>
+                            {l.name} ({l.check_in})
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </div>
+                </Show>
+
+                <Show when={showCoords()}>
+                  <div class="field">
+                    <label for="t-orig-coords">Origin Coordinates ("lat, lng")</label>
+                    <input
+                      id="t-orig-coords"
+                      type="text"
+                      placeholder="e.g. 43.5329, -84.0796"
+                      value={tOriginCoords()}
+                      onInput={(e) => setTOriginCoords(e.currentTarget.value)}
+                    />
+                  </div>
+                </Show>
               </div>
-              <div class="field">
-                <label for="t-dep-time">Departure Time</label>
-                <input
-                  id="t-dep-time"
-                  type="text"
-                  placeholder="e.g. 08:15"
-                  value={tDepTime()}
-                  onInput={(e) => setTDepTime(e.currentTarget.value)}
-                />
+
+              <div class="transit-route-arrow" aria-hidden="true">
+                <ArrowRight size={18} />
               </div>
-              <div class="field">
-                <label for="t-arr-date">Arrival / Return Date</label>
-                <input
-                  id="t-arr-date"
-                  type="date"
-                  value={tArrDate()}
-                  onInput={(e) => setTArrDate(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label for="t-arr-time">Arrival Time</label>
-                <input
-                  id="t-arr-time"
-                  type="text"
-                  placeholder="e.g. 11:45"
-                  value={tArrTime()}
-                  onInput={(e) => setTArrTime(e.currentTarget.value)}
-                />
+
+              <div class="transit-endpoint-card">
+                <div class="transit-endpoint-header">
+                  <span class="transit-endpoint-title">Arrival</span>
+                  <Show when={hasHomeCoords()}>
+                    <button
+                      type="button"
+                      class="btn btn-sm transit-home-btn"
+                      onClick={() => {
+                        const hh = activeHousehold();
+                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
+                          if (!tDestName().trim()) setTDestName(hh.home_label || 'Home');
+                          setTDestCoords(
+                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
+                          );
+                          setShowCoords(true);
+                        }
+                      }}
+                    >
+                      <Home size={12} aria-hidden="true" />
+                      Use Home
+                    </button>
+                  </Show>
+                </div>
+
+                <div class="transit-datetime-row">
+                  <div class="field">
+                    <label for="t-arr-date">Date</label>
+                    <input
+                      id="t-arr-date"
+                      type="date"
+                      value={tArrDate()}
+                      onInput={(e) => setTArrDate(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="t-arr-time">Time</label>
+                    <input
+                      id="t-arr-time"
+                      type="text"
+                      placeholder="e.g. 11:45"
+                      value={tArrTime()}
+                      onInput={(e) => setTArrTime(e.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="t-dest">Destination (e.g. FLL, Islamorada)</label>
+                  <input
+                    id="t-dest"
+                    type="text"
+                    placeholder="Airport, station, or lodging"
+                    value={tDestName()}
+                    onInput={(e) => setTDestName(e.currentTarget.value)}
+                  />
+                </div>
+
+                <Show when={sortedLodgings().length > 0}>
+                  <div class="field">
+                    <label for="t-to-l">To Lodging (optional)</label>
+                    <select
+                      id="t-to-l"
+                      class="select-input"
+                      value={tToLodging()}
+                      onChange={(e) => setTToLodging(e.currentTarget.value)}
+                    >
+                      <option value="">None</option>
+                      <For each={sortedLodgings()}>
+                        {(l) => (
+                          <option value={l.id}>
+                            {l.name} ({l.check_in})
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </div>
+                </Show>
+
+                <Show when={showCoords()}>
+                  <div class="field">
+                    <label for="t-dest-coords">Destination Coordinates ("lat, lng")</label>
+                    <input
+                      id="t-dest-coords"
+                      type="text"
+                      placeholder="e.g. 26.0726, -80.1527"
+                      value={tDestCoords()}
+                      onInput={(e) => setTDestCoords(e.currentTarget.value)}
+                    />
+                  </div>
+                </Show>
               </div>
             </div>
 
-            <div class="editor-grid">
-              <div class="field">
-                <label for="t-orig">Origin (e.g. MBS, Home)</label>
-                <input
-                  id="t-orig"
-                  type="text"
-                  placeholder="Airport, station, or town"
-                  value={tOriginName()}
-                  onInput={(e) => setTOriginName(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label for="t-dest">Destination (e.g. FLL, Islamorada)</label>
-                <input
-                  id="t-dest"
-                  type="text"
-                  placeholder="Airport, station, or lodging"
-                  value={tDestName()}
-                  onInput={(e) => setTDestName(e.currentTarget.value)}
-                />
-              </div>
-              <Show when={sortedLodgings().length > 0}>
-                <div class="field">
-                  <label for="t-from-l">From Lodging (optional)</label>
-                  <select
-                    id="t-from-l"
-                    class="select-input"
-                    value={tFromLodging()}
-                    onChange={(e) => setTFromLodging(e.currentTarget.value)}
-                  >
-                    <option value="">None</option>
-                    <For each={sortedLodgings()}>
-                      {(l) => (
-                        <option value={l.id}>
-                          {l.name} ({l.check_in})
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="t-to-l">To Lodging (optional)</label>
-                  <select
-                    id="t-to-l"
-                    class="select-input"
-                    value={tToLodging()}
-                    onChange={(e) => setTToLodging(e.currentTarget.value)}
-                  >
-                    <option value="">None</option>
-                    <For each={sortedLodgings()}>
-                      {(l) => (
-                        <option value={l.id}>
-                          {l.name} ({l.check_in})
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
-              </Show>
+            <div class="transit-coords-toggle-row">
+              <button
+                type="button"
+                class="transit-coords-toggle"
+                aria-expanded={showCoords()}
+                onClick={() => setShowCoords((v) => !v)}
+              >
+                <Show when={showCoords()} fallback={<ChevronRight size={14} aria-hidden="true" />}>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </Show>
+                <MapPin size={13} aria-hidden="true" />
+                <span>
+                  {showCoords()
+                    ? 'Hide custom coordinates'
+                    : tOriginCoords().trim() || tDestCoords().trim()
+                      ? 'Show custom coordinates (set)'
+                      : 'Custom coordinates (optional)'}
+                </span>
+              </button>
             </div>
 
-            <div class="editor-grid">
+            <div class="transit-booking-grid">
               <div class="field">
                 <label for="t-carrier">Carrier / Agency (optional)</label>
                 <input
@@ -666,101 +816,6 @@ export function TransitTab(props: TransitTabProps) {
                     onBlur={() => setTCost(formatMoneyInput(tCost()))}
                   />
                 </div>
-              </div>
-            </div>
-
-            <div class="editor-grid">
-              <div class="field">
-                <div class="row-between">
-                  <label for="t-orig-coords">Origin Coords (optional "lat, lng")</label>
-                  <Show
-                    when={
-                      activeHousehold()?.home_latitude !== null &&
-                      activeHousehold()?.home_latitude !== undefined &&
-                      activeHousehold()?.home_longitude !== null &&
-                      activeHousehold()?.home_longitude !== undefined
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      style={{ padding: '2px 8px', 'font-size': '0.75rem' }}
-                      onClick={() => {
-                        const hh = activeHousehold();
-                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
-                          if (!tOriginName().trim()) setTOriginName(hh.home_label || 'Home');
-                          setTOriginCoords(
-                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
-                          );
-                        }
-                      }}
-                    >
-                      Use Home
-                    </button>
-                  </Show>
-                </div>
-                <input
-                  id="t-orig-coords"
-                  type="text"
-                  placeholder="e.g. 43.5329, -84.0796"
-                  value={tOriginCoords()}
-                  onInput={(e) => setTOriginCoords(e.currentTarget.value)}
-                />
-              </div>
-              <div class="field">
-                <label for="t-household">Applies To</label>
-                <select
-                  id="t-household"
-                  class="select-input"
-                  value={tHousehold()}
-                  onChange={(e) => setTHousehold(e.currentTarget.value)}
-                >
-                  <option value="">All Trip Members (Shared)</option>
-                  <Show when={activeHouseholdId()}>
-                    {(hhId) => (
-                      <option value={hhId()}>
-                        {activeHousehold()?.name ?? 'My Household'} only
-                      </option>
-                    )}
-                  </Show>
-                </select>
-              </div>
-              <div class="field">
-                <div class="row-between">
-                  <label for="t-dest-coords">Destination Coords (optional "lat, lng")</label>
-                  <Show
-                    when={
-                      activeHousehold()?.home_latitude !== null &&
-                      activeHousehold()?.home_latitude !== undefined &&
-                      activeHousehold()?.home_longitude !== null &&
-                      activeHousehold()?.home_longitude !== undefined
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      style={{ padding: '2px 8px', 'font-size': '0.75rem' }}
-                      onClick={() => {
-                        const hh = activeHousehold();
-                        if (hh && hh.home_latitude !== null && hh.home_longitude !== null) {
-                          if (!tDestName().trim()) setTDestName(hh.home_label || 'Home');
-                          setTDestCoords(
-                            `${hh.home_latitude.toFixed(5)}, ${hh.home_longitude.toFixed(5)}`,
-                          );
-                        }
-                      }}
-                    >
-                      Use Home
-                    </button>
-                  </Show>
-                </div>
-                <input
-                  id="t-dest-coords"
-                  type="text"
-                  placeholder="e.g. 26.0726, -80.1527"
-                  value={tDestCoords()}
-                  onInput={(e) => setTDestCoords(e.currentTarget.value)}
-                />
               </div>
               <div class="field">
                 <label for="t-url">Booking URL (optional)</label>

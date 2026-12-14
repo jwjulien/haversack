@@ -4343,3 +4343,119 @@ input:focus-visible {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Transit Form — Departure / Arrival Split */
+.transit-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(96px, 0.55fr);
+  gap: 12px;
+}
+
+.transit-route-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.transit-endpoint-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-canvas);
+  min-width: 0;
+}
+
+.transit-endpoint-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.transit-endpoint-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+}
+
+.transit-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  min-height: 26px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.transit-datetime-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+  gap: 10px;
+}
+
+.transit-route-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
+.transit-coords-toggle-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: -4px;
+}
+
+.transit-coords-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.transit-coords-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover, rgba(255, 255, 255, 0.04));
+}
+
+.transit-booking-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 780px) {
+  .transit-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .transit-route-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transit-route-arrow {
+    transform: rotate(90deg);
+    padding: 2px 0;
+  }
+
+  .transit-booking-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
