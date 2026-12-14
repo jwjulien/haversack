@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Camera,
   Check,
   CheckCircle2,
@@ -133,6 +134,9 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
   const [pickingLocationPhotoIdx, setPickingLocationPhotoIdx] = createSignal<number | null>(null);
   const [impromptuPhotoIdx, setImpromptuPhotoIdx] = createSignal<number | null>(null);
   const [extraVisits, setExtraVisits] = createSignal<Array<{ visit: Visit; spot: Spot }>>([]);
+  const [unsavedPrompt, setUnsavedPrompt] = createSignal<
+    { kind: 'close' } | { kind: 'switch-day'; nextDate: string } | null
+  >(null);
 
   let photoInputRef: HTMLInputElement | undefined;
 
@@ -193,9 +197,26 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     revokeAllQueuedPreviews(queuedPhotos());
   });
 
+  const hasUnsavedChanges = () => Boolean(currentSavePlan()?.hasChanges);
+
+  const handleExplicitClose = () => {
+    if (saving()) return;
+    if (hasUnsavedChanges()) {
+      setUnsavedPrompt({ kind: 'close' });
+      return;
+    }
+    props.onClose();
+  };
+
   if (typeof window !== 'undefined') {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving()) {
+      if (e.key !== 'Escape' || saving()) return;
+      if (unsavedPrompt()) {
+        e.preventDefault();
+        setUnsavedPrompt(null);
+        return;
+      }
+      if (!hasUnsavedChanges()) {
         props.onClose();
       }
     };
@@ -366,15 +387,46 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
 
   const handleSwitchDay = (nextDate: string) => {
     if (nextDate === selectedDate() || saving()) return;
-    const plan = currentSavePlan();
-    if (plan?.hasChanges) {
-      const ok = window.confirm(
-        'You have unsaved recap edits on this day. Switch days and discard them?',
-      );
-      if (!ok) return;
+    if (hasUnsavedChanges()) {
+      setUnsavedPrompt({ kind: 'switch-day', nextDate });
+      return;
     }
     setSavedToast(null);
     setSelectedDate(nextDate);
+  };
+
+  const handleUnsavedDiscard = () => {
+    const pending = unsavedPrompt();
+    setUnsavedPrompt(null);
+    if (!pending) return;
+    if (pending.kind === 'close') {
+      props.onClose();
+    } else {
+      setSavedToast(null);
+      setSelectedDate(pending.nextDate);
+    }
+  };
+
+  const handleUnsavedSave = async () => {
+    const pending = unsavedPrompt();
+    if (!pending) return;
+    const ok = await persistCurrentDay();
+    if (!ok) {
+      setUnsavedPrompt(null);
+      return;
+    }
+    setUnsavedPrompt(null);
+    if (pending.kind === 'close') {
+      props.onClose();
+    } else {
+      setSavedToast(
+        props.isOnline
+          ? `Saved ${formatShortDayLabel(selectedDate())}.`
+          : `Queued ${formatShortDayLabel(selectedDate())} offline.`,
+      );
+      initializedDate = null;
+      setSelectedDate(pending.nextDate);
+    }
   };
 
   const persistCurrentDay = async (): Promise<boolean> => {
@@ -502,7 +554,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
         aria-modal="true"
         aria-label="Daily Recap"
         onClick={() => {
-          if (!saving()) props.onClose();
+          if (!saving() && !hasUnsavedChanges()) props.onClose();
         }}
       >
       <div class="recap-drawer" onClick={(e) => e.stopPropagation()}>
@@ -532,7 +584,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
             class="icon-btn"
             aria-label="Close Daily Recap"
             disabled={saving()}
-            onClick={props.onClose}
+            onClick={handleExplicitClose}
           >
             <X size={18} />
           </button>
@@ -887,7 +939,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
             type="button"
             class="btn btn-sm"
             disabled={saving()}
-            onClick={props.onClose}
+            onClick={handleExplicitClose}
           >
             Cancel
           </button>
@@ -1000,6 +1052,67 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
           />
         );
       })()}
+    </Show>
+
+    <Show when={unsavedPrompt()}>
+      {(prompt) => (
+        <div
+          class="lightbox-backdrop photo-picker-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="recap-unsaved-title"
+          onClick={() => {
+            if (!saving()) setUnsavedPrompt(null);
+          }}
+        >
+          <div class="card unsaved-dialog" onClick={(e) => e.stopPropagation()}>
+            <div class="unsaved-dialog-header">
+              <div class="unsaved-dialog-icon" aria-hidden="true">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h2 id="recap-unsaved-title" class="card-title" style={{ margin: 0 }}>
+                  Unsaved Changes
+                </h2>
+                <p class="unsaved-dialog-body">
+                  You have unsaved recap edits for{' '}
+                  <strong>{formatShortDayLabel(selectedDate())}</strong>. Would you like to save
+                  them before {prompt().kind === 'close' ? 'closing' : 'switching days'}?
+                </p>
+              </div>
+            </div>
+
+            <div class="unsaved-dialog-actions">
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                disabled={saving()}
+                onClick={handleUnsavedDiscard}
+              >
+                Discard Changes
+              </button>
+              <div class="unsaved-dialog-right">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  disabled={saving()}
+                  onClick={() => setUnsavedPrompt(null)}
+                >
+                  Stay
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  disabled={saving()}
+                  onClick={() => void handleUnsavedSave()}
+                >
+                  {saving() ? 'Saving…' : 'Save & Continue'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </Show>
     </Portal>
   );
