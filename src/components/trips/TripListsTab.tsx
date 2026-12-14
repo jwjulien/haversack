@@ -4,6 +4,7 @@ import { PackingTab } from '@/components/trips/PackingTab';
 import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import type {
+  BookingReminderSuggestion,
   GenerationCatalog,
   Lodging,
   Spot,
@@ -31,10 +32,18 @@ export interface TripListsTabProps {
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
   isOnline?: boolean;
+  canEdit?: boolean;
   onToggleDone: (entry: TripEntry) => void;
   onSkip: (entry: TripEntry, reason: string) => void;
   onRestore: (entry: TripEntry) => void;
   onReassign: (entry: TripEntry, assigneeId: string | null) => void;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onMarkBookingEntityBooked?: (
+    kind: 'lodging' | 'transit',
+    entityId: string,
+    confirmationNumber: string,
+  ) => Promise<void>;
   onAddLatePack: (payload: {
     item: string | null;
     name: string;
@@ -119,12 +128,20 @@ export function TripListsTab(props: TripListsTabProps) {
           <PunchListTab
             trip={props.trip}
             entries={props.entries}
+            lodgings={props.lodgings}
+            transits={props.transits}
+            visits={props.visits}
+            spots={props.spots}
+            canEdit={props.canEdit}
             members={props.members}
             usersById={props.usersById}
             onToggleDone={props.onToggleDone}
             onSkip={props.onSkip}
             onRestore={props.onRestore}
             onReassign={props.onReassign}
+            onAcceptBookingReminder={props.onAcceptBookingReminder}
+            onDismissBookingReminder={props.onDismissBookingReminder}
+            onMarkBookingEntityBooked={props.onMarkBookingEntityBooked}
             onAddLateTask={props.onAddLateTask}
           />
         </Match>

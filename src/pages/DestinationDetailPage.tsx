@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calendar,
+  CalendarClock,
   ExternalLink,
   Pencil,
   Plus,
@@ -35,6 +36,7 @@ import {
   canManageDestinationSharing,
   DEFAULT_DESTINATION_RADIUS_M,
   DESTINATION_RADIUS_PRESETS_M,
+  formatLeadTimeSummary,
   formatRadiusLabel,
   formatRelativeDate,
   getDefaultSpotRadiusMeters,
@@ -44,6 +46,7 @@ import {
   SPOT_RADIUS_PRESETS_M,
   suggestAttributeKeys,
   suggestAttributeValues,
+  type BookingLeadUnit,
   type EstimatedCostUnit,
   type Spot,
   type SpotCategory,
@@ -349,6 +352,12 @@ export function DestinationDetailPage() {
   };
 
   const [spotRadiusM, setSpotRadiusM] = createSignal<number | null>(null);
+  const [spotRequiresRes, setSpotRequiresRes] = createSignal(false);
+  const [spotLeadVal, setSpotLeadVal] = createSignal('');
+  const [spotLeadUnit, setSpotLeadUnit] = createSignal<BookingLeadUnit>('months');
+  const [spotOpenTime, setSpotOpenTime] = createSignal('');
+  const [spotBookingUrl, setSpotBookingUrl] = createSignal('');
+  const [spotBookingNotes, setSpotBookingNotes] = createSignal('');
 
   const spotDirty = createFormDirtyTracker(() => ({
     name: spotName(),
@@ -363,6 +372,12 @@ export function DestinationDetailPage() {
     costUnit: spotCostUnit(),
     attrs: spotAttrs(),
     notes: spotNotes(),
+    requiresRes: spotRequiresRes(),
+    leadVal: spotLeadVal(),
+    leadUnit: spotLeadUnit(),
+    openTime: spotOpenTime(),
+    bookingUrl: spotBookingUrl(),
+    bookingNotes: spotBookingNotes(),
   }));
 
   const closeSpotForm = () => {
@@ -386,6 +401,12 @@ export function DestinationDetailPage() {
       setSpotCostUnit('');
       setSpotAttrs([]);
       setSpotNotes('');
+      setSpotRequiresRes(false);
+      setSpotLeadVal('');
+      setSpotLeadUnit('months');
+      setSpotOpenTime('');
+      setSpotBookingUrl('');
+      setSpotBookingNotes('');
       setError(null);
       setShowSpotForm(true);
       spotDirty.captureBaseline();
@@ -410,6 +431,12 @@ export function DestinationDetailPage() {
       setSpotCostUnit(s.estimated_cost_unit ?? '');
       setSpotAttrs(Object.entries(s.attributes).map(([key, value]) => ({ key, value })));
       setSpotNotes(s.notes);
+      setSpotRequiresRes(Boolean(s.requires_reservation));
+      setSpotLeadVal(s.booking_lead_value ? String(s.booking_lead_value) : '');
+      setSpotLeadUnit(s.booking_lead_unit ?? 'months');
+      setSpotOpenTime(s.booking_open_time ?? '');
+      setSpotBookingUrl(s.booking_url ?? '');
+      setSpotBookingNotes(s.booking_notes ?? '');
       setError(null);
       setShowSpotForm(true);
       spotDirty.captureBaseline();
@@ -436,6 +463,9 @@ export function DestinationDetailPage() {
       }
       const parsedCost = spotCost().trim() === '' ? null : Number(spotCost());
 
+      const parsedLead = spotLeadVal().trim() === '' ? null : Math.trunc(Number(spotLeadVal()));
+      const validLead = parsedLead !== null && Number.isFinite(parsedLead) && parsedLead > 0 ? parsedLead : null;
+
       const payload = {
         destination: d.id,
         name: spotName().trim(),
@@ -455,6 +485,12 @@ export function DestinationDetailPage() {
         estimated_cost_unit: spotCostUnit() ? (spotCostUnit() as EstimatedCostUnit) : null,
         attributes,
         notes: spotNotes(),
+        requires_reservation: spotRequiresRes(),
+        booking_lead_value: spotRequiresRes() ? validLead : null,
+        booking_lead_unit: spotRequiresRes() && validLead ? spotLeadUnit() : null,
+        booking_open_time: spotRequiresRes() && spotOpenTime().trim() ? spotOpenTime().trim() : null,
+        booking_url: spotRequiresRes() ? spotBookingUrl().trim() : '',
+        booking_notes: spotRequiresRes() ? spotBookingNotes().trim() : '',
       };
 
       const id = editingSpotId();
@@ -712,6 +748,79 @@ export function DestinationDetailPage() {
                         }}
                       </Index>
                     </div>
+                  </div>
+
+                  <div class="booking-window-section">
+                    <label class="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={spotRequiresRes()}
+                        onChange={(e) => setSpotRequiresRes(e.currentTarget.checked)}
+                      />
+                      <span>Requires Advance Reservation</span>
+                    </label>
+                    <Show when={spotRequiresRes()}>
+                      <div class="editor-grid" style={{ 'margin-top': '10px' }}>
+                        <div class="field">
+                          <label for="spot-lead-val">Booking Lead Time</label>
+                          <div class="inline-form">
+                            <input
+                              id="spot-lead-val"
+                              type="number"
+                              min="1"
+                              max="3650"
+                              step="1"
+                              class="text-input compact-input"
+                              placeholder="e.g. 6"
+                              value={spotLeadVal()}
+                              onInput={(e) => setSpotLeadVal(e.currentTarget.value)}
+                            />
+                            <select
+                              class="select-input compact-select"
+                              aria-label="Booking lead time unit"
+                              value={spotLeadUnit()}
+                              onChange={(e) => setSpotLeadUnit(e.currentTarget.value as BookingLeadUnit)}
+                            >
+                              <option value="months" selected={spotLeadUnit() === 'months'}>
+                                months prior
+                              </option>
+                              <option value="days" selected={spotLeadUnit() === 'days'}>
+                                days prior
+                              </option>
+                            </select>
+                          </div>
+                        </div>
+                        <div class="field">
+                          <label for="spot-open-time">Opening Time (optional)</label>
+                          <input
+                            id="spot-open-time"
+                            type="time"
+                            value={spotOpenTime()}
+                            onInput={(e) => setSpotOpenTime(e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="spot-booking-url">Booking URL (optional, defaults to Spot URL)</label>
+                          <input
+                            id="spot-booking-url"
+                            type="url"
+                            placeholder="https://midnrreservations.com/..."
+                            value={spotBookingUrl()}
+                            onInput={(e) => setSpotBookingUrl(e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="spot-booking-notes">Booking Window Notes (optional)</label>
+                          <input
+                            id="spot-booking-notes"
+                            type="text"
+                            placeholder="e.g. Michigan DNR opens 8:00 AM ET sharp"
+                            value={spotBookingNotes()}
+                            onInput={(e) => setSpotBookingNotes(e.currentTarget.value)}
+                          />
+                        </div>
+                      </div>
+                    </Show>
                   </div>
 
                   <div class="field">
@@ -1044,6 +1153,16 @@ export function DestinationDetailPage() {
                               <span class="pill">{spot.category}</span>
                               <Show when={spot.stance === 'avoid'}>
                                 <span class="pill pill-danger">Avoid</span>
+                              </Show>
+                              <Show when={spot.requires_reservation}>
+                                <span class="pill pill-warm" title={spot.booking_notes || 'Requires advance reservation'}>
+                                  <CalendarClock size={11} style={{ 'margin-right': '4px' }} aria-hidden="true" />
+                                  {formatLeadTimeSummary(
+                                    spot.booking_lead_value,
+                                    spot.booking_lead_unit,
+                                    spot.booking_open_time,
+                                  ) ?? 'Reservation required'}
+                                </span>
                               </Show>
                               <Show when={spot.estimated_cost !== null}>
                                 <span class="pill">

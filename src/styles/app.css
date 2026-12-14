@@ -4211,3 +4211,135 @@ input:focus-visible {
   background: var(--accent-primary);
   color: #0e1410;
 }
+
+/* Booking Lead-Time & Reservation Reminders */
+.booking-banner-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.booking-suggestion-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent-warm, #d99b52);
+}
+
+.booking-suggestion-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.booking-suggestion-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.92rem;
+}
+
+.booking-suggestion-sub {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.booking-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.booking-urgent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--danger, #c9584d);
+}
+
+.booking-urgent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.booking-urgent-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--danger, #e07b72);
+}
+
+.booking-urgent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.booking-urgent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.booking-urgent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.booking-urgent-name {
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.booking-booked-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-left: 3px solid var(--accent, #7da87b);
+}
+
+.booking-booked-prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.booking-window-section {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-subtle, rgba(255, 255, 255, 0.02));
+  margin: 8px 0 12px;
+}
+
+.booking-window-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

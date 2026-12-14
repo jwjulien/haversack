@@ -13,25 +13,32 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
   categorizeDestinationSpots,
+  computeBookingReminderSuggestions,
   destinationHref,
   formatCurrency,
+  formatLeadTimeSummary,
   formatRelativeDate,
   spotHref,
   stripMarkdown,
+  type BookingLeadUnit,
+  type BookingReminderSuggestion,
   type Destination,
   type Expense,
   type Spot,
   type SpotHistoryGroupKey,
   type TripDocument,
+  type TripEntry,
   type TripPhoto,
   type Visit,
   type VisitStatus,
   type VisitVerdict,
 } from '@/engine';
+import { syncBookingReminderForEntity } from '@/lib/booking-sync';
 import { enqueueVisitUpdate } from '@/lib/offline-sync';
 import {
   createDestination,
@@ -55,8 +62,12 @@ export interface PlacesTabProps {
   photos: TripPhoto[];
   documents?: TripDocument[];
   expenses: Expense[];
+  entries?: TripEntry[];
+  canEdit?: boolean;
   fileToken: string;
   pendingIds?: Set<string>;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onOpenBudget: () => void;
   onRefresh: () => Promise<void>;
@@ -74,6 +85,11 @@ export function PlacesTab(props: PlacesTabProps) {
   const [visitDate, setVisitDate] = createSignal('');
   const [visitTime, setVisitTime] = createSignal('');
   const [visitNotes, setVisitNotes] = createSignal('');
+  const [visitRequiresRes, setVisitRequiresRes] = createSignal(false);
+  const [visitLeadVal, setVisitLeadVal] = createSignal('');
+  const [visitLeadUnit, setVisitLeadUnit] = createSignal<BookingLeadUnit>('days');
+  const [visitOpenTime, setVisitOpenTime] = createSignal('');
+  const [visitBookBy, setVisitBookBy] = createSignal('');
   const [showSpotPicker, setShowSpotPicker] = createSignal(false);
   const [spotQuery, setSpotQuery] = createSignal('');
   const [hideAddedSpots, setHideAddedSpots] = createSignal(false);
@@ -122,6 +138,17 @@ export function PlacesTab(props: PlacesTabProps) {
   );
 
   const visitSpotIds = createMemo(() => new Set(tripVisits().map((v) => v.spot)));
+
+  const visitBookingSuggestions = createMemo(() =>
+    computeBookingReminderSuggestions(
+      props.trip,
+      [],
+      [],
+      tripVisits(),
+      spotsById(),
+      props.entries ?? [],
+    ),
+  );
 
   const priorVisits = createMemo(() =>
     props.allVisits.filter((v) => v.trip !== props.trip.id),
@@ -271,7 +298,15 @@ export function PlacesTab(props: PlacesTabProps) {
         if (patch.time !== undefined) offlinePatch.time = patch.time;
         await enqueueVisitUpdate(props.trip.id, visit.id, offlinePatch);
       } else {
-        await updateVisit(visit.id, patch);
+        const updated = await updateVisit(visit.id, patch);
+        const linkedSpot = spotsById().get(updated.spot) ?? null;
+        await syncBookingReminderForEntity(
+          props.trip,
+          'visit',
+          updated,
+          linkedSpot,
+          props.entries,
+        ).catch(() => {});
         await props.onRefresh();
       }
     } catch (err) {
@@ -301,6 +336,11 @@ export function PlacesTab(props: PlacesTabProps) {
     date: visitDate(),
     time: visitTime(),
     notes: visitNotes(),
+    requiresRes: visitRequiresRes(),
+    leadVal: visitLeadVal(),
+    leadUnit: visitLeadUnit(),
+    openTime: visitOpenTime(),
+    bookBy: visitBookBy(),
   }));
 
   const closeVisitDetails = () => {
@@ -314,15 +354,28 @@ export function PlacesTab(props: PlacesTabProps) {
       setVisitDate(v.date ?? '');
       setVisitTime(v.time ?? '');
       setVisitNotes(v.notes);
+      setVisitRequiresRes(Boolean(v.requires_reservation));
+      setVisitLeadVal(v.booking_lead_value ? String(v.booking_lead_value) : '');
+      setVisitLeadUnit(v.booking_lead_unit ?? 'days');
+      setVisitOpenTime(v.booking_open_time ?? '');
+      setVisitBookBy(v.book_by ?? '');
       visitDirty.captureBaseline();
     });
   };
 
   const saveVisitDetailsFor = async (v: Visit): Promise<boolean> => {
+    const parsedLead = visitLeadVal().trim() === '' ? null : Math.trunc(Number(visitLeadVal()));
+    const validLead =
+      parsedLead !== null && Number.isFinite(parsedLead) && parsedLead > 0 ? parsedLead : null;
     await handlePatchVisit(v, {
       date: visitDate() || null,
       time: visitTime().trim() || null,
       notes: visitNotes().trim(),
+      requires_reservation: visitRequiresRes(),
+      booking_lead_value: validLead,
+      booking_lead_unit: validLead ? visitLeadUnit() : null,
+      booking_open_time: visitOpenTime().trim() || null,
+      book_by: visitBookBy().trim() || null,
     });
     if (error()) return false;
     closeVisitDetails();
@@ -354,6 +407,15 @@ export function PlacesTab(props: PlacesTabProps) {
             {msg()}
           </div>
         )}
+      </Show>
+
+      <Show when={props.onAcceptBookingReminder && props.onDismissBookingReminder}>
+        <BookingRemindersBanner
+          suggestions={visitBookingSuggestions()}
+          canEdit={props.canEdit}
+          onAcceptSuggestion={(s) => props.onAcceptBookingReminder!(s)}
+          onDismissSuggestion={(s) => props.onDismissBookingReminder!(s)}
+        />
       </Show>
 
       <div class="card editor-card">
@@ -752,6 +814,84 @@ export function PlacesTab(props: PlacesTabProps) {
                               onInput={(e) => setVisitTime(e.currentTarget.value)}
                             />
                           </div>
+                        </div>
+                        <div class="booking-window-section">
+                          <div class="booking-window-header">
+                            <label class="checkbox-label">
+                              <input
+                                type="checkbox"
+                                checked={visitRequiresRes()}
+                                onChange={(e) => setVisitRequiresRes(e.currentTarget.checked)}
+                              />
+                              <span>Requires Advance Reservation / Booking Reminder</span>
+                            </label>
+                            <Show when={spot()?.requires_reservation}>
+                              <span class="pill pill-warm">
+                                Spot default:{' '}
+                                {formatLeadTimeSummary(
+                                  spot()?.booking_lead_value,
+                                  spot()?.booking_lead_unit,
+                                  spot()?.booking_open_time,
+                                ) ?? 'Reservation required'}
+                              </span>
+                            </Show>
+                          </div>
+                          <Show
+                            when={
+                              visitRequiresRes() ||
+                              Boolean(spot()?.requires_reservation) ||
+                              Boolean(visitBookBy())
+                            }
+                          >
+                            <div class="editor-grid" style={{ 'margin-top': '10px' }}>
+                              <div class="field">
+                                <label>Lead Time Override (optional)</label>
+                                <div class="inline-form">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max="3650"
+                                    step="1"
+                                    class="text-input compact-input"
+                                    placeholder="e.g. 30"
+                                    value={visitLeadVal()}
+                                    onInput={(e) => setVisitLeadVal(e.currentTarget.value)}
+                                  />
+                                  <select
+                                    class="select-input compact-select"
+                                    aria-label="Visit booking lead unit"
+                                    value={visitLeadUnit()}
+                                    onChange={(e) =>
+                                      setVisitLeadUnit(e.currentTarget.value as BookingLeadUnit)
+                                    }
+                                  >
+                                    <option value="days" selected={visitLeadUnit() === 'days'}>
+                                      days prior
+                                    </option>
+                                    <option value="months" selected={visitLeadUnit() === 'months'}>
+                                      months prior
+                                    </option>
+                                  </select>
+                                </div>
+                              </div>
+                              <div class="field">
+                                <label>Opening Time (optional)</label>
+                                <input
+                                  type="time"
+                                  value={visitOpenTime()}
+                                  onInput={(e) => setVisitOpenTime(e.currentTarget.value)}
+                                />
+                              </div>
+                              <div class="field">
+                                <label>Explicit Book-By Date (overrides lead time)</label>
+                                <input
+                                  type="date"
+                                  value={visitBookBy()}
+                                  onInput={(e) => setVisitBookBy(e.currentTarget.value)}
+                                />
+                              </div>
+                            </div>
+                          </Show>
                         </div>
                         <div class="field">
                           <label>Visit Notes</label>

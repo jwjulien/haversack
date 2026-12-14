@@ -116,4 +116,30 @@ describe('diffRegenerate', () => {
       }),
     ]);
   });
+
+  it('preserves itinerary-linked booking tasks during regeneration even if added_late is false', () => {
+    const existing: TripEntry[] = [
+      makeExisting({
+        id: 'e_booking',
+        item: null,
+        kind: 'task',
+        name: 'Book Burt Lake State Park (opens 8:00 AM)',
+        state: 'pending',
+        added_late: false,
+        sources: ['Booking reminder'],
+        due: '2026-01-24',
+        booking_source_kind: 'lodging',
+        booking_source_id: 'lodg_1',
+      }),
+    ];
+
+    const diff = diffRegenerate(existing, []);
+    expect(diff.toRemove).toEqual([]);
+    expect(diff.preserved).toEqual([
+      expect.objectContaining({
+        existing: expect.objectContaining({ id: 'e_booking' }),
+        reason: 'booking_linked',
+      }),
+    ]);
+  });
 });

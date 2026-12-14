@@ -58,7 +58,15 @@ export function diffRegenerate(
       matchedExistingItemIds.add(existing.item);
     }
 
-    // Never mutate or delete `done`, `skipped`, or `added_late` entries.
+    // Never mutate or delete itinerary-linked booking tasks, `added_late`, `done`, or `skipped` entries.
+    if (existing.booking_source_id) {
+      preserved.push({
+        existing,
+        reason: 'booking_linked',
+      });
+      continue;
+    }
+
     if (existing.added_late) {
       preserved.push({
         existing,

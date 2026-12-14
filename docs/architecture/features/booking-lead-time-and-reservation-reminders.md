@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: d8078ca7-65a8-4ca6-97f3-645d5cd44e9b
 modified_by: jared
-modified_on: "2026-12-13T14:05:00-05:00"
+modified_on: "2026-12-13T21:59:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Booking Lead-Time and Reservation Reminders
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190
@@ -47,12 +47,12 @@ Adds optional **reservation requirement** and **booking lead-time** metadata (su
 
 ## Acceptance Criteria
 
-- [ ] Users can set optional `requires_reservation`, `booking_lead_value`, `booking_lead_unit` (`days` or `months`), and `booking_open_time` on Spots, and override or set them (or an explicit `book_by` date) on Trip Lodging, Transit, and Visits.
-- [ ] Calendar-month lead-time math computes the exact target calendar day (e.g., `2026-07-24 - 6 months = 2026-01-24`, with month-end clamping) and is covered by unit tests.
-- [ ] Adding a reservation-required Spot/Lodging/Transit/Visit to a dated Trip surfaces a reviewable banner with **[Add to Punch List]** and **[Dismiss]** actions; dismissing persists and suppresses future prompts for that item.
-- [ ] Accepting **[Add to Punch List]** creates a linked Punch List task with the accurately calculated `due` date (and optional opening time/URL), and changing the entity's date updates the `due` date of any linked `pending` task.
-- [ ] Updating a linked Lodging or Transit to `booked` automatically marks its linked booking reminder `done` (and `cancelled` marks it `skipped`).
-- [ ] Regenerating the Trip's Order Form lists does not delete or overwrite itinerary-linked booking tasks.
+- [x] Users can set optional `requires_reservation`, `booking_lead_value`, `booking_lead_unit` (`days` or `months`), and `booking_open_time` on Spots, and override or set them (or an explicit `book_by` date) on Trip Lodging, Transit, and Visits.
+- [x] Calendar-month lead-time math computes the exact target calendar day (e.g., `2026-07-24 - 6 months = 2026-01-24`, with month-end clamping) and is covered by unit tests.
+- [x] Adding a reservation-required Spot/Lodging/Transit/Visit to a dated Trip surfaces a reviewable banner with **[Add to Punch List]** and **[Dismiss]** actions; dismissing persists and suppresses future prompts for that item.
+- [x] Accepting **[Add to Punch List]** creates a linked Punch List task with the accurately calculated `due` date (and optional opening time/URL), and changing the entity's date updates the `due` date of any linked `pending` task.
+- [x] Updating a linked Lodging or Transit to `booked` automatically marks its linked booking reminder `done` (and `cancelled` marks it `skipped`).
+- [x] Regenerating the Trip's Order Form lists does not delete or overwrite itinerary-linked booking tasks.
 
 ## Open Questions
 

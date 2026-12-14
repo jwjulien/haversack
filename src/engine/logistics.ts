@@ -33,6 +33,12 @@ export interface Lodging {
   currency: string;
   attributes?: Record<string, string>;
   notes: string;
+  requires_reservation?: boolean;
+  booking_lead_value?: number | null;
+  booking_lead_unit?: 'days' | 'months' | null;
+  booking_open_time?: string | null;
+  book_by?: string | null;
+  booking_reminder_dismissed?: boolean;
 }
 
 export type TransitMode =
@@ -75,6 +81,12 @@ export interface Transit {
   currency: string;
   attributes?: Record<string, string>;
   notes: string;
+  requires_reservation?: boolean;
+  booking_lead_value?: number | null;
+  booking_lead_unit?: 'days' | 'months' | null;
+  booking_open_time?: string | null;
+  book_by?: string | null;
+  booking_reminder_dismissed?: boolean;
 }
 
 export interface UncoveredNightRange {

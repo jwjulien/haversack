@@ -13,11 +13,14 @@ import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
+import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
+  computeBookingReminderSuggestions,
   computeLodgingNights,
   computeTripLogisticsCoverage,
   formatCurrency,
+  formatLeadTimeSummary,
   formatMoneyInput,
   getCurrencySymbol,
   normalizeCurrency,
@@ -29,6 +32,8 @@ import {
   spotHref,
   suggestAttributeValues,
   suggestLodgingAttributeKeys,
+  type BookingLeadUnit,
+  type BookingReminderSuggestion,
   type Destination,
   type Expense,
   type ExpenseStatus,
@@ -37,7 +42,9 @@ import {
   type LodgingStatus,
   type Spot,
   type TripDocument,
+  type TripEntry,
 } from '@/engine';
+import { syncBookingReminderForEntity } from '@/lib/booking-sync';
 import { focusField } from '@/lib/focus';
 import { createLodging, deleteLodging, updateLodging } from '@/lib/pb-logistics';
 import type { TripRecord } from '@/lib/pb-trips';
@@ -58,10 +65,14 @@ export interface LodgingTabProps {
   spots: Spot[];
   lodgings: Lodging[];
   expenses: Expense[];
+  entries?: TripEntry[];
+  canEdit?: boolean;
   documents?: TripDocument[];
   fileToken?: string;
   prefill?: LodgingPrefill | null;
   onPrefillConsumed?: () => void;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
     lodging: Lodging,
@@ -112,12 +123,22 @@ export function LodgingTab(props: LodgingTabProps) {
   const [lCurrency, setLCurrency] = createSignal(props.trip.home_currency || 'USD');
   const [lAttrs, setLAttrs] = createSignal<Array<{ key: string; value: string }>>([]);
   const [lNotes, setLNotes] = createSignal('');
+  const [lRequiresRes, setLRequiresRes] = createSignal(false);
+  const [lLeadVal, setLLeadVal] = createSignal('');
+  const [lLeadUnit, setLLeadUnit] = createSignal<BookingLeadUnit>('months');
+  const [lOpenTime, setLOpenTime] = createSignal('');
+  const [lBookBy, setLBookBy] = createSignal('');
   const [showLodgingCoords, setShowLodgingCoords] = createSignal(false);
   let lodgingNameInput: HTMLInputElement | undefined;
 
   const suggestedAttrKeys = createMemo(() =>
     suggestLodgingAttributeKeys(props.lodgings, props.spots, lKind()),
   );
+
+  const sortedLodgings = createMemo(() => sortLodgings(props.lodgings));
+  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
+  const homeCurrency = createMemo(() => normalizeCurrency(props.trip.home_currency));
 
   const selectedSpotInheritedAttrs = createMemo(() => {
     const spotId = lSpot();
@@ -126,16 +147,31 @@ export function LodgingTab(props: LodgingTabProps) {
     return Object.entries(s?.attributes ?? {});
   });
 
+  const selectedSpotBookingHint = createMemo(() => {
+    const spotId = lSpot();
+    if (!spotId) return null;
+    const s = spotsById().get(spotId);
+    if (!s?.requires_reservation) return null;
+    return formatLeadTimeSummary(s.booking_lead_value, s.booking_lead_unit, s.booking_open_time)
+      ?? 'Reservation required (from Spot)';
+  });
+
+  const lodgingBookingSuggestions = createMemo(() =>
+    computeBookingReminderSuggestions(
+      props.trip,
+      props.lodgings,
+      [],
+      [],
+      spotsById(),
+      props.entries ?? [],
+    ),
+  );
+
   // Split deposit state
   const [splittingLodgingId, setSplittingLodgingId] = createSignal<string | null>(null);
   const [splitDepositAmt, setSplitDepositAmt] = createSignal('');
   const [splitDepositStatus, setSplitDepositStatus] = createSignal<ExpenseStatus>('spent');
   const [splitDepositDate, setSplitDepositDate] = createSignal('');
-
-  const sortedLodgings = createMemo(() => sortLodgings(props.lodgings));
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
-  const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
-  const homeCurrency = createMemo(() => normalizeCurrency(props.trip.home_currency));
 
   const currencyChoices = createMemo(() => {
     const ordered: string[] = [];
@@ -197,6 +233,11 @@ export function LodgingTab(props: LodgingTabProps) {
     currency: lCurrency(),
     attrs: lAttrs(),
     notes: lNotes(),
+    requiresRes: lRequiresRes(),
+    leadVal: lLeadVal(),
+    leadUnit: lLeadUnit(),
+    openTime: lOpenTime(),
+    bookBy: lBookBy(),
   }));
 
   const closeLodgingForm = () => {
@@ -225,6 +266,11 @@ export function LodgingTab(props: LodgingTabProps) {
       setLCurrency(homeCurrency());
       setLAttrs([]);
       setLNotes('');
+      setLRequiresRes(false);
+      setLLeadVal('');
+      setLLeadUnit('months');
+      setLOpenTime('');
+      setLBookBy('');
       setShowLodgingCoords(false);
       setError(null);
       setShowLodgingForm(true);
@@ -265,6 +311,11 @@ export function LodgingTab(props: LodgingTabProps) {
       setLCurrency(normalizeCurrency(l.currency, homeCurrency()));
       setLAttrs(Object.entries(l.attributes ?? {}).map(([key, value]) => ({ key, value })));
       setLNotes(l.notes);
+      setLRequiresRes(Boolean(l.requires_reservation));
+      setLLeadVal(l.booking_lead_value ? String(l.booking_lead_value) : '');
+      setLLeadUnit(l.booking_lead_unit ?? 'months');
+      setLOpenTime(l.booking_open_time ?? '');
+      setLBookBy(l.book_by ?? '');
       setShowLodgingCoords(l.latitude !== null && l.longitude !== null);
       setError(null);
       setShowLodgingForm(true);
@@ -326,6 +377,10 @@ export function LodgingTab(props: LodgingTabProps) {
         if (k && v) attributes[k] = v;
       }
 
+      const parsedLead = lLeadVal().trim() === '' ? null : Math.trunc(Number(lLeadVal()));
+      const validLead =
+        parsedLead !== null && Number.isFinite(parsedLead) && parsedLead > 0 ? parsedLead : null;
+
       const id = editingLodgingId();
       const payload = {
         spot: lSpot() || null,
@@ -346,9 +401,22 @@ export function LodgingTab(props: LodgingTabProps) {
         currency: lCurrency().trim().toUpperCase() || homeCurrency(),
         attributes,
         notes: lNotes().trim(),
+        requires_reservation: lRequiresRes(),
+        booking_lead_value: validLead,
+        booking_lead_unit: validLead ? lLeadUnit() : null,
+        booking_open_time: lOpenTime().trim() || null,
+        book_by: lBookBy().trim() || null,
       };
       if (id) {
-        await updateLodging(id, payload);
+        const updated = await updateLodging(id, payload);
+        const linkedSpot = updated.spot ? spotsById().get(updated.spot) ?? null : null;
+        await syncBookingReminderForEntity(
+          props.trip,
+          'lodging',
+          updated,
+          linkedSpot,
+          props.entries,
+        ).catch(() => {});
       } else {
         await createLodging({ trip: props.trip.id, ...payload });
       }
@@ -741,6 +809,77 @@ export function LodgingTab(props: LodgingTabProps) {
               </Show>
             </div>
 
+            <div class="booking-window-section">
+              <div class="booking-window-header">
+                <label class="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={lRequiresRes()}
+                    onChange={(e) => setLRequiresRes(e.currentTarget.checked)}
+                  />
+                  <span>Requires Advance Reservation / Booking Reminder</span>
+                </label>
+                <Show when={selectedSpotBookingHint()}>
+                  {(hint) => (
+                    <span class="pill pill-warm" title="Inherited from linked Spot">
+                      Spot default: {hint()}
+                    </span>
+                  )}
+                </Show>
+              </div>
+              <Show when={lRequiresRes() || Boolean(selectedSpotBookingHint()) || Boolean(lBookBy())}>
+                <div class="editor-grid" style={{ 'margin-top': '10px' }}>
+                  <div class="field">
+                    <label for="l-lead-val">Lead Time Override (optional)</label>
+                    <div class="inline-form">
+                      <input
+                        id="l-lead-val"
+                        type="number"
+                        min="1"
+                        max="3650"
+                        step="1"
+                        class="text-input compact-input"
+                        placeholder="e.g. 6"
+                        value={lLeadVal()}
+                        onInput={(e) => setLLeadVal(e.currentTarget.value)}
+                      />
+                      <select
+                        class="select-input compact-select"
+                        aria-label="Lodging booking lead unit"
+                        value={lLeadUnit()}
+                        onChange={(e) => setLLeadUnit(e.currentTarget.value as BookingLeadUnit)}
+                      >
+                        <option value="months" selected={lLeadUnit() === 'months'}>
+                          months prior
+                        </option>
+                        <option value="days" selected={lLeadUnit() === 'days'}>
+                          days prior
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="l-open-time">Opening Time (optional)</label>
+                    <input
+                      id="l-open-time"
+                      type="time"
+                      value={lOpenTime()}
+                      onInput={(e) => setLOpenTime(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="l-book-by">Explicit Book-By Date (overrides lead time)</label>
+                    <input
+                      id="l-book-by"
+                      type="date"
+                      value={lBookBy()}
+                      onInput={(e) => setLBookBy(e.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+              </Show>
+            </div>
+
             <div class="field">
               <label for="l-notes">Notes (Markdown supported)</label>
               <textarea
@@ -793,6 +932,15 @@ export function LodgingTab(props: LodgingTabProps) {
             {msg()}
           </div>
         )}
+      </Show>
+
+      <Show when={props.onAcceptBookingReminder && props.onDismissBookingReminder}>
+        <BookingRemindersBanner
+          suggestions={lodgingBookingSuggestions()}
+          canEdit={props.canEdit}
+          onAcceptSuggestion={(s) => props.onAcceptBookingReminder!(s)}
+          onDismissSuggestion={(s) => props.onDismissBookingReminder!(s)}
+        />
       </Show>
 
       <Show when={coverage().totalNights > 0}>

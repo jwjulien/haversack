@@ -1,6 +1,6 @@
-import { Check, RotateCcw, Slash } from 'lucide-solid';
+import { CalendarClock, Check, ExternalLink, RotateCcw, Slash } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
-import type { TripEntry } from '@/engine';
+import { formatBookingOpenTime, type TripEntry } from '@/engine';
 import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 
@@ -62,11 +62,34 @@ export function TripEntryRow(props: TripEntryRowProps) {
           <Show when={props.entry.qty > 1}>
             <span class="pill">×{props.entry.qty}</span>
           </Show>
-          <Show when={props.entry.added_late}>
+          <Show when={props.entry.booking_source_id}>
+            <span class="pill pill-accent">
+              <CalendarClock size={11} style={{ 'margin-right': '4px' }} aria-hidden="true" />
+              Booking
+            </span>
+          </Show>
+          <Show when={props.entry.added_late && !props.entry.booking_source_id}>
             <span class="pill pill-warm">Added late</span>
           </Show>
           <Show when={props.entry.kind === 'task' && props.entry.due}>
             <span class="pill">{props.entry.due}</span>
+          </Show>
+          <Show when={props.entry.booking_open_time}>
+            {(t) => <span class="pill">Opens {formatBookingOpenTime(t())}</span>}
+          </Show>
+          <Show when={props.entry.booking_url}>
+            {(url) => (
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="pill pill-link"
+                title="Open booking page"
+                onClick={(e) => e.stopPropagation()}
+              >
+                Book <ExternalLink size={10} style={{ 'margin-left': '3px' }} aria-hidden="true" />
+              </a>
+            )}
           </Show>
           <Show when={props.entry.state === 'skipped'}>
             <span class="pill">

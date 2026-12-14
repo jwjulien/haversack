@@ -45,6 +45,7 @@ import {
   isTripActiveNow,
   resolveTripEmergencyProfiles,
   resolveTripRole,
+  type BookingReminderSuggestion,
   type EmergencyFacility,
   type EmergencyProfile,
   type ExpenseStatus,
@@ -56,6 +57,11 @@ import {
   type TripStatus,
   type Visit,
 } from '@/engine';
+import {
+  acceptBookingReminder,
+  dismissBookingReminder,
+  syncBookingRemindersOnTripDateChange,
+} from '@/lib/booking-sync';
 import { focusField } from '@/lib/focus';
 import { createOnlineStatus } from '@/lib/network';
 import {
@@ -86,7 +92,7 @@ import {
   listJournalEntries,
   listTripPhotos,
 } from '@/lib/pb-journal';
-import { listLodgings, listTransits } from '@/lib/pb-logistics';
+import { listLodgings, listTransits, updateLodging, updateTransit } from '@/lib/pb-logistics';
 import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
 import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import {
@@ -511,14 +517,29 @@ export function TripDetailPage() {
       }
       setSavingDetails(true);
       try {
-        await updateTrip(params.id, {
+        const prevStart = data()?.trip.start ?? null;
+        const nextStart = editStart() || null;
+        const updatedTrip = await updateTrip(params.id, {
           name: editName().trim(),
           status: editStatus(),
-          start: editStart() || null,
+          start: nextStart,
           end: editEnd() || null,
           members: editMembers(),
           notes: editNotes().trim(),
         });
+        const loadedNow = data();
+        if (loadedNow && prevStart !== nextStart) {
+          const spotsById = new Map(loadedNow.spots.map((s) => [s.id, s]));
+          const tripVisits = loadedNow.allVisits.filter((v) => v.trip === updatedTrip.id);
+          await syncBookingRemindersOnTripDateChange(
+            updatedTrip,
+            loadedNow.lodgings,
+            loadedNow.transits,
+            tripVisits,
+            spotsById,
+            loadedNow.entries,
+          ).catch(() => {});
+        }
         closeEditDetails();
         await refetch();
         return true;
@@ -541,6 +562,35 @@ export function TripDetailPage() {
       save: saveDetails,
       discard: closeEditDetails,
     });
+
+    const handleAcceptBookingReminder = async (suggestion: BookingReminderSuggestion) => {
+      await acceptBookingReminder(params.id, suggestion);
+      await refetch();
+    };
+
+    const handleDismissBookingReminder = async (suggestion: BookingReminderSuggestion) => {
+      await dismissBookingReminder(suggestion.kind, suggestion.entityId);
+      await refetch();
+    };
+
+    const handleMarkBookingEntityBooked = async (
+      kind: 'lodging' | 'transit',
+      entityId: string,
+      confirmationNumber: string,
+    ) => {
+      if (kind === 'lodging') {
+        await updateLodging(entityId, {
+          status: 'booked',
+          ...(confirmationNumber ? { confirmation_number: confirmationNumber } : {}),
+        });
+      } else {
+        await updateTransit(entityId, {
+          status: 'booked',
+          ...(confirmationNumber ? { reference_number: confirmationNumber } : {}),
+        });
+      }
+      await refetch();
+    };
 
     const handleDeleteTrip = async () => {
       const trip = data()?.trip;
@@ -1230,10 +1280,14 @@ export function TripDetailPage() {
                     members={tripMembers()}
                     usersById={usersById()}
                     isOnline={isOnline()}
+                    canEdit={canEdit()}
                     onToggleDone={handleToggleDone}
                     onSkip={handleSkip}
                     onRestore={handleRestore}
                     onReassign={handleReassign}
+                    onAcceptBookingReminder={handleAcceptBookingReminder}
+                    onDismissBookingReminder={handleDismissBookingReminder}
+                    onMarkBookingEntityBooked={handleMarkBookingEntityBooked}
                     onAddLatePack={handleAddLatePack}
                     onAddLateTask={handleAddLateTask}
                     onOrderApplied={async () => {
@@ -1257,11 +1311,19 @@ export function TripDetailPage() {
                     photos={mergedOutbox()?.tripPhotos ?? loaded().tripPhotos}
                     documents={loaded().documents}
                     expenses={mergedOutbox()?.tripExpenses ?? loaded().allExpenses.filter((e) => e.trip === loaded().trip.id)}
+                    entries={loaded().entries}
                     fileToken={loaded().fileToken}
                     usersById={usersById()}
                     pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
                     isOnline={isOnline()}
                     canEdit={canEdit()}
+                    onAcceptBookingReminder={handleAcceptBookingReminder}
+                    onDismissBookingReminder={handleDismissBookingReminder}
+                    onMarkBookingDone={handleToggleDone}
+                    onOpenPunchList={() => {
+                      setActiveTab('lists');
+                      setListSection('punch');
+                    }}
                     onPromoteVisitToBudget={handlePromoteVisitToBudget}
                     onPromoteLodgingToBudget={handlePromoteLodgingToBudget}
                     onSplitLodgingToBudget={handleSplitLodgingToBudget}

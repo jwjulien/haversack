@@ -18,8 +18,10 @@ import {
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
+  computeBookingReminderSuggestions,
   computeTripLogisticsCoverage,
   formatCurrency,
   formatMoneyInput,
@@ -29,13 +31,17 @@ import {
   parseMoneyInput,
   sortLodgings,
   sortTransits,
+  type BookingLeadUnit,
+  type BookingReminderSuggestion,
   type Expense,
   type Lodging,
   type Transit,
   type TransitMode,
   type TransitStatus,
   type TripDocument,
+  type TripEntry,
 } from '@/engine';
+import { syncBookingReminderForEntity } from '@/lib/booking-sync';
 import { focusField } from '@/lib/focus';
 import { createTransit, deleteTransit, updateTransit } from '@/lib/pb-logistics';
 import { activeHousehold, activeHouseholdId } from '@/lib/pb-households';
@@ -62,10 +68,14 @@ export interface TransitTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   expenses: Expense[];
+  entries?: TripEntry[];
+  canEdit?: boolean;
   documents?: TripDocument[];
   fileToken?: string;
   prefill?: TransitPrefill | null;
   onPrefillConsumed?: () => void;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onPromoteTransitToBudget: (transit: Transit) => Promise<void>;
   onOpenBudget: () => void;
   onRefresh: () => Promise<void>;
@@ -134,6 +144,11 @@ export function TransitTab(props: TransitTabProps) {
   const [tCost, setTCost] = createSignal('');
   const [tCurrency, setTCurrency] = createSignal(props.trip.home_currency || 'USD');
   const [tNotes, setTNotes] = createSignal('');
+  const [tRequiresRes, setTRequiresRes] = createSignal(false);
+  const [tLeadVal, setTLeadVal] = createSignal('');
+  const [tLeadUnit, setTLeadUnit] = createSignal<BookingLeadUnit>('days');
+  const [tOpenTime, setTOpenTime] = createSignal('');
+  const [tBookBy, setTBookBy] = createSignal('');
   let transitTitleInput: HTMLInputElement | undefined;
 
   const sortedLodgings = createMemo(() => sortLodgings(props.lodgings));
@@ -186,7 +201,23 @@ export function TransitTab(props: TransitTabProps) {
     cost: tCost(),
     currency: tCurrency(),
     notes: tNotes(),
+    requiresRes: tRequiresRes(),
+    leadVal: tLeadVal(),
+    leadUnit: tLeadUnit(),
+    openTime: tOpenTime(),
+    bookBy: tBookBy(),
   }));
+
+  const transitBookingSuggestions = createMemo(() =>
+    computeBookingReminderSuggestions(
+      props.trip,
+      [],
+      props.transits,
+      [],
+      new Map(),
+      props.entries ?? [],
+    ),
+  );
 
   const closeTransitForm = () => {
     setShowTransitForm(false);
@@ -218,6 +249,11 @@ export function TransitTab(props: TransitTabProps) {
       setTCost('');
       setTCurrency(homeCurrency());
       setTNotes('');
+      setTRequiresRes(false);
+      setTLeadVal('');
+      setTLeadUnit('days');
+      setTOpenTime('');
+      setTBookBy('');
       setError(null);
       setShowTransitForm(true);
       transitDirty.captureBaseline();
@@ -265,6 +301,11 @@ export function TransitTab(props: TransitTabProps) {
       setTCost(t.estimated_cost !== null ? t.estimated_cost.toFixed(2) : '');
       setTCurrency(normalizeCurrency(t.currency, homeCurrency()));
       setTNotes(t.notes);
+      setTRequiresRes(Boolean(t.requires_reservation));
+      setTLeadVal(t.booking_lead_value ? String(t.booking_lead_value) : '');
+      setTLeadUnit(t.booking_lead_unit ?? 'days');
+      setTOpenTime(t.booking_open_time ?? '');
+      setTBookBy(t.book_by ?? '');
       setError(null);
       setShowTransitForm(true);
       transitDirty.captureBaseline();
@@ -314,6 +355,10 @@ export function TransitTab(props: TransitTabProps) {
 
     setBusy(true);
     try {
+      const parsedLead = tLeadVal().trim() === '' ? null : Math.trunc(Number(tLeadVal()));
+      const validLead =
+        parsedLead !== null && Number.isFinite(parsedLead) && parsedLead > 0 ? parsedLead : null;
+
       const id = editingTransitId();
       const payload = {
         household: tHousehold() || null,
@@ -339,9 +384,21 @@ export function TransitTab(props: TransitTabProps) {
         estimated_cost: estimatedCost,
         currency: tCurrency().trim().toUpperCase() || homeCurrency(),
         notes: tNotes().trim(),
+        requires_reservation: tRequiresRes(),
+        booking_lead_value: validLead,
+        booking_lead_unit: validLead ? tLeadUnit() : null,
+        booking_open_time: tOpenTime().trim() || null,
+        book_by: tBookBy().trim() || null,
       };
       if (id) {
-        await updateTransit(id, payload);
+        const updated = await updateTransit(id, payload);
+        await syncBookingReminderForEntity(
+          props.trip,
+          'transit',
+          updated,
+          null,
+          props.entries,
+        ).catch(() => {});
       } else {
         await createTransit({ trip: props.trip.id, ...payload });
       }
@@ -717,6 +774,68 @@ export function TransitTab(props: TransitTabProps) {
               </div>
             </div>
 
+            <div class="booking-window-section">
+              <label class="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={tRequiresRes()}
+                  onChange={(e) => setTRequiresRes(e.currentTarget.checked)}
+                />
+                <span>Requires Advance Reservation / Booking Reminder</span>
+              </label>
+              <Show when={tRequiresRes() || Boolean(tBookBy())}>
+                <div class="editor-grid" style={{ 'margin-top': '10px' }}>
+                  <div class="field">
+                    <label for="t-lead-val">Booking Lead Time</label>
+                    <div class="inline-form">
+                      <input
+                        id="t-lead-val"
+                        type="number"
+                        min="1"
+                        max="3650"
+                        step="1"
+                        class="text-input compact-input"
+                        placeholder="e.g. 90"
+                        value={tLeadVal()}
+                        onInput={(e) => setTLeadVal(e.currentTarget.value)}
+                      />
+                      <select
+                        class="select-input compact-select"
+                        aria-label="Transit booking lead unit"
+                        value={tLeadUnit()}
+                        onChange={(e) => setTLeadUnit(e.currentTarget.value as BookingLeadUnit)}
+                      >
+                        <option value="days" selected={tLeadUnit() === 'days'}>
+                          days prior
+                        </option>
+                        <option value="months" selected={tLeadUnit() === 'months'}>
+                          months prior
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="t-open-time">Opening Time (optional)</label>
+                    <input
+                      id="t-open-time"
+                      type="time"
+                      value={tOpenTime()}
+                      onInput={(e) => setTOpenTime(e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="t-book-by">Explicit Book-By Date (overrides lead time)</label>
+                    <input
+                      id="t-book-by"
+                      type="date"
+                      value={tBookBy()}
+                      onInput={(e) => setTBookBy(e.currentTarget.value)}
+                    />
+                  </div>
+                </div>
+              </Show>
+            </div>
+
             <div class="field">
               <label for="t-notes">Notes (Markdown supported)</label>
               <textarea
@@ -769,6 +888,15 @@ export function TransitTab(props: TransitTabProps) {
             {msg()}
           </div>
         )}
+      </Show>
+
+      <Show when={props.onAcceptBookingReminder && props.onDismissBookingReminder}>
+        <BookingRemindersBanner
+          suggestions={transitBookingSuggestions()}
+          canEdit={props.canEdit}
+          onAcceptSuggestion={(s) => props.onAcceptBookingReminder!(s)}
+          onDismissSuggestion={(s) => props.onDismissBookingReminder!(s)}
+        />
       </Show>
 
       <Show when={coverage().totalNights > 0 || sortedLodgings().length > 0}>

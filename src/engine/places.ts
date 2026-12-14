@@ -46,6 +46,12 @@ export interface Spot {
   estimated_cost_unit: EstimatedCostUnit | null;
   attributes: Record<string, string>;
   notes: string;
+  requires_reservation?: boolean;
+  booking_lead_value?: number | null;
+  booking_lead_unit?: 'days' | 'months' | null;
+  booking_open_time?: string | null;
+  booking_url?: string;
+  booking_notes?: string;
 }
 
 export interface Visit {
@@ -58,6 +64,12 @@ export interface Visit {
   sort_order: number;
   verdict: VisitVerdict | null;
   notes: string;
+  requires_reservation?: boolean;
+  booking_lead_value?: number | null;
+  booking_lead_unit?: 'days' | 'months' | null;
+  booking_open_time?: string | null;
+  book_by?: string | null;
+  booking_reminder_dismissed?: boolean;
 }
 
 export type SpotHistoryGroupKey = 'favorites' | 'untried' | 'done_once' | 'warnings';

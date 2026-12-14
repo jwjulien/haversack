@@ -1,6 +1,7 @@
 import type { RecordModel } from 'pocketbase';
 import type {
   AnswersMap,
+  BookingSourceKind,
   GeneratedEntry,
   ItemKind,
   RegenerateDiff,
@@ -64,8 +65,13 @@ export interface AddLateEntryPayload {
   kind: ItemKind;
   qty: number;
   location_path: string[];
+  sources?: string[];
   assignee?: string | null;
   due?: string | null;
+  booking_source_kind?: BookingSourceKind | null;
+  booking_source_id?: string | null;
+  booking_url?: string | null;
+  booking_open_time?: string | null;
 }
 
 function mapTrip(rec: RecordModel): TripRecord {
@@ -133,6 +139,21 @@ function mapTripEntry(rec: RecordModel): TripEntry {
     assignee: typeof rec.assignee === 'string' && rec.assignee ? rec.assignee : null,
     due: typeof rec.due === 'string' && rec.due ? rec.due : null,
     updated_by: typeof rec.updated_by === 'string' && rec.updated_by ? rec.updated_by : null,
+    booking_source_kind: (['lodging', 'transit', 'visit'].includes(String(rec.booking_source_kind))
+      ? rec.booking_source_kind
+      : null) as BookingSourceKind | null,
+    booking_source_id:
+      typeof rec.booking_source_id === 'string' && rec.booking_source_id
+        ? rec.booking_source_id
+        : null,
+    booking_url:
+      typeof rec.booking_url === 'string' && rec.booking_url.trim()
+        ? rec.booking_url.trim()
+        : null,
+    booking_open_time:
+      typeof rec.booking_open_time === 'string' && rec.booking_open_time.trim()
+        ? rec.booking_open_time.trim()
+        : null,
   };
 }
 
@@ -330,19 +351,33 @@ export async function addLateTripEntry(payload: AddLateEntryPayload): Promise<Tr
     kind: payload.kind,
     qty: Math.max(1, Math.trunc(payload.qty) || 1),
     location_path: payload.location_path,
-    sources: ['Added late'],
+    sources:
+      payload.sources && payload.sources.length > 0
+        ? payload.sources
+        : payload.booking_source_id
+          ? ['Booking reminder']
+          : ['Added late'],
     state: 'pending',
     added_late: true,
     skip_reason: '',
     assignee: payload.assignee ?? '',
     due: payload.due ?? '',
+    booking_source_kind: payload.booking_source_kind ?? '',
+    booking_source_id: payload.booking_source_id ?? '',
+    booking_url: payload.booking_url?.trim() ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
   });
   return mapTripEntry(rec);
 }
 
 export async function updateTripEntry(
   entryId: string,
-  patch: Partial<Pick<TripEntry, 'state' | 'skip_reason' | 'qty' | 'assignee' | 'due'>>,
+  patch: Partial<
+    Pick<
+      TripEntry,
+      'state' | 'skip_reason' | 'qty' | 'assignee' | 'due' | 'booking_url' | 'booking_open_time'
+    >
+  >,
 ): Promise<TripEntry> {
   const body: Record<string, unknown> = {};
   if (patch.state !== undefined) body.state = patch.state;
@@ -350,6 +385,10 @@ export async function updateTripEntry(
   if (patch.qty !== undefined) body.qty = Math.max(1, Math.trunc(patch.qty) || 1);
   if (patch.assignee !== undefined) body.assignee = patch.assignee ?? '';
   if (patch.due !== undefined) body.due = patch.due ?? '';
+  if (patch.booking_url !== undefined) body.booking_url = patch.booking_url?.trim() ?? '';
+  if (patch.booking_open_time !== undefined) {
+    body.booking_open_time = patch.booking_open_time?.trim() ?? '';
+  }
 
   const rec = await pb.collection('trip_entries').update(entryId, body);
   return mapTripEntry(rec);

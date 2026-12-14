@@ -14,6 +14,7 @@ import {
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
+import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { LODGING_KIND_LABELS, type LodgingPrefill } from '@/components/trips/LodgingTab';
 import {
   TRANSIT_MODE_LABELS,
@@ -24,12 +25,16 @@ import {
   buildItineraryByBase,
   buildItineraryByDay,
   buildTripDayRoutes,
+  computeBookingReminderSuggestions,
   destinationHref,
+  getUrgentBookingReminders,
   spotHref,
+  type BookingReminderSuggestion,
   type Destination,
   type Lodging,
   type Spot,
   type Transit,
+  type TripEntry,
   type Visit,
 } from '@/engine';
 import type { TripRecord } from '@/lib/pb-trips';
@@ -41,6 +46,12 @@ export interface ItineraryOverviewTabProps {
   visits: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
+  entries?: TripEntry[];
+  canEdit?: boolean;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onMarkBookingDone?: (entry: TripEntry) => void;
+  onOpenPunchList?: () => void;
   onAddLodging: (prefill: LodgingPrefill) => void;
   onAddTransit: (prefill: TransitPrefill) => void;
   onOpenSection: (section: 'places' | 'lodging' | 'transit' | 'journal') => void;
@@ -55,6 +66,29 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
 
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
+
+  const todayIso = () => {
+    const now = new Date();
+    const y = String(now.getFullYear()).padStart(4, '0');
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  const bookingSuggestions = createMemo(() =>
+    computeBookingReminderSuggestions(
+      props.trip,
+      props.lodgings,
+      props.transits,
+      props.visits,
+      spotsById(),
+      props.entries ?? [],
+    ),
+  );
+
+  const urgentBookings = createMemo(() =>
+    getUrgentBookingReminders(props.entries ?? [], todayIso(), 14),
+  );
 
   const activeLodgingCount = createMemo(
     () => props.lodgings.filter((l) => l.status !== 'cancelled').length,
@@ -173,6 +207,18 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
 
   return (
     <div class="tab-panel">
+      <Show when={props.onAcceptBookingReminder && props.onDismissBookingReminder}>
+        <BookingRemindersBanner
+          suggestions={bookingSuggestions()}
+          urgentReminders={urgentBookings()}
+          canEdit={props.canEdit}
+          onAcceptSuggestion={(s) => props.onAcceptBookingReminder!(s)}
+          onDismissSuggestion={(s) => props.onDismissBookingReminder!(s)}
+          onMarkUrgentDone={props.onMarkBookingDone}
+          onOpenPunchList={props.onOpenPunchList}
+        />
+      </Show>
+
       {/* Summary & Grouping Controls */}
       <div class="card editor-card">
         <div class="toolbar">

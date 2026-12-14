@@ -26,3 +26,4 @@ export * from './weather';
 export * from './geo-zones';
 export * from './recap';
 export * from './exif';
+export * from './booking';

@@ -2,6 +2,7 @@ import type { RecordModel } from 'pocketbase';
 import {
   validateCoordinates,
   validateRadiusMeters,
+  type BookingLeadUnit,
   type Destination,
   type EstimatedCostUnit,
   type Spot,
@@ -28,6 +29,16 @@ function mapRadiusM(raw: unknown): number | null {
   const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
   if (n === null || n <= 0) return null;
   return Math.round(n);
+}
+
+function mapLeadValue(raw: unknown): number | null {
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  if (n === null || n <= 0) return null;
+  return Math.trunc(n);
+}
+
+function mapLeadUnit(raw: unknown): BookingLeadUnit | null {
+  return raw === 'days' || raw === 'months' ? raw : null;
 }
 
 function mapDestination(rec: RecordModel): Destination {
@@ -103,6 +114,15 @@ function mapSpot(rec: RecordModel): Spot {
       : null) as EstimatedCostUnit | null,
     attributes,
     notes: typeof rec.notes === 'string' ? rec.notes : '',
+    requires_reservation: Boolean(rec.requires_reservation),
+    booking_lead_value: mapLeadValue(rec.booking_lead_value),
+    booking_lead_unit: mapLeadUnit(rec.booking_lead_unit),
+    booking_open_time:
+      typeof rec.booking_open_time === 'string' && rec.booking_open_time.trim()
+        ? rec.booking_open_time.trim()
+        : null,
+    booking_url: typeof rec.booking_url === 'string' ? rec.booking_url : '',
+    booking_notes: typeof rec.booking_notes === 'string' ? rec.booking_notes : '',
   };
 }
 
@@ -121,6 +141,15 @@ function mapVisit(rec: RecordModel): Visit {
       ? rec.verdict
       : null) as VisitVerdict | null,
     notes: typeof rec.notes === 'string' ? rec.notes : '',
+    requires_reservation: Boolean(rec.requires_reservation),
+    booking_lead_value: mapLeadValue(rec.booking_lead_value),
+    booking_lead_unit: mapLeadUnit(rec.booking_lead_unit),
+    booking_open_time:
+      typeof rec.booking_open_time === 'string' && rec.booking_open_time.trim()
+        ? rec.booking_open_time.trim()
+        : null,
+    book_by: typeof rec.book_by === 'string' && rec.book_by ? rec.book_by : null,
+    booking_reminder_dismissed: Boolean(rec.booking_reminder_dismissed),
   };
 }
 
@@ -233,6 +262,15 @@ export async function createSpot(payload: Omit<Spot, 'id'>): Promise<Spot> {
     estimated_cost_unit: payload.estimated_cost_unit ?? '',
     attributes: payload.attributes,
     notes: payload.notes.trim(),
+    requires_reservation: Boolean(payload.requires_reservation),
+    booking_lead_value:
+      payload.booking_lead_value && payload.booking_lead_value > 0
+        ? Math.trunc(payload.booking_lead_value)
+        : 0,
+    booking_lead_unit: payload.booking_lead_unit ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
+    booking_url: payload.booking_url?.trim() ?? '',
+    booking_notes: payload.booking_notes?.trim() ?? '',
   });
   return mapSpot(rec);
 }
@@ -263,6 +301,15 @@ export async function updateSpot(payload: Spot): Promise<Spot> {
     estimated_cost_unit: payload.estimated_cost_unit ?? '',
     attributes: payload.attributes,
     notes: payload.notes.trim(),
+    requires_reservation: Boolean(payload.requires_reservation),
+    booking_lead_value:
+      payload.booking_lead_value && payload.booking_lead_value > 0
+        ? Math.trunc(payload.booking_lead_value)
+        : 0,
+    booking_lead_unit: payload.booking_lead_unit ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
+    booking_url: payload.booking_url?.trim() ?? '',
+    booking_notes: payload.booking_notes?.trim() ?? '',
   });
   return mapSpot(rec);
 }
@@ -286,6 +333,15 @@ export async function createVisit(payload: Omit<Visit, 'id'>): Promise<Visit> {
     sort_order: payload.sort_order,
     verdict: payload.verdict ?? '',
     notes: payload.notes.trim(),
+    requires_reservation: Boolean(payload.requires_reservation),
+    booking_lead_value:
+      payload.booking_lead_value && payload.booking_lead_value > 0
+        ? Math.trunc(payload.booking_lead_value)
+        : 0,
+    booking_lead_unit: payload.booking_lead_unit ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
+    book_by: payload.book_by ?? '',
+    booking_reminder_dismissed: Boolean(payload.booking_reminder_dismissed),
   });
   return mapVisit(rec);
 }
@@ -301,6 +357,25 @@ export async function updateVisit(
   if (patch.sort_order !== undefined) body.sort_order = patch.sort_order;
   if (patch.verdict !== undefined) body.verdict = patch.verdict ?? '';
   if (patch.notes !== undefined) body.notes = patch.notes;
+  if (patch.requires_reservation !== undefined) {
+    body.requires_reservation = Boolean(patch.requires_reservation);
+  }
+  if (patch.booking_lead_value !== undefined) {
+    body.booking_lead_value =
+      patch.booking_lead_value && patch.booking_lead_value > 0
+        ? Math.trunc(patch.booking_lead_value)
+        : 0;
+  }
+  if (patch.booking_lead_unit !== undefined) {
+    body.booking_lead_unit = patch.booking_lead_unit ?? '';
+  }
+  if (patch.booking_open_time !== undefined) {
+    body.booking_open_time = patch.booking_open_time?.trim() ?? '';
+  }
+  if (patch.book_by !== undefined) body.book_by = patch.book_by ?? '';
+  if (patch.booking_reminder_dismissed !== undefined) {
+    body.booking_reminder_dismissed = Boolean(patch.booking_reminder_dismissed);
+  }
 
   const rec = await pb.collection('visits').update(id, body);
   return mapVisit(rec);

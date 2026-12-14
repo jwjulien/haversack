@@ -13,6 +13,7 @@ import { PlacesTab } from '@/components/trips/PlacesTab';
 import { TransitTab, type TransitPrefill } from '@/components/trips/TransitTab';
 import {
   computeTripLogisticsCoverage,
+  type BookingReminderSuggestion,
   type Destination,
   type Expense,
   type ExpenseStatus,
@@ -21,6 +22,7 @@ import {
   type Spot,
   type Transit,
   type TripDocument,
+  type TripEntry,
   type TripPhoto,
   type Visit,
 } from '@/engine';
@@ -51,11 +53,16 @@ export interface ItineraryTabProps {
   photos: TripPhoto[];
   documents?: TripDocument[];
   expenses: Expense[];
+  entries?: TripEntry[];
   fileToken: string;
   usersById: Map<string, HouseholdUser>;
   pendingIds?: Set<string>;
   isOnline?: boolean;
   canEdit?: boolean;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onMarkBookingDone?: (entry: TripEntry) => void;
+  onOpenPunchList?: () => void;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
@@ -187,6 +194,12 @@ export function ItineraryTab(props: ItineraryTabProps) {
             visits={tripVisits()}
             lodgings={props.lodgings}
             transits={props.transits}
+            entries={props.entries}
+            canEdit={props.canEdit}
+            onAcceptBookingReminder={props.onAcceptBookingReminder}
+            onDismissBookingReminder={props.onDismissBookingReminder}
+            onMarkBookingDone={props.onMarkBookingDone}
+            onOpenPunchList={props.onOpenPunchList}
             onAddLodging={jumpToAddLodging}
             onAddTransit={jumpToAddTransit}
             onOpenSection={(s) => props.onSelectSection(s)}
@@ -203,8 +216,12 @@ export function ItineraryTab(props: ItineraryTabProps) {
             photos={props.photos}
             documents={props.documents ?? []}
             expenses={props.expenses}
+            entries={props.entries}
+            canEdit={props.canEdit}
             fileToken={props.fileToken}
             pendingIds={props.pendingIds}
+            onAcceptBookingReminder={props.onAcceptBookingReminder}
+            onDismissBookingReminder={props.onDismissBookingReminder}
             onPromoteVisitToBudget={props.onPromoteVisitToBudget}
             onOpenBudget={props.onOpenBudget}
             onRefresh={props.onRefresh}
@@ -218,10 +235,14 @@ export function ItineraryTab(props: ItineraryTabProps) {
             spots={props.spots}
             lodgings={props.lodgings}
             expenses={props.expenses}
+            entries={props.entries}
+            canEdit={props.canEdit}
             documents={props.documents ?? []}
             fileToken={props.fileToken}
             prefill={lodgingPrefill()}
             onPrefillConsumed={() => setLodgingPrefill(null)}
+            onAcceptBookingReminder={props.onAcceptBookingReminder}
+            onDismissBookingReminder={props.onDismissBookingReminder}
             onPromoteLodgingToBudget={props.onPromoteLodgingToBudget}
             onSplitLodgingToBudget={props.onSplitLodgingToBudget}
             onAddLodgingBalanceToBudget={props.onAddLodgingBalanceToBudget}
@@ -236,10 +257,14 @@ export function ItineraryTab(props: ItineraryTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             expenses={props.expenses}
+            entries={props.entries}
+            canEdit={props.canEdit}
             documents={props.documents ?? []}
             fileToken={props.fileToken}
             prefill={transitPrefill()}
             onPrefillConsumed={() => setTransitPrefill(null)}
+            onAcceptBookingReminder={props.onAcceptBookingReminder}
+            onDismissBookingReminder={props.onDismissBookingReminder}
             onPromoteTransitToBudget={props.onPromoteTransitToBudget}
             onOpenBudget={props.onOpenBudget}
             onRefresh={props.onRefresh}

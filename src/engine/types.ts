@@ -182,6 +182,8 @@ export interface TripInput {
 
 export type TripEntryState = 'pending' | 'done' | 'skipped';
 
+export type BookingSourceKind = 'lodging' | 'transit' | 'visit';
+
 export interface GeneratedEntry {
   item: string;
   name: string;
@@ -202,6 +204,10 @@ export interface TripEntry extends Omit<GeneratedEntry, 'item'> {
   added_late: boolean;
   skip_reason?: string;
   updated_by?: string | null;
+  booking_source_kind?: BookingSourceKind | null;
+  booking_source_id?: string | null;
+  booking_url?: string | null;
+  booking_open_time?: string | null;
 }
 
 export interface GenerationCatalog {
@@ -231,7 +237,7 @@ export interface EntryUpdateDiff {
 
 export interface PreservedEntryNote {
   existing: TripEntry;
-  reason: 'done' | 'skipped' | 'added_late';
+  reason: 'done' | 'skipped' | 'added_late' | 'booking_linked';
   expectedQty?: number;
 }
 

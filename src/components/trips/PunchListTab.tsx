@@ -1,20 +1,44 @@
-import { Plus } from 'lucide-solid';
+import { CheckCircle2, Plus } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import { computeProgress, groupPunchList, type TripEntry } from '@/engine';
+import {
+  computeBookingReminderSuggestions,
+  computeProgress,
+  getUrgentBookingReminders,
+  groupPunchList,
+  type BookingReminderSuggestion,
+  type Lodging,
+  type Spot,
+  type Transit,
+  type TripEntry,
+  type Visit,
+} from '@/engine';
 import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import { currentUser } from '@/lib/pocketbase';
+import { BookingRemindersBanner } from './BookingRemindersBanner';
 import { TripEntryRow } from './TripEntryRow';
 
 export interface PunchListTabProps {
   trip: { start: string | null; end: string | null };
   entries: TripEntry[];
+  lodgings?: Lodging[];
+  transits?: Transit[];
+  visits?: Visit[];
+  spots?: Spot[];
+  canEdit?: boolean;
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
   onToggleDone: (entry: TripEntry) => void;
   onSkip: (entry: TripEntry, reason: string) => void;
   onRestore: (entry: TripEntry) => void;
   onReassign: (entry: TripEntry, assigneeId: string | null) => void;
+  onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
+  onMarkBookingEntityBooked?: (
+    kind: 'lodging' | 'transit',
+    entityId: string,
+    confirmationNumber: string,
+  ) => Promise<void>;
   onAddLateTask: (payload: {
     name: string;
     due: string | null;
@@ -40,6 +64,70 @@ export function PunchListTab(props: PunchListTabProps) {
   const [taskDue, setTaskDue] = createSignal('');
   const [taskAssignee, setTaskAssignee] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+
+  const [bookedPrompt, setBookedPrompt] = createSignal<{
+    kind: 'lodging' | 'transit';
+    entityId: string;
+    entityName: string;
+  } | null>(null);
+  const [bookedConf, setBookedConf] = createSignal('');
+  const [bookedBusy, setBookedBusy] = createSignal(false);
+
+  const spotsById = createMemo(() => new Map((props.spots ?? []).map((s) => [s.id, s])));
+
+  const bookingSuggestions = createMemo(() =>
+    computeBookingReminderSuggestions(
+      props.trip,
+      props.lodgings ?? [],
+      props.transits ?? [],
+      props.visits ?? [],
+      spotsById(),
+      props.entries,
+    ),
+  );
+
+  const urgentBookings = createMemo(() =>
+    getUrgentBookingReminders(props.entries, todayIsoDate(), 14),
+  );
+
+  const handleToggleDoneWithPrompt = (entry: TripEntry) => {
+    const becomingDone = entry.state !== 'done';
+    props.onToggleDone(entry);
+    if (
+      becomingDone &&
+      props.onMarkBookingEntityBooked &&
+      entry.booking_source_id &&
+      (entry.booking_source_kind === 'lodging' || entry.booking_source_kind === 'transit')
+    ) {
+      if (entry.booking_source_kind === 'lodging') {
+        const l = (props.lodgings ?? []).find((item) => item.id === entry.booking_source_id);
+        if (l && l.status === 'planned') {
+          setBookedPrompt({ kind: 'lodging', entityId: l.id, entityName: l.name });
+          setBookedConf(l.confirmation_number || '');
+        }
+      } else {
+        const t = (props.transits ?? []).find((item) => item.id === entry.booking_source_id);
+        if (t && t.status === 'planned') {
+          setBookedPrompt({ kind: 'transit', entityId: t.id, entityName: t.title });
+          setBookedConf(t.reference_number || '');
+        }
+      }
+    }
+  };
+
+  const handleConfirmMarkBooked = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const prompt = bookedPrompt();
+    if (!prompt || !props.onMarkBookingEntityBooked) return;
+    setBookedBusy(true);
+    try {
+      await props.onMarkBookingEntityBooked(prompt.kind, prompt.entityId, bookedConf().trim());
+      setBookedPrompt(null);
+      setBookedConf('');
+    } finally {
+      setBookedBusy(false);
+    }
+  };
 
   const taskEntries = createMemo(() => props.entries.filter((e) => e.kind === 'task'));
   const overallProgress = createMemo(() => computeProgress(taskEntries()));
@@ -81,6 +169,53 @@ export function PunchListTab(props: PunchListTabProps) {
 
   return (
     <div class="tab-panel">
+      <Show when={props.onAcceptBookingReminder && props.onDismissBookingReminder}>
+        <BookingRemindersBanner
+          suggestions={bookingSuggestions()}
+          urgentReminders={urgentBookings()}
+          canEdit={props.canEdit}
+          onAcceptSuggestion={(s) => props.onAcceptBookingReminder!(s)}
+          onDismissSuggestion={(s) => props.onDismissBookingReminder!(s)}
+          onMarkUrgentDone={handleToggleDoneWithPrompt}
+        />
+      </Show>
+
+      <Show when={bookedPrompt()}>
+        {(prompt) => (
+          <form class="card booking-booked-prompt" onSubmit={(e) => void handleConfirmMarkBooked(e)}>
+            <div class="booking-booked-prompt-title">
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>
+                Mark <strong>{prompt().entityName}</strong> as <strong>Booked</strong>?
+              </span>
+            </div>
+            <div class="inline-form">
+              <input
+                type="text"
+                class="text-input compact-input"
+                placeholder={
+                  prompt().kind === 'lodging'
+                    ? 'Optional confirmation # (e.g. DNR-99182)'
+                    : 'Optional reference / PNR #'
+                }
+                value={bookedConf()}
+                onInput={(e) => setBookedConf(e.currentTarget.value)}
+              />
+              <button type="submit" class="btn btn-primary btn-sm" disabled={bookedBusy()}>
+                {bookedBusy() ? 'Updating…' : 'Mark Booked'}
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => setBookedPrompt(null)}
+              >
+                Not now
+              </button>
+            </div>
+          </form>
+        )}
+      </Show>
+
       <div class="toolbar">
         <div class="filter-group" role="group" aria-label="Filter tasks by assignee">
           <button
@@ -236,7 +371,7 @@ export function PunchListTab(props: PunchListTabProps) {
                         usersById={props.usersById}
                         members={props.members}
                         showSources
-                        onToggleDone={props.onToggleDone}
+                        onToggleDone={handleToggleDoneWithPrompt}
                         onSkip={props.onSkip}
                         onRestore={props.onRestore}
                         onReassign={props.onReassign}

@@ -2,6 +2,7 @@ import type { RecordModel } from 'pocketbase';
 import {
   DEFAULT_HOME_CURRENCY,
   validateCoordinates,
+  type BookingLeadUnit,
   type Lodging,
   type LodgingKind,
   type LodgingStatus,
@@ -75,6 +76,16 @@ function normalizeAttributes(raw: unknown): Record<string, string> {
   return out;
 }
 
+function mapLeadValue(raw: unknown): number | null {
+  const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  if (n === null || n <= 0) return null;
+  return Math.trunc(n);
+}
+
+function mapLeadUnit(raw: unknown): BookingLeadUnit | null {
+  return raw === 'days' || raw === 'months' ? raw : null;
+}
+
 function mapLodging(rec: RecordModel): Lodging {
   const coords = mapCoordPair(rec.latitude, rec.longitude);
   const rawCost =
@@ -109,6 +120,15 @@ function mapLodging(rec: RecordModel): Lodging {
         : DEFAULT_HOME_CURRENCY,
     attributes: normalizeAttributes(rec.attributes),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
+    requires_reservation: Boolean(rec.requires_reservation),
+    booking_lead_value: mapLeadValue(rec.booking_lead_value),
+    booking_lead_unit: mapLeadUnit(rec.booking_lead_unit),
+    booking_open_time:
+      typeof rec.booking_open_time === 'string' && rec.booking_open_time.trim()
+        ? rec.booking_open_time.trim()
+        : null,
+    book_by: typeof rec.book_by === 'string' && rec.book_by ? rec.book_by : null,
+    booking_reminder_dismissed: Boolean(rec.booking_reminder_dismissed),
   };
 }
 
@@ -157,6 +177,15 @@ function mapTransit(rec: RecordModel): Transit {
         : DEFAULT_HOME_CURRENCY,
     attributes: normalizeAttributes(rec.attributes),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
+    requires_reservation: Boolean(rec.requires_reservation),
+    booking_lead_value: mapLeadValue(rec.booking_lead_value),
+    booking_lead_unit: mapLeadUnit(rec.booking_lead_unit),
+    booking_open_time:
+      typeof rec.booking_open_time === 'string' && rec.booking_open_time.trim()
+        ? rec.booking_open_time.trim()
+        : null,
+    book_by: typeof rec.book_by === 'string' && rec.book_by ? rec.book_by : null,
+    booking_reminder_dismissed: Boolean(rec.booking_reminder_dismissed),
   };
 }
 
@@ -202,6 +231,15 @@ export async function createLodging(payload: Omit<Lodging, 'id'>): Promise<Lodgi
       currency: payload.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
       attributes: normalizeAttributes(payload.attributes),
       notes: payload.notes.trim(),
+      requires_reservation: Boolean(payload.requires_reservation),
+      booking_lead_value:
+        payload.booking_lead_value && payload.booking_lead_value > 0
+          ? Math.trunc(payload.booking_lead_value)
+          : 0,
+      booking_lead_unit: payload.booking_lead_unit ?? '',
+      booking_open_time: payload.booking_open_time?.trim() ?? '',
+      book_by: payload.book_by ?? '',
+      booking_reminder_dismissed: Boolean(payload.booking_reminder_dismissed),
     },
     { requestKey: null },
   );
@@ -268,6 +306,25 @@ export async function updateLodging(
     body.attributes = normalizeAttributes(patch.attributes);
   }
   if (patch.notes !== undefined) body.notes = patch.notes.trim();
+  if (patch.requires_reservation !== undefined) {
+    body.requires_reservation = Boolean(patch.requires_reservation);
+  }
+  if (patch.booking_lead_value !== undefined) {
+    body.booking_lead_value =
+      patch.booking_lead_value && patch.booking_lead_value > 0
+        ? Math.trunc(patch.booking_lead_value)
+        : 0;
+  }
+  if (patch.booking_lead_unit !== undefined) {
+    body.booking_lead_unit = patch.booking_lead_unit ?? '';
+  }
+  if (patch.booking_open_time !== undefined) {
+    body.booking_open_time = patch.booking_open_time?.trim() ?? '';
+  }
+  if (patch.book_by !== undefined) body.book_by = patch.book_by ?? '';
+  if (patch.booking_reminder_dismissed !== undefined) {
+    body.booking_reminder_dismissed = Boolean(patch.booking_reminder_dismissed);
+  }
 
   const rec = await pb.collection('lodgings').update(id, body, { requestKey: null });
   const mapped = mapLodging(rec);
@@ -336,6 +393,15 @@ export async function createTransit(payload: Omit<Transit, 'id'>): Promise<Trans
       currency: payload.currency.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
       attributes: normalizeAttributes(payload.attributes),
       notes: payload.notes.trim(),
+      requires_reservation: Boolean(payload.requires_reservation),
+      booking_lead_value:
+        payload.booking_lead_value && payload.booking_lead_value > 0
+          ? Math.trunc(payload.booking_lead_value)
+          : 0,
+      booking_lead_unit: payload.booking_lead_unit ?? '',
+      booking_open_time: payload.booking_open_time?.trim() ?? '',
+      book_by: payload.book_by ?? '',
+      booking_reminder_dismissed: Boolean(payload.booking_reminder_dismissed),
     },
     { requestKey: null },
   );
@@ -395,6 +461,25 @@ export async function updateTransit(
     body.attributes = normalizeAttributes(patch.attributes);
   }
   if (patch.notes !== undefined) body.notes = patch.notes.trim();
+  if (patch.requires_reservation !== undefined) {
+    body.requires_reservation = Boolean(patch.requires_reservation);
+  }
+  if (patch.booking_lead_value !== undefined) {
+    body.booking_lead_value =
+      patch.booking_lead_value && patch.booking_lead_value > 0
+        ? Math.trunc(patch.booking_lead_value)
+        : 0;
+  }
+  if (patch.booking_lead_unit !== undefined) {
+    body.booking_lead_unit = patch.booking_lead_unit ?? '';
+  }
+  if (patch.booking_open_time !== undefined) {
+    body.booking_open_time = patch.booking_open_time?.trim() ?? '';
+  }
+  if (patch.book_by !== undefined) body.book_by = patch.book_by ?? '';
+  if (patch.booking_reminder_dismissed !== undefined) {
+    body.booking_reminder_dismissed = Boolean(patch.booking_reminder_dismissed);
+  }
 
   const rec = await pb.collection('transits').update(id, body, { requestKey: null });
   return mapTransit(rec);
