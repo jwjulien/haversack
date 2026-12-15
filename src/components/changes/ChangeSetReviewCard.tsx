@@ -8,7 +8,7 @@ import {
   Plane,
   Trash2,
 } from 'lucide-solid';
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import {
   describeChangeSetSource,
   describeCommandType,
@@ -39,6 +39,7 @@ import {
   updateChangeSetCommands,
   type ChangeSetRecord,
 } from '@/lib/pb-change-sets';
+import { registerUnsavedForm } from '@/lib/unsaved-guard';
 
 const LODGING_KINDS: readonly LodgingKind[] = [
   'hotel',
@@ -119,6 +120,29 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = createSignal(false);
   const [deleteDocsOnDiscard, setDeleteDocsOnDiscard] = createSignal(true);
+
+  registerUnsavedForm({
+    label: () => `Change set "${props.changeSet.title}"`,
+    isDirty: () => dirty(),
+    save: async () => {
+      setError(null);
+      setBusy(true);
+      try {
+        await updateChangeSetCommands(props.changeSet.id, commands());
+        setDirty(false);
+        return true;
+      } catch (err) {
+        setError(formatChangeSetError(err));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    discard: () => {
+      setCommands(structuredClone(props.changeSet.commands));
+      setDirty(false);
+    },
+  });
 
   createEffect(() => {
     const cs = props.changeSet;
@@ -231,6 +255,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
         props.catalog,
         selected(),
       );
+      setDirty(false);
       await props.onApplied?.(appliedCommands.length, props.changeSet.title);
     } catch (err) {
       setError(formatChangeSetError(err));
@@ -246,6 +271,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
       const deleteDocumentIds =
         referencedDocIds().length > 0 && deleteDocsOnDiscard() ? referencedDocIds() : [];
       await discardChangeSetRecord(props.changeSet.id, { deleteDocumentIds });
+      setDirty(false);
       setShowDiscardConfirm(false);
       await props.onDiscarded?.(props.changeSet.title);
     } catch (err) {
@@ -294,18 +320,21 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
 
   const renderLodgingEditor = (
     idx: number,
-    cmd:
+    getCmd: () =>
       | { type: 'lodging.create'; payload: LodgingCreateCommandPayload; summary: string }
       | { type: 'lodging.update'; payload: LodgingUpdateCommandPayload; summary: string },
   ) => {
-    const isUpdate = cmd.type === 'lodging.update';
-    const p = cmd.payload as unknown as Record<string, unknown>;
-    const meta = isUpdate ? cmd.payload._meta : undefined;
-    const before = meta?.before ?? {};
-    const conflicts = meta?.conflicts;
+    const isUpdate = () => getCmd().type === 'lodging.update';
+    const p = () => getCmd().payload as unknown as Record<string, unknown>;
+    const meta = () => {
+      const c = getCmd();
+      return c.type === 'lodging.update' ? c.payload._meta : undefined;
+    };
+    const before = () => meta()?.before ?? {};
+    const conflicts = () => meta()?.conflicts;
 
     const showField = (key: string) =>
-      !isUpdate || key in p || Boolean(conflicts?.[key]);
+      !isUpdate() || key in p() || Boolean(conflicts()?.[key]);
 
     return (
       <div class="cs-rich-editor">
@@ -314,14 +343,14 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Name
-                <Show when={!isUpdate}>
+                <Show when={!isUpdate()}>
                   <span class="pill cs-badge-new">New</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="text"
-                value={String(p.name ?? '')}
+                value={String(p().name ?? '')}
                 onInput={(e) => patchCommandPayload(idx, 'name', e.currentTarget.value)}
               />
             </label>
@@ -332,11 +361,15 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <span class="cs-field-label">Kind</span>
               <select
                 class="input"
-                value={String(p.kind ?? 'hotel')}
+                value={String(p().kind ?? 'hotel')}
                 onChange={(e) => patchCommandPayload(idx, 'kind', e.currentTarget.value)}
               >
                 <For each={LODGING_KINDS}>
-                  {(k) => <option value={k}>{k.replace('_', ' ')}</option>}
+                  {(k) => (
+                    <option value={k} selected={k === String(p().kind ?? 'hotel')}>
+                      {k.replace('_', ' ')}
+                    </option>
+                  )}
                 </For>
               </select>
             </label>
@@ -346,17 +379,21 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Status
-                <Show when={isUpdate && before.status === 'planned' && p.status === 'booked'}>
+                <Show when={isUpdate() && before().status === 'planned' && p().status === 'booked'}>
                   <span class="pill cs-badge-upgrade">planned → booked</span>
                 </Show>
               </span>
               <select
                 class="input"
-                value={String(p.status ?? 'booked')}
+                value={String(p().status ?? 'booked')}
                 onChange={(e) => patchCommandPayload(idx, 'status', e.currentTarget.value)}
               >
                 <For each={LODGING_STATUSES}>
-                  {(s) => <option value={s}>{s}</option>}
+                  {(s) => (
+                    <option value={s} selected={s === String(p().status ?? 'booked')}>
+                      {s}
+                    </option>
+                  )}
                 </For>
               </select>
             </label>
@@ -366,20 +403,22 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Confirmation #
-                <Show when={isUpdate && !before.confirmation_number && p.confirmation_number}>
+                <Show when={isUpdate() && !before().confirmation_number && p().confirmation_number}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="text"
-                value={String(p.confirmation_number ?? '')}
-                disabled={Boolean(conflicts?.confirmation_number && !('confirmation_number' in p))}
+                value={String(p().confirmation_number ?? '')}
+                disabled={Boolean(
+                  conflicts()?.confirmation_number && !('confirmation_number' in p()),
+                )}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'confirmation_number', e.currentTarget.value)
                 }
               />
-              {renderConflictControl(idx, 'confirmation_number', p, conflicts)}
+              {renderConflictControl(idx, 'confirmation_number', p(), conflicts())}
             </label>
           </Show>
 
@@ -389,11 +428,11 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="date"
-                value={String(p.check_in ?? '')}
-                disabled={Boolean(conflicts?.check_in && !('check_in' in p))}
+                value={String(p().check_in ?? '')}
+                disabled={Boolean(conflicts()?.check_in && !('check_in' in p()))}
                 onInput={(e) => patchCommandPayload(idx, 'check_in', e.currentTarget.value)}
               />
-              {renderConflictControl(idx, 'check_in', p, conflicts)}
+              {renderConflictControl(idx, 'check_in', p(), conflicts())}
             </label>
           </Show>
 
@@ -403,11 +442,11 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="date"
-                value={String(p.check_out ?? '')}
-                disabled={Boolean(conflicts?.check_out && !('check_out' in p))}
+                value={String(p().check_out ?? '')}
+                disabled={Boolean(conflicts()?.check_out && !('check_out' in p()))}
                 onInput={(e) => patchCommandPayload(idx, 'check_out', e.currentTarget.value)}
               />
-              {renderConflictControl(idx, 'check_out', p, conflicts)}
+              {renderConflictControl(idx, 'check_out', p(), conflicts())}
             </label>
           </Show>
 
@@ -415,20 +454,20 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Check-in Time
-                <Show when={isUpdate && !before.check_in_time && p.check_in_time}>
+                <Show when={isUpdate() && !before().check_in_time && p().check_in_time}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="time"
-                value={String(p.check_in_time ?? '')}
-                disabled={Boolean(conflicts?.check_in_time && !('check_in_time' in p))}
+                value={String(p().check_in_time ?? '')}
+                disabled={Boolean(conflicts()?.check_in_time && !('check_in_time' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'check_in_time', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'check_in_time', p, conflicts)}
+              {renderConflictControl(idx, 'check_in_time', p(), conflicts())}
             </label>
           </Show>
 
@@ -436,28 +475,28 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Check-out Time
-                <Show when={isUpdate && !before.check_out_time && p.check_out_time}>
+                <Show when={isUpdate() && !before().check_out_time && p().check_out_time}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="time"
-                value={String(p.check_out_time ?? '')}
-                disabled={Boolean(conflicts?.check_out_time && !('check_out_time' in p))}
+                value={String(p().check_out_time ?? '')}
+                disabled={Boolean(conflicts()?.check_out_time && !('check_out_time' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'check_out_time', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'check_out_time', p, conflicts)}
+              {renderConflictControl(idx, 'check_out_time', p(), conflicts())}
             </label>
           </Show>
 
           <Show when={showField('estimated_cost')}>
             <label class="cs-field">
               <span class="cs-field-label">
-                Total Est. Cost ({String(p.currency ?? 'USD')})
-                <Show when={isUpdate && !before.estimated_cost && p.estimated_cost}>
+                Total Est. Cost ({String(p().currency ?? 'USD')})
+                <Show when={isUpdate() && !before().estimated_cost && p().estimated_cost}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
@@ -466,14 +505,18 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                 type="number"
                 step="0.01"
                 min="0"
-                value={p.estimated_cost !== null && p.estimated_cost !== undefined ? String(p.estimated_cost) : ''}
-                disabled={Boolean(conflicts?.estimated_cost && !('estimated_cost' in p))}
+                value={
+                  p().estimated_cost !== null && p().estimated_cost !== undefined
+                    ? String(p().estimated_cost)
+                    : ''
+                }
+                disabled={Boolean(conflicts()?.estimated_cost && !('estimated_cost' in p()))}
                 onInput={(e) => {
                   const val = e.currentTarget.value.trim();
                   patchCommandPayload(idx, 'estimated_cost', val ? Number(val) : null);
                 }}
               />
-              {renderConflictControl(idx, 'estimated_cost', p, conflicts)}
+              {renderConflictControl(idx, 'estimated_cost', p(), conflicts())}
             </label>
           </Show>
 
@@ -483,11 +526,11 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="text"
-                value={String(p.address ?? '')}
-                disabled={Boolean(conflicts?.address && !('address' in p))}
+                value={String(p().address ?? '')}
+                disabled={Boolean(conflicts()?.address && !('address' in p()))}
                 onInput={(e) => patchCommandPayload(idx, 'address', e.currentTarget.value)}
               />
-              {renderConflictControl(idx, 'address', p, conflicts)}
+              {renderConflictControl(idx, 'address', p(), conflicts())}
             </label>
           </Show>
 
@@ -497,7 +540,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <textarea
                 class="input"
                 rows={3}
-                value={String(p.notes ?? '')}
+                value={String(p().notes ?? '')}
                 onInput={(e) => patchCommandPayload(idx, 'notes', e.currentTarget.value)}
               />
             </label>
@@ -509,18 +552,21 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
 
   const renderTransitEditor = (
     idx: number,
-    cmd:
+    getCmd: () =>
       | { type: 'transit.create'; payload: TransitCreateCommandPayload; summary: string }
       | { type: 'transit.update'; payload: TransitUpdateCommandPayload; summary: string },
   ) => {
-    const isUpdate = cmd.type === 'transit.update';
-    const p = cmd.payload as unknown as Record<string, unknown>;
-    const meta = isUpdate ? cmd.payload._meta : undefined;
-    const before = meta?.before ?? {};
-    const conflicts = meta?.conflicts;
+    const isUpdate = () => getCmd().type === 'transit.update';
+    const p = () => getCmd().payload as unknown as Record<string, unknown>;
+    const meta = () => {
+      const c = getCmd();
+      return c.type === 'transit.update' ? c.payload._meta : undefined;
+    };
+    const before = () => meta()?.before ?? {};
+    const conflicts = () => meta()?.conflicts;
 
     const showField = (key: string) =>
-      !isUpdate || key in p || Boolean(conflicts?.[key]);
+      !isUpdate() || key in p() || Boolean(conflicts()?.[key]);
 
     return (
       <div class="cs-rich-editor">
@@ -529,14 +575,14 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field cs-field-wide">
               <span class="cs-field-label">
                 Title
-                <Show when={!isUpdate}>
+                <Show when={!isUpdate()}>
                   <span class="pill cs-badge-new">New</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="text"
-                value={String(p.title ?? '')}
+                value={String(p().title ?? '')}
                 onInput={(e) => patchCommandPayload(idx, 'title', e.currentTarget.value)}
               />
             </label>
@@ -547,11 +593,15 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <span class="cs-field-label">Mode</span>
               <select
                 class="input"
-                value={String(p.mode ?? 'flight')}
+                value={String(p().mode ?? 'flight')}
                 onChange={(e) => patchCommandPayload(idx, 'mode', e.currentTarget.value)}
               >
                 <For each={TRANSIT_MODES}>
-                  {(m) => <option value={m}>{m.replace('_', ' ')}</option>}
+                  {(m) => (
+                    <option value={m} selected={m === String(p().mode ?? 'flight')}>
+                      {m.replace('_', ' ')}
+                    </option>
+                  )}
                 </For>
               </select>
             </label>
@@ -561,17 +611,21 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Status
-                <Show when={isUpdate && before.status === 'planned' && p.status === 'booked'}>
+                <Show when={isUpdate() && before().status === 'planned' && p().status === 'booked'}>
                   <span class="pill cs-badge-upgrade">planned → booked</span>
                 </Show>
               </span>
               <select
                 class="input"
-                value={String(p.status ?? 'booked')}
+                value={String(p().status ?? 'booked')}
                 onChange={(e) => patchCommandPayload(idx, 'status', e.currentTarget.value)}
               >
                 <For each={TRANSIT_STATUSES}>
-                  {(s) => <option value={s}>{s}</option>}
+                  {(s) => (
+                    <option value={s} selected={s === String(p().status ?? 'booked')}>
+                      {s}
+                    </option>
+                  )}
                 </For>
               </select>
             </label>
@@ -583,11 +637,11 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="text"
-                value={String(p.carrier ?? '')}
-                disabled={Boolean(conflicts?.carrier && !('carrier' in p))}
+                value={String(p().carrier ?? '')}
+                disabled={Boolean(conflicts()?.carrier && !('carrier' in p()))}
                 onInput={(e) => patchCommandPayload(idx, 'carrier', e.currentTarget.value)}
               />
-              {renderConflictControl(idx, 'carrier', p, conflicts)}
+              {renderConflictControl(idx, 'carrier', p(), conflicts())}
             </label>
           </Show>
 
@@ -595,20 +649,20 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Confirmation / Ref #
-                <Show when={isUpdate && !before.reference_number && p.reference_number}>
+                <Show when={isUpdate() && !before().reference_number && p().reference_number}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="text"
-                value={String(p.reference_number ?? '')}
-                disabled={Boolean(conflicts?.reference_number && !('reference_number' in p))}
+                value={String(p().reference_number ?? '')}
+                disabled={Boolean(conflicts()?.reference_number && !('reference_number' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'reference_number', e.currentTarget.value)
                 }
               />
-              {renderConflictControl(idx, 'reference_number', p, conflicts)}
+              {renderConflictControl(idx, 'reference_number', p(), conflicts())}
             </label>
           </Show>
 
@@ -618,11 +672,11 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="text"
-                value={String(p.origin_name ?? '')}
-                disabled={Boolean(conflicts?.origin_name && !('origin_name' in p))}
+                value={String(p().origin_name ?? '')}
+                disabled={Boolean(conflicts()?.origin_name && !('origin_name' in p()))}
                 onInput={(e) => patchCommandPayload(idx, 'origin_name', e.currentTarget.value)}
               />
-              {renderConflictControl(idx, 'origin_name', p, conflicts)}
+              {renderConflictControl(idx, 'origin_name', p(), conflicts())}
             </label>
           </Show>
 
@@ -632,13 +686,13 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="text"
-                value={String(p.destination_name ?? '')}
-                disabled={Boolean(conflicts?.destination_name && !('destination_name' in p))}
+                value={String(p().destination_name ?? '')}
+                disabled={Boolean(conflicts()?.destination_name && !('destination_name' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'destination_name', e.currentTarget.value)
                 }
               />
-              {renderConflictControl(idx, 'destination_name', p, conflicts)}
+              {renderConflictControl(idx, 'destination_name', p(), conflicts())}
             </label>
           </Show>
 
@@ -648,13 +702,13 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="date"
-                value={String(p.departure_date ?? '')}
-                disabled={Boolean(conflicts?.departure_date && !('departure_date' in p))}
+                value={String(p().departure_date ?? '')}
+                disabled={Boolean(conflicts()?.departure_date && !('departure_date' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'departure_date', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'departure_date', p, conflicts)}
+              {renderConflictControl(idx, 'departure_date', p(), conflicts())}
             </label>
           </Show>
 
@@ -662,20 +716,20 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Departure / Pickup Time
-                <Show when={isUpdate && !before.departure_time && p.departure_time}>
+                <Show when={isUpdate() && !before().departure_time && p().departure_time}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="time"
-                value={String(p.departure_time ?? '')}
-                disabled={Boolean(conflicts?.departure_time && !('departure_time' in p))}
+                value={String(p().departure_time ?? '')}
+                disabled={Boolean(conflicts()?.departure_time && !('departure_time' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'departure_time', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'departure_time', p, conflicts)}
+              {renderConflictControl(idx, 'departure_time', p(), conflicts())}
             </label>
           </Show>
 
@@ -685,13 +739,13 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <input
                 class="input"
                 type="date"
-                value={String(p.arrival_date ?? '')}
-                disabled={Boolean(conflicts?.arrival_date && !('arrival_date' in p))}
+                value={String(p().arrival_date ?? '')}
+                disabled={Boolean(conflicts()?.arrival_date && !('arrival_date' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'arrival_date', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'arrival_date', p, conflicts)}
+              {renderConflictControl(idx, 'arrival_date', p(), conflicts())}
             </label>
           </Show>
 
@@ -699,28 +753,28 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <label class="cs-field">
               <span class="cs-field-label">
                 Arrival / Drop-off Time
-                <Show when={isUpdate && !before.arrival_time && p.arrival_time}>
+                <Show when={isUpdate() && !before().arrival_time && p().arrival_time}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
               <input
                 class="input"
                 type="time"
-                value={String(p.arrival_time ?? '')}
-                disabled={Boolean(conflicts?.arrival_time && !('arrival_time' in p))}
+                value={String(p().arrival_time ?? '')}
+                disabled={Boolean(conflicts()?.arrival_time && !('arrival_time' in p()))}
                 onInput={(e) =>
                   patchCommandPayload(idx, 'arrival_time', e.currentTarget.value || null)
                 }
               />
-              {renderConflictControl(idx, 'arrival_time', p, conflicts)}
+              {renderConflictControl(idx, 'arrival_time', p(), conflicts())}
             </label>
           </Show>
 
           <Show when={showField('estimated_cost')}>
             <label class="cs-field">
               <span class="cs-field-label">
-                Est. Cost ({String(p.currency ?? 'USD')})
-                <Show when={isUpdate && !before.estimated_cost && p.estimated_cost}>
+                Est. Cost ({String(p().currency ?? 'USD')})
+                <Show when={isUpdate() && !before().estimated_cost && p().estimated_cost}>
                   <span class="pill cs-badge-filled">Filled</span>
                 </Show>
               </span>
@@ -729,14 +783,18 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                 type="number"
                 step="0.01"
                 min="0"
-                value={p.estimated_cost !== null && p.estimated_cost !== undefined ? String(p.estimated_cost) : ''}
-                disabled={Boolean(conflicts?.estimated_cost && !('estimated_cost' in p))}
+                value={
+                  p().estimated_cost !== null && p().estimated_cost !== undefined
+                    ? String(p().estimated_cost)
+                    : ''
+                }
+                disabled={Boolean(conflicts()?.estimated_cost && !('estimated_cost' in p()))}
                 onInput={(e) => {
                   const val = e.currentTarget.value.trim();
                   patchCommandPayload(idx, 'estimated_cost', val ? Number(val) : null);
                 }}
               />
-              {renderConflictControl(idx, 'estimated_cost', p, conflicts)}
+              {renderConflictControl(idx, 'estimated_cost', p(), conflicts())}
             </label>
           </Show>
 
@@ -746,7 +804,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               <textarea
                 class="input"
                 rows={2}
-                value={String(p.notes ?? '')}
+                value={String(p().notes ?? '')}
                 onInput={(e) => patchCommandPayload(idx, 'notes', e.currentTarget.value)}
               />
             </label>
@@ -758,11 +816,15 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
 
   const renderDocumentEditor = (
     idx: number,
-    cmd: { type: 'tripDocument.update'; payload: TripDocumentUpdateCommandPayload; summary: string },
+    getCmd: () => {
+      type: 'tripDocument.update';
+      payload: TripDocumentUpdateCommandPayload;
+      summary: string;
+    },
   ) => {
-    const p = cmd.payload;
-    const linkCount =
-      (p.lodgings?.length ?? 0) + (p.transits?.length ?? 0) + (p.visits?.length ?? 0);
+    const p = () => getCmd().payload;
+    const linkCount = () =>
+      (p().lodgings?.length ?? 0) + (p().transits?.length ?? 0) + (p().visits?.length ?? 0);
     return (
       <div class="cs-rich-editor">
         <div class="cs-rich-grid">
@@ -771,7 +833,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <input
               class="input"
               type="text"
-              value={p.title ?? ''}
+              value={p().title ?? ''}
               onInput={(e) => patchCommandPayload(idx, 'title', e.currentTarget.value)}
             />
           </label>
@@ -779,13 +841,17 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <span class="cs-field-label">Category</span>
             <select
               class="input"
-              value={p.category ?? 'other'}
+              value={p().category ?? 'other'}
               onChange={(e) =>
                 patchCommandPayload(idx, 'category', e.currentTarget.value as TripDocumentCategory)
               }
             >
               <For each={DOCUMENT_CATEGORIES}>
-                {(c) => <option value={c}>{c.replace('_', ' ')}</option>}
+                {(c) => (
+                  <option value={c} selected={c === (p().category ?? 'other')}>
+                    {c.replace('_', ' ')}
+                  </option>
+                )}
               </For>
             </select>
           </label>
@@ -794,14 +860,14 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
             <input
               class="input"
               type="text"
-              value={p.confirmation_code ?? ''}
+              value={p().confirmation_code ?? ''}
               onInput={(e) => patchCommandPayload(idx, 'confirmation_code', e.currentTarget.value)}
             />
           </label>
         </div>
         <p class="field-hint" style={{ 'margin-top': '0.5rem' }}>
-          Links this uploaded file to {linkCount} itinerary record{linkCount === 1 ? '' : 's'} on
-          Apply.
+          Links this uploaded file to {linkCount()} itinerary record{linkCount() === 1 ? '' : 's'}{' '}
+          on Apply.
         </p>
       </div>
     );
@@ -855,18 +921,20 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
       </Show>
 
       <div class="changeset-commands">
-        <For each={commands()}>
+        <Index each={commands()}>
           {(cmd, idx) => {
-            const isChecked = () => selected().has(idx());
-            const cmdError = () => dryRun().commandErrors.get(idx()) ?? null;
-            const detailsOpen = () => expandedDetails().has(idx());
-            const details = createMemo(() => formatCommandDetails(cmd, props.catalog));
+            const isChecked = () => selected().has(idx);
+            const cmdError = () => dryRun().commandErrors.get(idx) ?? null;
+            const detailsOpen = () => expandedDetails().has(idx);
+            const details = createMemo(() => formatCommandDetails(cmd(), props.catalog));
             const conflictCount = () => {
-              if (cmd.type === 'lodging.update' || cmd.type === 'transit.update') {
-                return Object.keys(cmd.payload._meta?.conflicts ?? {}).length;
+              const c = cmd();
+              if (c.type === 'lodging.update' || c.type === 'transit.update') {
+                return Object.keys(c.payload._meta?.conflicts ?? {}).length;
               }
               return 0;
             };
+            const cmdType = () => cmd().type;
 
             return (
               <div
@@ -882,21 +950,21 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                       type="checkbox"
                       checked={isChecked()}
                       disabled={busy()}
-                      onChange={() => toggleCommand(idx())}
+                      onChange={() => toggleCommand(idx)}
                     />
                     <span class="pill cs-cmd-pill">
-                      <Show when={cmd.type === 'lodging.create' || cmd.type === 'lodging.update'}>
+                      <Show when={cmdType() === 'lodging.create' || cmdType() === 'lodging.update'}>
                         <Hotel size={12} aria-hidden="true" />
                       </Show>
-                      <Show when={cmd.type === 'transit.create' || cmd.type === 'transit.update'}>
+                      <Show when={cmdType() === 'transit.create' || cmdType() === 'transit.update'}>
                         <Plane size={12} aria-hidden="true" />
                       </Show>
-                      <Show when={cmd.type === 'tripDocument.update'}>
+                      <Show when={cmdType() === 'tripDocument.update'}>
                         <FileText size={12} aria-hidden="true" />
                       </Show>
-                      {describeCommandType(cmd.type)}
+                      {describeCommandType(cmdType())}
                     </span>
-                    <span class="changeset-command-summary">{cmd.summary}</span>
+                    <span class="changeset-command-summary">{cmd().summary}</span>
                     <Show when={conflictCount() > 0}>
                       <span class="pill cs-badge-conflict">
                         {conflictCount()} conflict{conflictCount() === 1 ? '' : 's'}
@@ -908,7 +976,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                     type="button"
                     class="btn btn-sm"
                     aria-expanded={detailsOpen()}
-                    onClick={() => toggleDetails(idx())}
+                    onClick={() => toggleDetails(idx)}
                   >
                     <Show
                       when={detailsOpen()}
@@ -916,7 +984,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                     >
                       <ChevronDown size={14} aria-hidden="true" />
                     </Show>
-                    {isRichLogisticsCommand(cmd) ? 'Edit / Diff' : 'Details'}
+                    {isRichLogisticsCommand(cmd()) ? 'Edit / Diff' : 'Details'}
                   </button>
                 </div>
 
@@ -930,12 +998,45 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
                 </Show>
 
                 <Show when={detailsOpen()}>
-                  {cmd.type === 'lodging.create' || cmd.type === 'lodging.update' ? (
-                    renderLodgingEditor(idx(), cmd)
-                  ) : cmd.type === 'transit.create' || cmd.type === 'transit.update' ? (
-                    renderTransitEditor(idx(), cmd)
-                  ) : cmd.type === 'tripDocument.update' ? (
-                    renderDocumentEditor(idx(), cmd)
+                  {cmdType() === 'lodging.create' || cmdType() === 'lodging.update' ? (
+                    renderLodgingEditor(
+                      idx,
+                      cmd as () =>
+                        | {
+                            type: 'lodging.create';
+                            payload: LodgingCreateCommandPayload;
+                            summary: string;
+                          }
+                        | {
+                            type: 'lodging.update';
+                            payload: LodgingUpdateCommandPayload;
+                            summary: string;
+                          },
+                    )
+                  ) : cmdType() === 'transit.create' || cmdType() === 'transit.update' ? (
+                    renderTransitEditor(
+                      idx,
+                      cmd as () =>
+                        | {
+                            type: 'transit.create';
+                            payload: TransitCreateCommandPayload;
+                            summary: string;
+                          }
+                        | {
+                            type: 'transit.update';
+                            payload: TransitUpdateCommandPayload;
+                            summary: string;
+                          },
+                    )
+                  ) : cmdType() === 'tripDocument.update' ? (
+                    renderDocumentEditor(
+                      idx,
+                      cmd as () => {
+                        type: 'tripDocument.update';
+                        payload: TripDocumentUpdateCommandPayload;
+                        summary: string;
+                      },
+                    )
                   ) : (
                     <ul class="changeset-detail-list">
                       <For each={details()}>{(line) => <li>{line}</li>}</For>
@@ -945,7 +1046,7 @@ export function ChangeSetReviewCard(props: ChangeSetReviewCardProps) {
               </div>
             );
           }}
-        </For>
+        </Index>
       </div>
 
       <Show when={showDiscardConfirm()}>

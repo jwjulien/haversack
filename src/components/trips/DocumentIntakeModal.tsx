@@ -444,9 +444,6 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Import Travel Document with AI"
-        onClick={(e) => {
-          if (e.target === e.currentTarget && !parsing() && !creating()) handleClose();
-        }}
       >
         <div class="intake-modal-panel">
           <div class="cs-drawer-topbar">

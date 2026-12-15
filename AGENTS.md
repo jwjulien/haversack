@@ -20,3 +20,10 @@ This repository follows a **documents-first, spec-driven development** workflow.
 - **UUIDs:** Every document has an immutable UUIDv4 `id`. All cross-document links use UUIDs.
 - **Alphabetical key sorting:** Keep JSON schema keys and YAML frontmatter keys strictly sorted alphabetically (`a` → `z`) so diffs stay clean and match Schemor's serializer.
 - **System metadata:** `created_by`, `created_on`, `id`, `modified_by`, `modified_on`, `title` are required on every document.
+
+## SolidJS & UI Guardrails
+
+- **Editable lists (`<Index>` over `<For>`):** Never render editable `<input>`, `<textarea>`, or `<select>` controls inside `<For each={list()}>` when edits replace item objects (`prev.map(...)`). `<For>` keys by object reference and tears down/recreates the input DOM node on every keystroke (causing 1-character focus loss). Use `<Index each={list()}>` (passing item accessors `item()`) or `createStore` for editable lists.
+- **Dynamic `<select>` options:** Always set `selected={opt.value === current()}` on `<option>` elements inside `<For>`/`<Index>` (in addition to `value={current()}` on `<select>`), so async or post-save option list refreshes never snap the dropdown back to option 0.
+- **Theme tokens & form controls:** Use tokens from `src/styles/tokens.css` (`--bg-canvas`, `--bg-surface`, `--bg-surface-elevated`, `--border-subtle`, `--border-strong`, `--text-primary`, `--text-secondary`, `--accent-primary`, `--accent-warm`, `--danger`) and `.select-input` for `<select>` elements—never invent variable names with hardcoded `#ffffff` fallbacks.
+- **Editable modals & drawers:** Do not dismiss editable modals/drawers on backdrop click; register dirty state with `registerUnsavedForm` and guard explicit close/navigation actions with `guardNavigation` (`src/lib/unsaved-guard.ts`).

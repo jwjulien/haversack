@@ -303,14 +303,16 @@ export function AssistantWidget() {
     setSettingsMsg(null);
     setSettingsBusy(true);
     try {
+      const enteredKey = apiKeyInput().trim();
       const updated = await saveAiSettings({
-        api_key: apiKeyInput().trim() || undefined,
+        api_key: enteredKey || undefined,
         model: modelInput().trim() || DEFAULT_GEMINI_MODEL,
       });
       setSettings(updated);
+      setModelInput(updated.model || DEFAULT_GEMINI_MODEL);
       setApiKeyInput('');
       setSettingsMsg('Saved Gemini settings for your account.');
-      if (updated.configured) {
+      if (updated.configured && (enteredKey || availableModels().length === 0)) {
         const liveModels = await listAvailableGeminiModels();
         if (liveModels.length > 0) setAvailableModels(liveModels);
       }
@@ -757,7 +759,11 @@ export function AssistantWidget() {
                     onChange={(e) => setModelInput(e.currentTarget.value)}
                   >
                     <For each={modelOptions()}>
-                      {(preset) => <option value={preset.id}>{preset.label}</option>}
+                      {(preset) => (
+                        <option value={preset.id} selected={preset.id === modelInput()}>
+                          {preset.label}
+                        </option>
+                      )}
                     </For>
                   </select>
                 </Show>

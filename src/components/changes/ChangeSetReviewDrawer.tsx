@@ -1,8 +1,9 @@
-import { A } from '@solidjs/router';
+import { A, useNavigate } from '@solidjs/router';
 import { ExternalLink, X } from 'lucide-solid';
 import { Show } from 'solid-js';
 import type { GenerationCatalog } from '@/engine';
 import type { ChangeSetRecord } from '@/lib/pb-change-sets';
+import { guardNavigation } from '@/lib/unsaved-guard';
 import { ChangeSetReviewCard } from './ChangeSetReviewCard';
 
 export interface ChangeSetReviewDrawerProps {
@@ -15,6 +16,11 @@ export interface ChangeSetReviewDrawerProps {
 }
 
 export function ChangeSetReviewDrawer(props: ChangeSetReviewDrawerProps) {
+  const navigate = useNavigate();
+  const requestClose = () => {
+    guardNavigation(() => props.onClose());
+  };
+
   return (
     <Show when={props.changeSet}>
       {(cs) => (
@@ -23,9 +29,6 @@ export function ChangeSetReviewDrawer(props: ChangeSetReviewDrawerProps) {
           role="dialog"
           aria-modal="true"
           aria-label={`Review change set ${cs().title}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) props.onClose();
-          }}
         >
           <div class="cs-drawer-panel">
             <div class="cs-drawer-topbar">
@@ -33,7 +36,16 @@ export function ChangeSetReviewDrawer(props: ChangeSetReviewDrawerProps) {
                 <strong>Review Proposed Import</strong>
                 <p class="cs-drawer-subtext">
                   Review or edit fields below before applying, or close to finish later on{' '}
-                  <A href="/changes" onClick={props.onClose}>
+                  <A
+                    href="/changes"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      guardNavigation(() => {
+                        props.onClose();
+                        navigate('/changes');
+                      });
+                    }}
+                  >
                     /changes <ExternalLink size={11} aria-hidden="true" />
                   </A>
                   .
@@ -43,7 +55,7 @@ export function ChangeSetReviewDrawer(props: ChangeSetReviewDrawerProps) {
                 type="button"
                 class="btn btn-sm"
                 aria-label="Close review drawer"
-                onClick={props.onClose}
+                onClick={requestClose}
               >
                 <X size={16} aria-hidden="true" />
               </button>

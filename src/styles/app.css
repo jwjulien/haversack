@@ -4465,6 +4465,10 @@ input:focus-visible {
  * AI Travel Document Intake & Rich Change Set Review Drawer
  * ============================================================================ */
 
+.lightbox-backdrop:has(.unsaved-dialog) {
+  z-index: 1400;
+}
+
 .cs-drawer-backdrop {
   position: fixed;
   inset: 0;
