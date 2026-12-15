@@ -17,6 +17,7 @@ import {
   Plane,
   Plus,
   Ship,
+  Sparkles,
   TrainFront,
   Trash2,
 } from 'lucide-solid';
@@ -83,6 +84,7 @@ export interface TransitTabProps {
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onPromoteTransitToBudget: (transit: Transit) => Promise<void>;
   onOpenBudget: () => void;
+  onOpenAiImport?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -1070,18 +1072,30 @@ export function TransitTab(props: TransitTabProps) {
           <h3 class="card-title" style={{ margin: 0 }}>
             Transit ({sortedTransits().length})
           </h3>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            onClick={() =>
-              showTransitForm() && !editingTransitId()
-                ? closeTransitForm()
-                : openNewTransit()
-            }
-          >
-            <Plus size={14} />
-            Add Transit
-          </button>
+          <div class="header-actions">
+            <Show when={props.onOpenAiImport && props.canEdit !== false}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => props.onOpenAiImport?.()}
+              >
+                <Sparkles size={14} />
+                Import Confirmation (AI)
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              onClick={() =>
+                showTransitForm() && !editingTransitId()
+                  ? closeTransitForm()
+                  : openNewTransit()
+              }
+            >
+              <Plus size={14} />
+              Add Transit
+            </button>
+          </div>
         </div>
 
         <Show when={showTransitForm() && !editingTransitId()}>{renderTransitForm(false)}</Show>
@@ -1207,7 +1221,7 @@ export function TransitTab(props: TransitTabProps) {
                     </div>
 
                     <DocumentQuickBadges
-                      documents={(props.documents ?? []).filter((d) => d.transit === t.id)}
+                      documents={(props.documents ?? []).filter((d) => d.transits.includes(t.id))}
                       fileToken={props.fileToken ?? ''}
                     />
 

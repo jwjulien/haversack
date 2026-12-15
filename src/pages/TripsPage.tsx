@@ -1,11 +1,16 @@
 import { A, useNavigate } from '@solidjs/router';
-import { Calendar, CheckCircle2, ChevronRight, Plus, RefreshCw, Search, Users } from 'lucide-solid';
+import { Calendar, CheckCircle2, ChevronRight, Plus, RefreshCw, Search, Sparkles, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { ChangeSetReviewDrawer } from '@/components/changes/ChangeSetReviewDrawer';
 import { ActiveTripHeroCard } from '@/components/trips/ActiveTripHeroCard';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
-import type { TripStatus } from '@/engine';
+import { DocumentIntakeModal } from '@/components/trips/DocumentIntakeModal';
+import type { GenerationCatalog, TripStatus } from '@/engine';
 import { focusField } from '@/lib/focus';
+import { createOnlineStatus } from '@/lib/network';
+import { getAiSettings } from '@/lib/pb-ai';
+import type { ChangeSetRecord } from '@/lib/pb-change-sets';
 import {
   isTripSavedOffline,
   listOfflinePlacesData,
@@ -70,10 +75,20 @@ async function fetchTripsAndCatalog() {
 
 export function TripsPage() {
   const navigate = useNavigate();
+  const isOnline = createOnlineStatus();
   const [data, { refetch }] = createResource(fetchTripsAndCatalog);
+  const [aiConfigured, setAiConfigured] = createSignal(false);
+  const [intakeOpen, setIntakeOpen] = createSignal(false);
+  const [reviewDrawerState, setReviewDrawerState] = createSignal<{
+    changeSet: ChangeSetRecord;
+    catalog: GenerationCatalog;
+  } | null>(null);
 
   onMount(() => {
     const unsub = subscribeToTrips(() => void refetch());
+    void getAiSettings()
+      .then((s) => setAiConfigured(s.configured))
+      .catch(() => setAiConfigured(false));
     onCleanup(unsub);
   });
 
@@ -242,6 +257,16 @@ export function TripsPage() {
           </p>
         </div>
         <div class="header-actions">
+          <Show when={aiConfigured() && isOnline()}>
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={() => setIntakeOpen(true)}
+            >
+              <Sparkles size={15} />
+              Import Travel Doc (AI)
+            </button>
+          </Show>
           <button
             type="button"
             class="btn btn-sm"
@@ -535,6 +560,30 @@ export function TripsPage() {
           </Show>
         )}
       </Show>
+
+      <DocumentIntakeModal
+        open={intakeOpen()}
+        onClose={() => setIntakeOpen(false)}
+        onChangeSetCreated={(changeSet, catalog) => {
+          setReviewDrawerState({ changeSet, catalog });
+        }}
+        onDocumentAttachedOnly={async () => {
+          await refetch();
+        }}
+      />
+
+      <ChangeSetReviewDrawer
+        changeSet={reviewDrawerState()?.changeSet ?? null}
+        catalog={reviewDrawerState()?.catalog ?? EMPTY_CATALOG_SNAPSHOT}
+        isOnline={isOnline()}
+        onClose={() => setReviewDrawerState(null)}
+        onApplied={async () => {
+          await refetch();
+        }}
+        onDiscarded={async () => {
+          await refetch();
+        }}
+      />
     </section>
   );
 }

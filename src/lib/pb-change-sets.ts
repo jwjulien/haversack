@@ -8,6 +8,7 @@ import {
 } from '@/commands';
 import type { GenerationCatalog } from '@/engine';
 import { pbCatalogGateway } from './pb-catalog';
+import { deleteTripDocument } from './pb-documents';
 import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 import { currentUser, pb } from './pocketbase';
 
@@ -164,7 +165,23 @@ export async function applyChangeSetRecord(
   };
 }
 
-export async function discardChangeSetRecord(id: string): Promise<ChangeSetRecord> {
+export async function updateChangeSetCommands(
+  id: string,
+  commands: CatalogCommand[],
+): Promise<ChangeSetRecord> {
+  const updatedRaw = await pb.collection('change_sets').update(
+    id,
+    { commands },
+    { requestKey: null },
+  );
+  notifyChangeSetsChanged();
+  return mapChangeSet(updatedRaw as Record<string, unknown>);
+}
+
+export async function discardChangeSetRecord(
+  id: string,
+  options?: { deleteDocumentIds?: string[] },
+): Promise<ChangeSetRecord> {
   const freshRaw = await pb.collection('change_sets').getOne(id, { requestKey: null });
   const fresh = mapChangeSet(freshRaw as Record<string, unknown>);
 
@@ -183,6 +200,16 @@ export async function discardChangeSetRecord(id: string): Promise<ChangeSetRecor
     },
     { requestKey: null },
   );
+
+  if (options?.deleteDocumentIds && options.deleteDocumentIds.length > 0) {
+    for (const docId of options.deleteDocumentIds) {
+      try {
+        await deleteTripDocument(docId);
+      } catch {
+        // Best-effort cleanup if the document was already deleted
+      }
+    }
+  }
 
   notifyChangeSetsChanged();
   return mapChangeSet(updatedRaw as Record<string, unknown>);

@@ -3,7 +3,12 @@ import { dispatchCatalogCommand, type CatalogGateway } from './dispatch';
 import { CommandValidationError, type CatalogCommand } from './types';
 import { validateCatalogCommand, type CatalogSnapshot } from './validators';
 
-export type ChangeSetSource = 'user' | 'post_trip_review' | 'ai_assistant' | 'mcp';
+export type ChangeSetSource =
+  | 'user'
+  | 'post_trip_review'
+  | 'ai_assistant'
+  | 'document_intake'
+  | 'mcp';
 export type ChangeSetStatus = 'proposed' | 'applied' | 'discarded';
 
 export interface ChangeSet {
@@ -70,6 +75,39 @@ function substituteTempIds(
           destinations: command.payload.destinations?.map(
             (id) => resolveTempId(id, tempMap)!,
           ),
+        },
+      };
+    case 'lodging.create':
+      return {
+        ...command,
+        payload: {
+          ...command.payload,
+          trip: resolveTempId(command.payload.trip, tempMap)!,
+          spot: resolveTempId(command.payload.spot ?? null, tempMap),
+          destination: resolveTempId(command.payload.destination ?? null, tempMap),
+        },
+      };
+    case 'transit.create':
+      return {
+        ...command,
+        payload: {
+          ...command.payload,
+          trip: resolveTempId(command.payload.trip, tempMap)!,
+          from_lodging: resolveTempId(command.payload.from_lodging ?? null, tempMap),
+          to_lodging: resolveTempId(command.payload.to_lodging ?? null, tempMap),
+        },
+      };
+    case 'tripDocument.update':
+      return {
+        ...command,
+        payload: {
+          ...command.payload,
+          trip: command.payload.trip
+            ? resolveTempId(command.payload.trip, tempMap)!
+            : undefined,
+          lodgings: command.payload.lodgings?.map((id) => resolveTempId(id, tempMap)!),
+          transits: command.payload.transits?.map((id) => resolveTempId(id, tempMap)!),
+          visits: command.payload.visits?.map((id) => resolveTempId(id, tempMap)!),
         },
       };
     default:
@@ -233,7 +271,10 @@ export async function applyChangeSet(
               if (
                 (resolved.type === 'item.create' ||
                   resolved.type === 'destination.create' ||
-                  resolved.type === 'spot.create') &&
+                  resolved.type === 'spot.create' ||
+                  resolved.type === 'trip.create' ||
+                  resolved.type === 'lodging.create' ||
+                  resolved.type === 'transit.create') &&
                 resolved.payload.tempId
               ) {
                 tempMap.set(resolved.payload.tempId, createdId);
@@ -271,6 +312,16 @@ export async function applyChangeSet(
                 case 'trip.create':
                   if (gateway.deleteTrip) {
                     rollbacks.push(() => gateway.deleteTrip!(createdId));
+                  }
+                  break;
+                case 'lodging.create':
+                  if (gateway.deleteLodging) {
+                    rollbacks.push(() => gateway.deleteLodging!(createdId));
+                  }
+                  break;
+                case 'transit.create':
+                  if (gateway.deleteTransit) {
+                    rollbacks.push(() => gateway.deleteTransit!(createdId));
                   }
                   break;
               }
@@ -456,6 +507,8 @@ export async function applyChangeSet(
         switch (source) {
           case 'ai_assistant':
             return 'AI Assistant';
+          case 'document_intake':
+            return 'Document Intake';
           case 'mcp':
             return 'MCP';
           case 'post_trip_review':
@@ -515,6 +568,16 @@ export async function applyChangeSet(
             return 'Create Spot';
           case 'trip.create':
             return 'Create Trip';
+          case 'lodging.create':
+            return 'Create Lodging';
+          case 'lodging.update':
+            return 'Update Lodging';
+          case 'transit.create':
+            return 'Create Transit';
+          case 'transit.update':
+            return 'Update Transit';
+          case 'tripDocument.update':
+            return 'Link Document';
         }
       }
 
@@ -626,6 +689,100 @@ export async function applyChangeSet(
             lines.push(`Generate packing & punch lists: ${p.generate_list === false ? 'no' : 'yes'}`);
             if (p.notes) lines.push(`Notes: ${p.notes}`);
             return lines;
+          }
+          case 'lodging.create': {
+            const p = command.payload;
+            const lines = [
+              `Name: ${p.name}`,
+              `Kind: ${p.kind}`,
+              `Dates: ${p.check_in} → ${p.check_out}`,
+            ];
+            if (p.status) lines.push(`Status: ${p.status}`);
+            if (p.check_in_time || p.check_out_time) {
+              lines.push(`Times: in ${p.check_in_time ?? '—'} / out ${p.check_out_time ?? '—'}`);
+            }
+            if (p.confirmation_number) lines.push(`Confirmation #: ${p.confirmation_number}`);
+            if (p.address) lines.push(`Address: ${p.address}`);
+            if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+              lines.push(`Est. cost: ${p.currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          case 'lodging.update': {
+            const p = command.payload;
+            const lines: string[] = [];
+            if (p.name) lines.push(`Name: ${p.name}`);
+            if (p.status) lines.push(`Status: ${p.status}`);
+            if (p.check_in || p.check_out) {
+              lines.push(`Dates: ${p.check_in ?? '(unchanged)'} → ${p.check_out ?? '(unchanged)'}`);
+            }
+            if (p.check_in_time || p.check_out_time) {
+              lines.push(`Times: in ${p.check_in_time ?? '—'} / out ${p.check_out_time ?? '—'}`);
+            }
+            if (p.confirmation_number) lines.push(`Confirmation #: ${p.confirmation_number}`);
+            if (p.address) lines.push(`Address: ${p.address}`);
+            if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+              lines.push(`Est. cost: ${p.currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines.length > 0 ? lines : [`Update lodging ${p.id}`];
+          }
+          case 'transit.create': {
+            const p = command.payload;
+            const lines = [`Title: ${p.title}`, `Mode: ${p.mode}`];
+            if (p.status) lines.push(`Status: ${p.status}`);
+            if (p.departure_date || p.arrival_date) {
+              lines.push(
+                `Dates: ${p.departure_date ?? 'TBD'}${p.departure_time ? ` ${p.departure_time}` : ''} → ${p.arrival_date ?? p.departure_date ?? 'TBD'}${p.arrival_time ? ` ${p.arrival_time}` : ''}`,
+              );
+            }
+            if (p.origin_name || p.destination_name) {
+              lines.push(`Route: ${p.origin_name ?? '—'} → ${p.destination_name ?? '—'}`);
+            }
+            if (p.carrier) lines.push(`Carrier: ${p.carrier}`);
+            if (p.reference_number) lines.push(`Reference #: ${p.reference_number}`);
+            if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+              lines.push(`Est. cost: ${p.currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines;
+          }
+          case 'transit.update': {
+            const p = command.payload;
+            const lines: string[] = [];
+            if (p.title) lines.push(`Title: ${p.title}`);
+            if (p.status) lines.push(`Status: ${p.status}`);
+            if (p.departure_date || p.departure_time) {
+              lines.push(`Departure: ${p.departure_date ?? ''} ${p.departure_time ?? ''}`.trim());
+            }
+            if (p.arrival_date || p.arrival_time) {
+              lines.push(`Arrival: ${p.arrival_date ?? ''} ${p.arrival_time ?? ''}`.trim());
+            }
+            if (p.carrier) lines.push(`Carrier: ${p.carrier}`);
+            if (p.reference_number) lines.push(`Reference #: ${p.reference_number}`);
+            if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
+              lines.push(`Est. cost: ${p.currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (p.notes) lines.push(`Notes: ${p.notes}`);
+            return lines.length > 0 ? lines : [`Update transit ${p.id}`];
+          }
+          case 'tripDocument.update': {
+            const p = command.payload;
+            const lines: string[] = [];
+            if (p.title) lines.push(`Title: ${p.title}`);
+            if (p.category) lines.push(`Category: ${p.category}`);
+            if (p.confirmation_code) lines.push(`Confirmation #: ${p.confirmation_code}`);
+            if (p.lodgings && p.lodgings.length > 0) {
+              lines.push(`Linked lodgings: ${p.lodgings.length}`);
+            }
+            if (p.transits && p.transits.length > 0) {
+              lines.push(`Linked transits: ${p.transits.length}`);
+            }
+            if (p.visits && p.visits.length > 0) {
+              lines.push(`Linked visits: ${p.visits.length}`);
+            }
+            return lines.length > 0 ? lines : [`Update document ${p.id}`];
           }
           default:
             return [JSON.stringify(command.payload)];

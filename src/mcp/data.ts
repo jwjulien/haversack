@@ -400,11 +400,24 @@ function mapDocument(r: RecordModel): TripDocument {
     title: asString(r.title),
     category: (r.category as TripDocument['category']) || 'other',
     file: asNullableString(r.file),
+    file_hash: asNullableString(r.file_hash),
     confirmation_code: asString(r.confirmation_code),
     notes: asString(r.notes),
-    lodging: asNullableString(r.lodging),
-    transit: asNullableString(r.transit),
-    visit: asNullableString(r.visit),
+    lodgings: Array.isArray(r.lodging)
+      ? (r.lodging as unknown[]).map((v) => String(v)).filter(Boolean)
+      : asNullableString(r.lodging)
+        ? [asNullableString(r.lodging)!]
+        : [],
+    transits: Array.isArray(r.transit)
+      ? (r.transit as unknown[]).map((v) => String(v)).filter(Boolean)
+      : asNullableString(r.transit)
+        ? [asNullableString(r.transit)!]
+        : [],
+    visits: Array.isArray(r.visit)
+      ? (r.visit as unknown[]).map((v) => String(v)).filter(Boolean)
+      : asNullableString(r.visit)
+        ? [asNullableString(r.visit)!]
+        : [],
     created: asString(r.created),
   };
 }

@@ -1,5 +1,6 @@
 import {
   buildLocationIndex,
+  DOCUMENT_CATEGORIES,
   extractReferencedQuestionKeys,
   parseIsoDateUtc,
   validateCoordinates,
@@ -9,8 +10,45 @@ import {
   type Item,
   type Location,
   type LocationRef,
+  type LodgingKind,
+  type LodgingStatus,
+  type TransitMode,
+  type TransitStatus,
 } from '@/engine';
 import { CommandValidationError, type CatalogCommand } from './types';
+
+const VALID_LODGING_KINDS: readonly LodgingKind[] = [
+  'hotel',
+  'campground',
+  'rental',
+  'resort',
+  'hostel',
+  'friends_family',
+  'other',
+];
+const VALID_LODGING_STATUSES: readonly LodgingStatus[] = [
+  'planned',
+  'booked',
+  'stayed',
+  'cancelled',
+];
+const VALID_TRANSIT_MODES: readonly TransitMode[] = [
+  'drive',
+  'flight',
+  'ferry',
+  'train',
+  'bus',
+  'rental_car',
+  'shuttle',
+  'parking',
+  'other',
+];
+const VALID_TRANSIT_STATUSES: readonly TransitStatus[] = [
+  'planned',
+  'booked',
+  'completed',
+  'cancelled',
+];
 
 export type CatalogSnapshot = GenerationCatalog & {
   destinations?: Destination[];
@@ -475,6 +513,140 @@ export function validateCatalogCommand(
             throw new CommandValidationError(`Destination "${destId}" does not exist.`);
           }
         }
+      }
+      return;
+    }
+
+    case 'lodging.create': {
+      const p = command.payload;
+      if (!p.trip?.trim()) throw new CommandValidationError('Lodging must reference a trip.');
+      if (!p.name?.trim()) throw new CommandValidationError('Lodging name is required.');
+      if (!VALID_LODGING_KINDS.includes(p.kind)) {
+        throw new CommandValidationError(`Invalid lodging kind "${String(p.kind)}".`);
+      }
+      if (p.status && !VALID_LODGING_STATUSES.includes(p.status)) {
+        throw new CommandValidationError(`Invalid lodging status "${String(p.status)}".`);
+      }
+      if (!p.check_in || !parseIsoDateUtc(p.check_in)) {
+        throw new CommandValidationError(`Invalid check-in date "${String(p.check_in)}" (expected YYYY-MM-DD).`);
+      }
+      if (!p.check_out || !parseIsoDateUtc(p.check_out)) {
+        throw new CommandValidationError(`Invalid check-out date "${String(p.check_out)}" (expected YYYY-MM-DD).`);
+      }
+      if (p.check_out < p.check_in) {
+        throw new CommandValidationError('Lodging check-out date cannot be earlier than check-in date.');
+      }
+      const coordErr = validateCoordinates(p.latitude ?? null, p.longitude ?? null);
+      if (coordErr) throw new CommandValidationError(coordErr);
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
+        throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      return;
+    }
+
+    case 'lodging.update': {
+      const p = command.payload;
+      if (!p.id?.trim()) throw new CommandValidationError('Lodging ID is required for update.');
+      if (p.name !== undefined && !p.name.trim()) {
+        throw new CommandValidationError('Lodging name cannot be empty.');
+      }
+      if (p.kind !== undefined && !VALID_LODGING_KINDS.includes(p.kind)) {
+        throw new CommandValidationError(`Invalid lodging kind "${String(p.kind)}".`);
+      }
+      if (p.status !== undefined && !VALID_LODGING_STATUSES.includes(p.status)) {
+        throw new CommandValidationError(`Invalid lodging status "${String(p.status)}".`);
+      }
+      if (p.check_in !== undefined && !parseIsoDateUtc(p.check_in)) {
+        throw new CommandValidationError(`Invalid check-in date "${String(p.check_in)}".`);
+      }
+      if (p.check_out !== undefined && !parseIsoDateUtc(p.check_out)) {
+        throw new CommandValidationError(`Invalid check-out date "${String(p.check_out)}".`);
+      }
+      if (p.check_in && p.check_out && p.check_out < p.check_in) {
+        throw new CommandValidationError('Lodging check-out date cannot be earlier than check-in date.');
+      }
+      if (p.latitude !== undefined || p.longitude !== undefined) {
+        const coordErr = validateCoordinates(p.latitude ?? null, p.longitude ?? null);
+        if (coordErr) throw new CommandValidationError(coordErr);
+      }
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
+        throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      return;
+    }
+
+    case 'transit.create': {
+      const p = command.payload;
+      if (!p.trip?.trim()) throw new CommandValidationError('Transit leg must reference a trip.');
+      if (!p.title?.trim()) throw new CommandValidationError('Transit title is required.');
+      if (!VALID_TRANSIT_MODES.includes(p.mode)) {
+        throw new CommandValidationError(`Invalid transit mode "${String(p.mode)}".`);
+      }
+      if (p.status && !VALID_TRANSIT_STATUSES.includes(p.status)) {
+        throw new CommandValidationError(`Invalid transit status "${String(p.status)}".`);
+      }
+      if (p.departure_date && !parseIsoDateUtc(p.departure_date)) {
+        throw new CommandValidationError(`Invalid departure date "${p.departure_date}".`);
+      }
+      if (p.arrival_date && !parseIsoDateUtc(p.arrival_date)) {
+        throw new CommandValidationError(`Invalid arrival date "${p.arrival_date}".`);
+      }
+      if (p.departure_date && p.arrival_date && p.arrival_date < p.departure_date) {
+        throw new CommandValidationError('Transit arrival date cannot be earlier than departure date.');
+      }
+      const origErr = validateCoordinates(p.origin_lat ?? null, p.origin_lng ?? null);
+      if (origErr) throw new CommandValidationError(origErr);
+      const destErr = validateCoordinates(p.destination_lat ?? null, p.destination_lng ?? null);
+      if (destErr) throw new CommandValidationError(destErr);
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
+        throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      return;
+    }
+
+    case 'transit.update': {
+      const p = command.payload;
+      if (!p.id?.trim()) throw new CommandValidationError('Transit ID is required for update.');
+      if (p.title !== undefined && !p.title.trim()) {
+        throw new CommandValidationError('Transit title cannot be empty.');
+      }
+      if (p.mode !== undefined && !VALID_TRANSIT_MODES.includes(p.mode)) {
+        throw new CommandValidationError(`Invalid transit mode "${String(p.mode)}".`);
+      }
+      if (p.status !== undefined && !VALID_TRANSIT_STATUSES.includes(p.status)) {
+        throw new CommandValidationError(`Invalid transit status "${String(p.status)}".`);
+      }
+      if (p.departure_date && !parseIsoDateUtc(p.departure_date)) {
+        throw new CommandValidationError(`Invalid departure date "${p.departure_date}".`);
+      }
+      if (p.arrival_date && !parseIsoDateUtc(p.arrival_date)) {
+        throw new CommandValidationError(`Invalid arrival date "${p.arrival_date}".`);
+      }
+      if (p.departure_date && p.arrival_date && p.arrival_date < p.departure_date) {
+        throw new CommandValidationError('Transit arrival date cannot be earlier than departure date.');
+      }
+      if (p.origin_lat !== undefined || p.origin_lng !== undefined) {
+        const origErr = validateCoordinates(p.origin_lat ?? null, p.origin_lng ?? null);
+        if (origErr) throw new CommandValidationError(origErr);
+      }
+      if (p.destination_lat !== undefined || p.destination_lng !== undefined) {
+        const destErr = validateCoordinates(p.destination_lat ?? null, p.destination_lng ?? null);
+        if (destErr) throw new CommandValidationError(destErr);
+      }
+      if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
+        throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      return;
+    }
+
+    case 'tripDocument.update': {
+      const p = command.payload;
+      if (!p.id?.trim()) throw new CommandValidationError('TripDocument ID is required for update.');
+      if (p.title !== undefined && !p.title.trim()) {
+        throw new CommandValidationError('Document title cannot be empty.');
+      }
+      if (p.category !== undefined && !DOCUMENT_CATEGORIES.includes(p.category)) {
+        throw new CommandValidationError(`Invalid document category "${String(p.category)}".`);
       }
       return;
     }

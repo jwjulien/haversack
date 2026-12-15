@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-solid';
 import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-js';
@@ -85,6 +86,7 @@ export interface LodgingTabProps {
     alreadyBudgetedAmount: number,
   ) => Promise<void>;
   onOpenBudget: () => void;
+  onOpenAiImport?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -1010,18 +1012,30 @@ export function LodgingTab(props: LodgingTabProps) {
           <h3 class="card-title" style={{ margin: 0 }}>
             Lodging ({sortedLodgings().length})
           </h3>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            onClick={() =>
-              showLodgingForm() && !editingLodgingId()
-                ? closeLodgingForm()
-                : openNewLodging()
-            }
-          >
-            <Plus size={14} />
-            Add Lodging
-          </button>
+          <div class="header-actions">
+            <Show when={props.onOpenAiImport && props.canEdit !== false}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => props.onOpenAiImport?.()}
+              >
+                <Sparkles size={14} />
+                Import Confirmation (AI)
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              onClick={() =>
+                showLodgingForm() && !editingLodgingId()
+                  ? closeLodgingForm()
+                  : openNewLodging()
+              }
+            >
+              <Plus size={14} />
+              Add Lodging
+            </button>
+          </div>
         </div>
 
         <Show when={showLodgingForm() && !editingLodgingId()}>{renderLodgingForm(false)}</Show>
@@ -1299,7 +1313,7 @@ export function LodgingTab(props: LodgingTabProps) {
                     </Show>
 
                     <DocumentQuickBadges
-                      documents={(props.documents ?? []).filter((d) => d.lodging === l.id)}
+                      documents={(props.documents ?? []).filter((d) => d.lodgings.includes(l.id))}
                       fileToken={props.fileToken ?? ''}
                     />
 

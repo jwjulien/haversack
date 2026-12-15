@@ -3,11 +3,14 @@ import type {
   Item,
   ItemLocation,
   Location,
+  Lodging,
   Module,
   Question,
   Rule,
   Setup,
   Spot,
+  Transit,
+  TripDocument,
 } from '@/engine';
 import type {
   CatalogCommand,
@@ -17,6 +20,8 @@ import type {
   ItemUpdatePayload,
   LocationCreatePayload,
   LocationUpdatePayload,
+  LodgingCreateCommandPayload,
+  LodgingUpdateCommandPayload,
   ModuleCreatePayload,
   ModuleUpdatePayload,
   QuestionCreatePayload,
@@ -26,7 +31,10 @@ import type {
   SetupCreatePayload,
   SetupUpdatePayload,
   SpotCreatePayload,
+  TransitCreateCommandPayload,
+  TransitUpdateCommandPayload,
   TripCreatePayload,
+  TripDocumentUpdateCommandPayload,
 } from './types';
 import { validateCatalogCommand, type CatalogSnapshot } from './validators';
 
@@ -66,6 +74,17 @@ export interface CatalogGateway {
     snapshot: CatalogSnapshot,
   ): Promise<{ id: string; name: string }>;
   deleteTrip?(id: string): Promise<void>;
+
+  createLodging?(payload: LodgingCreateCommandPayload): Promise<Lodging>;
+  updateLodging?(payload: LodgingUpdateCommandPayload): Promise<Lodging>;
+  deleteLodging?(id: string): Promise<void>;
+
+  createTransit?(payload: TransitCreateCommandPayload): Promise<Transit>;
+  updateTransit?(payload: TransitUpdateCommandPayload): Promise<Transit>;
+  deleteTransit?(id: string): Promise<void>;
+
+  updateTripDocument?(payload: TripDocumentUpdateCommandPayload): Promise<TripDocument>;
+  deleteTripDocument?(id: string): Promise<void>;
 }
 
 /**
@@ -164,5 +183,39 @@ export async function dispatchCatalogCommand(
         throw new Error('CatalogGateway does not support trip.create.');
       }
       return gateway.createTrip(command.payload, snapshot);
+
+    case 'lodging.create':
+      if (!gateway.createLodging) {
+        throw new Error('CatalogGateway does not support lodging.create.');
+      }
+      return gateway.createLodging(command.payload);
+
+    case 'lodging.update': {
+      if (!gateway.updateLodging) {
+        throw new Error('CatalogGateway does not support lodging.update.');
+      }
+      const { _meta: _ignored, ...clean } = command.payload;
+      return gateway.updateLodging(clean);
+    }
+
+    case 'transit.create':
+      if (!gateway.createTransit) {
+        throw new Error('CatalogGateway does not support transit.create.');
+      }
+      return gateway.createTransit(command.payload);
+
+    case 'transit.update': {
+      if (!gateway.updateTransit) {
+        throw new Error('CatalogGateway does not support transit.update.');
+      }
+      const { _meta: _ignored, ...clean } = command.payload;
+      return gateway.updateTransit(clean);
+    }
+
+    case 'tripDocument.update':
+      if (!gateway.updateTripDocument) {
+        throw new Error('CatalogGateway does not support tripDocument.update.');
+      }
+      return gateway.updateTripDocument(command.payload);
   }
 }

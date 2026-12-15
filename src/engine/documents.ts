@@ -12,15 +12,48 @@ export interface TripDocument {
   collectionId: string;
   collectionName: string;
   trip: string;
-  lodging: string | null;
-  transit: string | null;
-  visit: string | null;
+  lodgings: string[];
+  transits: string[];
+  visits: string[];
   title: string;
   category: TripDocumentCategory;
   confirmation_code: string;
   file: string | null;
+  file_hash: string | null;
   notes: string;
   created: string;
+}
+
+/**
+ * Normalizes a PocketBase relation field (which may be a legacy single string,
+ * an array of IDs, or empty/null) into a deduplicated string[].
+ */
+export function normalizeDocumentRelationIds(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    const out: string[] = [];
+    for (const entry of raw) {
+      if (typeof entry === 'string' && entry.trim() && !out.includes(entry.trim())) {
+        out.push(entry.trim());
+      }
+    }
+    return out;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return [raw.trim()];
+  }
+  return [];
+}
+
+export function documentsForLodging(docs: TripDocument[], lodgingId: string): TripDocument[] {
+  return docs.filter((d) => d.lodgings.includes(lodgingId));
+}
+
+export function documentsForTransit(docs: TripDocument[], transitId: string): TripDocument[] {
+  return docs.filter((d) => d.transits.includes(transitId));
+}
+
+export function documentsForVisit(docs: TripDocument[], visitId: string): TripDocument[] {
+  return docs.filter((d) => d.visits.includes(visitId));
 }
 
 export const DOCUMENT_CATEGORIES: readonly TripDocumentCategory[] = [

@@ -6,7 +6,7 @@ depends_on:
 horizon: core
 id: cc3dd492-8bce-4fc5-b340-99071bb20c48
 modified_by: jared
-modified_on: "2026-12-14T19:15:00-05:00"
+modified_on: "2026-12-14T20:05:00-05:00"
 priority: high
 status: completed
 title: Change Sets Review and Apply
@@ -44,8 +44,8 @@ Provides a unified review-and-approval UI and backend executor for **Change Sets
 - [x] Users can deselect commands, apply the remaining bundle, or discard the Change Set.
 - [x] Invalid commands fail validation before mutating any collection.
 - [x] Applied Change Sets record `applied_by` and cannot be applied twice.
-- [ ] Lodging, Transit, and TripDocument commands render structured field-level diffs with inline editing and conflict callouts, both on `/changes` and in the inline Review Drawer.
-- [ ] Discarding a `document_intake` Change Set prompts to delete or retain any unlinked uploaded `TripDocument` created for that proposal.
+- [x] Lodging, Transit, and TripDocument commands render structured field-level diffs with inline editing and conflict callouts, both on `/changes` and in the inline Review Drawer.
+- [x] Discarding a `document_intake` Change Set prompts to delete or retain any unlinked uploaded `TripDocument` created for that proposal.
 
 ## Open Questions
 

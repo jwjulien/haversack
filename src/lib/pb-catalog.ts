@@ -8,6 +8,8 @@ import type {
   ItemUpdatePayload,
   LocationCreatePayload,
   LocationUpdatePayload,
+  LodgingCreateCommandPayload,
+  LodgingUpdateCommandPayload,
   ModuleCreatePayload,
   ModuleUpdatePayload,
   QuestionCreatePayload,
@@ -17,9 +19,13 @@ import type {
   SetupCreatePayload,
   SetupUpdatePayload,
   SpotCreatePayload,
+  TransitCreateCommandPayload,
+  TransitUpdateCommandPayload,
   TripCreatePayload,
+  TripDocumentUpdateCommandPayload,
 } from '@/commands';
 import {
+  DEFAULT_HOME_CURRENCY,
   generateTripEntries,
   type Destination,
   type DueAnchor,
@@ -28,6 +34,7 @@ import {
   type ItemLocation,
   type Location,
   type LocationRef,
+  type Lodging,
   type Module,
   type Question,
   type QuestionOption,
@@ -36,7 +43,18 @@ import {
   type Rule,
   type Setup,
   type Spot,
+  type Transit,
+  type TripDocument,
 } from '@/engine';
+import { deleteTripDocument, updateTripDocument } from './pb-documents';
+import {
+  createLodging,
+  createTransit,
+  deleteLodging,
+  deleteTransit,
+  updateLodging,
+  updateTransit,
+} from './pb-logistics';
 import { currentUser, pb } from './pocketbase';
 import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 
@@ -654,5 +672,84 @@ export const pbCatalogGateway: CatalogGateway = {
 
   async deleteTrip(id: string): Promise<void> {
     await pb.collection('trips').delete(id, { requestKey: null });
+  },
+
+  async createLodging(payload: LodgingCreateCommandPayload): Promise<Lodging> {
+    return createLodging({
+      trip: payload.trip,
+      spot: payload.spot ?? null,
+      destination: payload.destination ?? null,
+      name: payload.name.trim(),
+      kind: payload.kind,
+      status: payload.status ?? 'booked',
+      check_in: payload.check_in,
+      check_out: payload.check_out,
+      check_in_time: payload.check_in_time ?? null,
+      check_out_time: payload.check_out_time ?? null,
+      address: payload.address?.trim() ?? '',
+      url: payload.url?.trim() ?? '',
+      confirmation_number: payload.confirmation_number?.trim() ?? '',
+      latitude: payload.latitude ?? null,
+      longitude: payload.longitude ?? null,
+      estimated_cost: payload.estimated_cost ?? null,
+      currency: payload.currency?.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
+      attributes: payload.attributes ?? {},
+      notes: payload.notes?.trim() ?? '',
+    });
+  },
+
+  async updateLodging(payload: LodgingUpdateCommandPayload): Promise<Lodging> {
+    const { id, _meta: _ignored, trip: _trip, ...patch } = payload;
+    return updateLodging(id, patch);
+  },
+
+  async deleteLodging(id: string): Promise<void> {
+    await deleteLodging(id);
+  },
+
+  async createTransit(payload: TransitCreateCommandPayload): Promise<Transit> {
+    return createTransit({
+      trip: payload.trip,
+      mode: payload.mode,
+      title: payload.title.trim(),
+      status: payload.status ?? 'booked',
+      departure_date: payload.departure_date ?? null,
+      departure_time: payload.departure_time ?? null,
+      arrival_date: payload.arrival_date ?? null,
+      arrival_time: payload.arrival_time ?? null,
+      sort_order: payload.sort_order ?? 0,
+      from_lodging: payload.from_lodging ?? null,
+      to_lodging: payload.to_lodging ?? null,
+      origin_name: payload.origin_name?.trim() ?? '',
+      origin_lat: payload.origin_lat ?? null,
+      origin_lng: payload.origin_lng ?? null,
+      destination_name: payload.destination_name?.trim() ?? '',
+      destination_lat: payload.destination_lat ?? null,
+      destination_lng: payload.destination_lng ?? null,
+      carrier: payload.carrier?.trim() ?? '',
+      reference_number: payload.reference_number?.trim() ?? '',
+      url: payload.url?.trim() ?? '',
+      estimated_cost: payload.estimated_cost ?? null,
+      currency: payload.currency?.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
+      notes: payload.notes?.trim() ?? '',
+    });
+  },
+
+  async updateTransit(payload: TransitUpdateCommandPayload): Promise<Transit> {
+    const { id, _meta: _ignored, trip: _trip, ...patch } = payload;
+    return updateTransit(id, patch);
+  },
+
+  async deleteTransit(id: string): Promise<void> {
+    await deleteTransit(id);
+  },
+
+  async updateTripDocument(payload: TripDocumentUpdateCommandPayload): Promise<TripDocument> {
+    const { id, trip: _trip, ...patch } = payload;
+    return updateTripDocument(id, patch);
+  },
+
+  async deleteTripDocument(id: string): Promise<void> {
+    await deleteTripDocument(id);
   },
 };

@@ -405,4 +405,111 @@ describe('Change Sets and Post-Trip Review', () => {
       'deleteDestination:d_1',
     ]);
   });
+
+  it('chains lodging.create, transit.create, and tripDocument.update with tempId resolution and strips _meta', async () => {
+    const catalog = makeCatalog();
+    const createLodging = vi.fn().mockResolvedValue({ id: 'lodg_real_1' });
+    const createTransit = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'tr_real_1' })
+      .mockResolvedValueOnce({ id: 'tr_real_2' });
+    const updateLodging = vi.fn().mockResolvedValue({ id: 'lodg_existing' });
+    const updateTripDocument = vi.fn().mockResolvedValue({ id: 'doc_1' });
+
+    const gateway = {
+      createLodging,
+      updateLodging,
+      createTransit,
+      updateTripDocument,
+    } as unknown as CatalogGateway;
+
+    const cs: ChangeSet = {
+      title: 'Import Flight & Resort Confirmation',
+      source: 'document_intake',
+      status: 'proposed',
+      commands: [
+        {
+          type: 'lodging.create',
+          payload: {
+            tempId: '$lodg_1',
+            trip: 'trip_1',
+            name: 'Coral Bay Resort',
+            kind: 'resort',
+            status: 'booked',
+            check_in: '2027-02-27',
+            check_out: '2027-03-06',
+          },
+          summary: 'Add Coral Bay Resort',
+        },
+        {
+          type: 'transit.create',
+          payload: {
+            tempId: '$tr_1',
+            trip: 'trip_1',
+            mode: 'flight',
+            title: 'SA 101 (AAA → BBB)',
+            departure_date: '2027-02-26',
+            to_lodging: '$lodg_1',
+          },
+          summary: 'Add outbound flight',
+        },
+        {
+          type: 'transit.create',
+          payload: {
+            tempId: '$tr_2',
+            trip: 'trip_1',
+            mode: 'flight',
+            title: 'SA 202 (BBB → AAA)',
+            departure_date: '2027-03-06',
+            from_lodging: '$lodg_1',
+          },
+          summary: 'Add return flight',
+        },
+        {
+          type: 'lodging.update',
+          payload: {
+            id: 'lodg_existing',
+            status: 'booked',
+            confirmation_number: 'CONF-123',
+            _meta: { before: { status: 'planned' } },
+          },
+          summary: 'Update existing stay',
+        },
+        {
+          type: 'tripDocument.update',
+          payload: {
+            id: 'doc_1',
+            title: 'Flight & Resort PDF',
+            category: 'transport',
+            lodgings: ['$lodg_1', 'lodg_existing'],
+            transits: ['$tr_1', '$tr_2'],
+          },
+          summary: 'Link document to created records',
+        },
+      ],
+    };
+
+    await applyChangeSet(cs, catalog, gateway);
+
+    expect(createTransit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ to_lodging: 'lodg_real_1' }),
+    );
+    expect(createTransit).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ from_lodging: 'lodg_real_1' }),
+    );
+    expect(updateLodging).toHaveBeenCalledWith({
+      id: 'lodg_existing',
+      status: 'booked',
+      confirmation_number: 'CONF-123',
+    });
+    expect(updateTripDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'doc_1',
+        lodgings: ['lodg_real_1', 'lodg_existing'],
+        transits: ['tr_real_1', 'tr_real_2'],
+      }),
+    );
+  });
 });

@@ -257,20 +257,20 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
   const docsByTransit = new Map<string, TripDocument[]>();
   const docsByVisit = new Map<string, TripDocument[]>();
   for (const doc of input.documents) {
-    if (doc.lodging) {
-      const list = docsByLodging.get(doc.lodging) ?? [];
+    for (const lodgingId of doc.lodgings) {
+      const list = docsByLodging.get(lodgingId) ?? [];
       list.push(doc);
-      docsByLodging.set(doc.lodging, list);
+      docsByLodging.set(lodgingId, list);
     }
-    if (doc.transit) {
-      const list = docsByTransit.get(doc.transit) ?? [];
+    for (const transitId of doc.transits) {
+      const list = docsByTransit.get(transitId) ?? [];
       list.push(doc);
-      docsByTransit.set(doc.transit, list);
+      docsByTransit.set(transitId, list);
     }
-    if (doc.visit) {
-      const list = docsByVisit.get(doc.visit) ?? [];
+    for (const visitId of doc.visits) {
+      const list = docsByVisit.get(visitId) ?? [];
       list.push(doc);
-      docsByVisit.set(doc.visit, list);
+      docsByVisit.set(visitId, list);
     }
   }
 

@@ -182,8 +182,8 @@ function buildSystemInstruction(
     'You are the Haversack AI Planning Assistant for a personal travel-planning and packing-list app.',
     'Use the provided tools to inspect the user’s real catalog, modules, rules, order-form questions, destinations, spots, trips, itineraries, and past review findings before answering.',
     'Never invent item IDs, module IDs, destination IDs, or rule IDs—look them up first with the read tools.',
-    'CRITICAL SAFETY RULE: You can NEVER modify live data directly. Whenever the user asks to create or update items, modules, rules, questions, destinations, spots, or trips, call `propose_change_set` so the user can review and approve the bundle on the Changes page (/changes).',
-    'When chaining new entities in a single Change Set (e.g. a new item added to a module, or a new destination linked to a new spot and trip), use `$tempId` strings (like `"$item_1"` or `"$dest_1"`).',
+    'CRITICAL SAFETY RULE: You can NEVER modify live data directly. Whenever the user asks to create or update items, modules, rules, questions, destinations, spots, trips, lodgings, transits, or trip documents, call `propose_change_set` so the user can review and approve the bundle on the Changes page (/changes).',
+    'When chaining new entities in a single Change Set (e.g. a new item added to a module, a new destination linked to a new spot and trip, or a new trip with lodgings and transits), use `$tempId` strings (like `"$item_1"`, `"$dest_1"`, `"$trip_1"`, `"$lodging_1"`, or `"$transit_1"`).',
     'Keep responses concise, practical, and formatted in clean Markdown.',
   ];
 

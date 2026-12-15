@@ -239,9 +239,9 @@ export function TodayModeView(props: TodayModeViewProps) {
   };
 
   const docsForLodging = (lodgingId: string) =>
-    props.documents.filter((d) => d.lodging === lodgingId);
+    props.documents.filter((d) => d.lodgings.includes(lodgingId));
   const docsForTransit = (transitId: string) =>
-    props.documents.filter((d) => d.transit === transitId);
+    props.documents.filter((d) => d.transits.includes(transitId));
 
   const handleToggleVisitVisited = async (visit: Visit) => {
     setActionError(null);

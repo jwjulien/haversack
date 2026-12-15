@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 9c14b071-d29f-4418-a27a-e3479be5ea69
 modified_by: jared
-modified_on: "2026-12-14T19:15:00-05:00"
+modified_on: "2026-12-14T20:05:00-05:00"
 priority: high
-status: planned
+status: completed
 title: AI Travel Document Intake
 uses_concepts:
   - 04f79dbc-30ff-4d91-99b6-1535bfb9eb5b
@@ -74,14 +74,14 @@ Leverages Haversack's existing server-proxied, user-scoped BYOK Gemini integrati
 
 ## Acceptance Criteria
 
-- [ ] Uploading a lodging confirmation PDF extracts stay dates, check-in/check-out times, confirmation number, total stay cost, and concise operational notes (stripping personal PII) into a `proposed` Change Set with a linked `TripDocument`.
-- [ ] Uploading a multi-leg flight receipt PDF extracts all legs in `sort_order` with shared `reference_number`, assigns `estimated_cost` to the primary leg only, and links the single uploaded `TripDocument` to every created flight leg.
-- [ ] Uploading a rental car confirmation extracts `mode: "rental_car"`, pickup/dropoff dates, times, location, vendor confirmation number (preserving any secondary agency confirmation number in `notes`), total cost, and key pickup notes.
-- [ ] Global intake on `/trips` automatically ranks and pre-selects the matching Trip by date overlap and destination, and offers creating a new Trip in the same Change Set when no existing Trip matches.
-- [ ] Re-uploading an identical file (matching SHA-256 `file_hash`) or a document containing no new/changed information notifies the user (*"No new information found"*) and creates neither duplicate records nor a duplicate Change Set.
-- [ ] Uploading a follow-up document for an already-tracked reservation (e.g., a boarding pass adding departure/arrival times to flight legs created from an earlier receipt) proposes a smart-merge `transit.update` that fills empty fields, preserves manual notes, and flags any conflicting values for user choice.
-- [ ] Users can review, edit fields inline, deselect commands, and apply or discard the Change Set either from the immediate inline review drawer or later on `/changes`; discarding offers to remove the unlinked uploaded document.
-- [ ] When no Gemini API key is configured, AI intake controls do not error and manual document/logistics workflows operate normally.
+- [x] Uploading a lodging confirmation PDF extracts stay dates, check-in/check-out times, confirmation number, total stay cost, and concise operational notes (stripping personal PII) into a `proposed` Change Set with a linked `TripDocument`.
+- [x] Uploading a multi-leg flight receipt PDF extracts all legs in `sort_order` with shared `reference_number`, assigns `estimated_cost` to the primary leg only, and links the single uploaded `TripDocument` to every created flight leg.
+- [x] Uploading a rental car confirmation extracts `mode: "rental_car"`, pickup/dropoff dates, times, location, vendor confirmation number (preserving any secondary agency confirmation number in `notes`), total cost, and key pickup notes.
+- [x] Global intake on `/trips` automatically ranks and pre-selects the matching Trip by date overlap and destination, and offers creating a new Trip in the same Change Set when no existing Trip matches.
+- [x] Re-uploading an identical file (matching SHA-256 `file_hash`) or a document containing no new/changed information notifies the user (*"No new information found"*) and creates neither duplicate records nor a duplicate Change Set.
+- [x] Uploading a follow-up document for an already-tracked reservation (e.g., a boarding pass adding departure/arrival times to flight legs created from an earlier receipt) proposes a smart-merge `transit.update` that fills empty fields, preserves manual notes, and flags any conflicting values for user choice.
+- [x] Users can review, edit fields inline, deselect commands, and apply or discard the Change Set either from the immediate inline review drawer or later on `/changes`; discarding offers to remove the unlinked uploaded document.
+- [x] When no Gemini API key is configured, AI intake controls do not error and manual document/logistics workflows operate normally.
 
 ## Open Questions
 

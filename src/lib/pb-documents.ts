@@ -2,6 +2,7 @@ import type { RecordModel } from 'pocketbase';
 import {
   DOCUMENT_CATEGORIES,
   isPdfDocumentFile,
+  normalizeDocumentRelationIds,
   type TripDocument,
   type TripDocumentCategory,
 } from '@/engine';
@@ -18,13 +19,14 @@ function mapTripDocument(rec: RecordModel): TripDocument {
     collectionId: rec.collectionId,
     collectionName: rec.collectionName,
     trip: String(rec.trip ?? ''),
-    lodging: typeof rec.lodging === 'string' && rec.lodging ? rec.lodging : null,
-    transit: typeof rec.transit === 'string' && rec.transit ? rec.transit : null,
-    visit: typeof rec.visit === 'string' && rec.visit ? rec.visit : null,
+    lodgings: normalizeDocumentRelationIds(rec.lodging),
+    transits: normalizeDocumentRelationIds(rec.transit),
+    visits: normalizeDocumentRelationIds(rec.visit),
     title: String(rec.title ?? ''),
     category,
     confirmation_code: typeof rec.confirmation_code === 'string' ? rec.confirmation_code : '',
     file: typeof rec.file === 'string' && rec.file ? rec.file : null,
+    file_hash: typeof rec.file_hash === 'string' && rec.file_hash ? rec.file_hash : null,
     notes: typeof rec.notes === 'string' ? rec.notes : '',
     created: String(rec.created ?? ''),
   };
@@ -41,13 +43,26 @@ export async function listTripDocuments(tripId: string): Promise<TripDocument[]>
 
 export interface CreateTripDocumentPayload {
   trip: string;
-  lodging?: string | null;
-  transit?: string | null;
-  visit?: string | null;
+  lodgings?: string[];
+  transits?: string[];
+  visits?: string[];
   title: string;
   category: TripDocumentCategory;
   confirmation_code?: string;
+  file_hash?: string | null;
   notes?: string;
+}
+
+function appendRelationIds(form: FormData, field: string, ids: string[] | undefined): void {
+  if (ids === undefined) return;
+  const unique = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+  if (unique.length === 0) {
+    form.append(field, '');
+    return;
+  }
+  for (const id of unique) {
+    form.append(field, id);
+  }
 }
 
 export async function createTripDocument(
@@ -59,12 +74,21 @@ export async function createTripDocument(
 
   const form = new FormData();
   form.append('trip', payload.trip);
-  if (payload.lodging) form.append('lodging', payload.lodging);
-  if (payload.transit) form.append('transit', payload.transit);
-  if (payload.visit) form.append('visit', payload.visit);
+  if (payload.lodgings && payload.lodgings.length > 0) {
+    appendRelationIds(form, 'lodging', payload.lodgings);
+  }
+  if (payload.transits && payload.transits.length > 0) {
+    appendRelationIds(form, 'transit', payload.transits);
+  }
+  if (payload.visits && payload.visits.length > 0) {
+    appendRelationIds(form, 'visit', payload.visits);
+  }
   form.append('title', title);
   form.append('category', payload.category);
   form.append('confirmation_code', payload.confirmation_code?.trim() ?? '');
+  if (payload.file_hash) {
+    form.append('file_hash', payload.file_hash.trim());
+  }
   form.append('notes', payload.notes?.trim() ?? '');
 
   if (file) {
@@ -91,9 +115,10 @@ export async function updateTripDocument(
     form.append('title', trimmed);
   }
   if (patch.category !== undefined) form.append('category', patch.category);
-  if (patch.lodging !== undefined) form.append('lodging', patch.lodging ?? '');
-  if (patch.transit !== undefined) form.append('transit', patch.transit ?? '');
-  if (patch.visit !== undefined) form.append('visit', patch.visit ?? '');
+  if (patch.lodgings !== undefined) appendRelationIds(form, 'lodging', patch.lodgings);
+  if (patch.transits !== undefined) appendRelationIds(form, 'transit', patch.transits);
+  if (patch.visits !== undefined) appendRelationIds(form, 'visit', patch.visits);
+  if (patch.file_hash !== undefined) form.append('file_hash', patch.file_hash ?? '');
   if (patch.confirmation_code !== undefined) {
     form.append('confirmation_code', patch.confirmation_code.trim());
   }

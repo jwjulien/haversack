@@ -13,7 +13,9 @@ import {
   onMount,
 } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { ChangeSetReviewDrawer } from '@/components/changes/ChangeSetReviewDrawer';
 import { BudgetTab } from '@/components/trips/BudgetTab';
+import { DocumentIntakeModal } from '@/components/trips/DocumentIntakeModal';
 import { DocumentsTab } from '@/components/trips/DocumentsTab';
 import { EmergencyVaultView } from '@/components/trips/EmergencyVaultView';
 import {
@@ -49,6 +51,8 @@ import {
   type EmergencyFacility,
   type EmergencyProfile,
   type ExpenseStatus,
+  type GenerationCatalog,
+  type IntakeDocumentTypeHint,
   type Lodging,
   type Spot,
   type Transit,
@@ -63,6 +67,8 @@ import {
   syncBookingRemindersOnTripDateChange,
 } from '@/lib/booking-sync';
 import { focusField } from '@/lib/focus';
+import { getAiSettings } from '@/lib/pb-ai';
+import type { ChangeSetRecord } from '@/lib/pb-change-sets';
 import { createOnlineStatus } from '@/lib/network';
 import {
   getOfflineTripPack,
@@ -319,6 +325,24 @@ export function TripDetailPage() {
   };
   const [showSharingModal, setShowSharingModal] = createSignal(false);
   const [showEmergencyModal, setShowEmergencyModal] = createSignal(false);
+  const [aiConfigured, setAiConfigured] = createSignal(false);
+  const [intakeOpen, setIntakeOpen] = createSignal(false);
+  const [intakeHint, setIntakeHint] = createSignal<IntakeDocumentTypeHint>('auto');
+  const [reviewDrawerState, setReviewDrawerState] = createSignal<{
+    changeSet: ChangeSetRecord;
+    catalog: GenerationCatalog;
+  } | null>(null);
+
+  onMount(() => {
+    void getAiSettings()
+      .then((s) => setAiConfigured(s.configured))
+      .catch(() => setAiConfigured(false));
+  });
+
+  const openAiImport = (hint: IntakeDocumentTypeHint = 'auto') => {
+    setIntakeHint(hint);
+    setIntakeOpen(true);
+  };
   const activeItinerarySection = createMemo<ItinerarySection>(() =>
     parseItinerarySection(searchParams.section, searchParams.tab),
   );
@@ -1330,6 +1354,7 @@ export function TripDetailPage() {
                     onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
                     onPromoteTransitToBudget={handlePromoteTransitToBudget}
                     onOpenBudget={() => setActiveTab('budget')}
+                    onOpenAiImport={aiConfigured() && isOnline() && canEdit() ? openAiImport : undefined}
                     onRefresh={async () => {
                       if (isOnline()) await refetch();
                     }}
@@ -1355,6 +1380,11 @@ export function TripDetailPage() {
                     emergencyAttachments={loaded().emergencyAttachments}
                     offlineEmergencyProfiles={loaded().offlineEmergencyProfiles}
                     emergencyFacilities={loaded().emergencyFacilities}
+                    onOpenAiImport={
+                      aiConfigured() && isOnline() && canEdit()
+                        ? () => openAiImport('auto')
+                        : undefined
+                    }
                     onRefresh={async () => {
                       if (isOnline()) await refetch();
                     }}
@@ -1395,6 +1425,36 @@ export function TripDetailPage() {
                 </Match>
               </Switch>
               </Show>
+
+              <DocumentIntakeModal
+                open={intakeOpen()}
+                fixedTrip={loaded().trip}
+                defaultTypeHint={intakeHint()}
+                existingLodgings={loaded().lodgings}
+                existingTransits={loaded().transits}
+                existingDocuments={loaded().documents}
+                spots={loaded().spots}
+                onClose={() => setIntakeOpen(false)}
+                onChangeSetCreated={(changeSet, catalog) => {
+                  setReviewDrawerState({ changeSet, catalog });
+                }}
+                onDocumentAttachedOnly={async () => {
+                  if (isOnline()) await refetch();
+                }}
+              />
+
+              <ChangeSetReviewDrawer
+                changeSet={reviewDrawerState()?.changeSet ?? null}
+                catalog={reviewDrawerState()?.catalog ?? loaded().snapshot}
+                isOnline={isOnline()}
+                onClose={() => setReviewDrawerState(null)}
+                onApplied={async () => {
+                  if (isOnline()) await refetch();
+                }}
+                onDiscarded={async () => {
+                  if (isOnline()) await refetch();
+                }}
+              />
             </>
             );
           }}

@@ -782,7 +782,7 @@ export function PlacesTab(props: PlacesTabProps) {
                     </div>
 
                     <DocumentQuickBadges
-                      documents={(props.documents ?? []).filter((d) => d.visit === visit.id)}
+                      documents={(props.documents ?? []).filter((d) => d.visits.includes(visit.id))}
                       fileToken={props.fileToken}
                     />
 

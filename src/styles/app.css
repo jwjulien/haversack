@@ -4459,3 +4459,365 @@ input:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* ============================================================================
+ * AI Travel Document Intake & Rich Change Set Review Drawer
+ * ============================================================================ */
+
+.cs-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  backdrop-filter: blur(3px);
+}
+
+.cs-drawer-panel {
+  width: min(700px, 100vw);
+  max-height: 100vh;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  border-left: 1px solid var(--border-strong);
+}
+
+.intake-modal-panel {
+  margin: auto;
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cs-drawer-topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cs-drawer-subtext {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.cs-drawer-subtext a {
+  color: var(--accent-primary);
+}
+
+.intake-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+
+.intake-modal-title svg {
+  color: var(--accent-primary);
+}
+
+.intake-intro-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.cs-drawer-body,
+.intake-modal-body {
+  padding: 18px 20px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.intake-mode-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  align-self: flex-start;
+}
+
+.intake-mode-tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.intake-mode-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+.intake-mode-tab.active {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.intake-modal-body textarea,
+.cs-rich-editor textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.intake-modal-body select,
+.cs-rich-editor select,
+.cs-rich-editor input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.intake-modal-body select:focus,
+.intake-modal-body textarea:focus,
+.cs-rich-editor input:focus,
+.cs-rich-editor select:focus,
+.cs-rich-editor textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.cs-rich-editor input:disabled,
+.cs-rich-editor select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.changeset-card-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cs-cmd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cs-rich-editor {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.cs-rich-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.cs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cs-field-wide {
+  grid-column: 1 / -1;
+}
+
+.cs-field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cs-badge-new {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.cs-badge-filled {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.cs-badge-upgrade {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.cs-badge-conflict {
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm);
+}
+
+.cs-conflict-bar {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-warm-soft);
+  border: 1px solid var(--accent-warm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.cs-conflict-existing {
+  color: var(--text-secondary);
+}
+
+.cs-conflict-toggle {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.cs-discard-confirm {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cs-discard-confirm p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.intake-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 18px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  cursor: pointer;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.intake-dropzone strong {
+  color: var(--accent-primary);
+}
+
+.intake-dropzone:hover,
+.intake-dropzone.is-dragover {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--text-primary);
+}
+
+.intake-controls-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.intake-controls-row .field {
+  min-width: 220px;
+}
+
+.intake-summary-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.intake-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intake-summary-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.intake-counts {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.intake-counts strong,
+.intake-counts code {
+  color: var(--text-primary);
+}
+
+.intake-trip-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intake-reconcile-summary {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intake-reconcile-summary strong {
+  color: var(--text-primary);
+}

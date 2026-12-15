@@ -403,9 +403,9 @@ export function createHaversackMcpTools(
             title: d.title,
             category: d.category,
             confirmation_code: d.confirmation_code,
-            lodging: d.lodging,
-            transit: d.transit,
-            visit: d.visit,
+            lodgings: d.lodgings,
+            transits: d.transits,
+            visits: d.visits,
             notes: d.notes,
           })),
         });
@@ -639,7 +639,7 @@ export function createHaversackMcpTools(
     {
       name: 'propose_change_set',
       description:
-        'Validate and create or update a PROPOSED Change Set for user review in Haversack (/changes). Supports catalog/module/rule/question commands as well as destination.create, spot.create, and trip.create (with $tempId chaining). Pass change_set_id (or rely on the open conversation plan) to modify an existing proposed Change Set in-place instead of creating a duplicate. Never mutates live data directly.',
+        'Validate and create or update a PROPOSED Change Set for user review in Haversack (/changes). Supports catalog/module/rule/question commands as well as destination.create, spot.create, trip.create, lodging.create/update, transit.create/update, and tripDocument.update (with $tempId chaining). Pass change_set_id (or rely on the open conversation plan) to modify an existing proposed Change Set in-place instead of creating a duplicate. Never mutates live data directly.',
       inputSchema: {
         change_set_id: z
           .string()

@@ -5,11 +5,16 @@ import type {
   EstimatedCostUnit,
   ItemKind,
   LocationRef,
+  LodgingKind,
+  LodgingStatus,
   QuestionOption,
   QuestionSuggestionRule,
   QuestionType,
   SpotCategory,
   SpotStance,
+  TransitMode,
+  TransitStatus,
+  TripDocumentCategory,
   TripStatus,
 } from '@/engine';
 
@@ -165,6 +170,8 @@ export interface SpotCreatePayload {
 }
 
 export interface TripCreatePayload {
+  /** Optional temporary ID (e.g. "$trip_1") for chaining lodging/transit/document commands. */
+  tempId?: string;
   name: string;
   start?: string | null;
   end?: string | null;
@@ -176,6 +183,135 @@ export interface TripCreatePayload {
   notes?: string;
   /** When true (default), auto-generates packing & punch list entries from catalog rules and answers. */
   generate_list?: boolean;
+}
+
+export interface CommandFieldConflict {
+  existing: unknown;
+  proposed: unknown;
+}
+
+export interface CommandDiffMeta {
+  before?: Record<string, unknown>;
+  conflicts?: Record<string, CommandFieldConflict>;
+  targetLabel?: string;
+}
+
+export interface LodgingCreateCommandPayload {
+  /** Optional temporary ID (e.g. "$lodging_1") for chaining transit or tripDocument commands. */
+  tempId?: string;
+  trip: string;
+  spot?: string | null;
+  destination?: string | null;
+  name: string;
+  kind: LodgingKind;
+  status?: LodgingStatus;
+  check_in: string;
+  check_out: string;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  address?: string;
+  url?: string;
+  confirmation_number?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  estimated_cost?: number | null;
+  currency?: string;
+  attributes?: Record<string, string>;
+  notes?: string;
+}
+
+export interface LodgingUpdateCommandPayload {
+  id: string;
+  trip?: string;
+  spot?: string | null;
+  destination?: string | null;
+  name?: string;
+  kind?: LodgingKind;
+  status?: LodgingStatus;
+  check_in?: string;
+  check_out?: string;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  address?: string;
+  url?: string;
+  confirmation_number?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  estimated_cost?: number | null;
+  currency?: string;
+  attributes?: Record<string, string>;
+  notes?: string;
+  /** Review-only diff/conflict metadata stripped before persistence. */
+  _meta?: CommandDiffMeta;
+}
+
+export interface TransitCreateCommandPayload {
+  /** Optional temporary ID (e.g. "$transit_1") for chaining tripDocument commands. */
+  tempId?: string;
+  trip: string;
+  mode: TransitMode;
+  title: string;
+  status?: TransitStatus;
+  departure_date?: string | null;
+  departure_time?: string | null;
+  arrival_date?: string | null;
+  arrival_time?: string | null;
+  sort_order?: number;
+  from_lodging?: string | null;
+  to_lodging?: string | null;
+  origin_name?: string;
+  origin_lat?: number | null;
+  origin_lng?: number | null;
+  destination_name?: string;
+  destination_lat?: number | null;
+  destination_lng?: number | null;
+  carrier?: string;
+  reference_number?: string;
+  url?: string;
+  estimated_cost?: number | null;
+  currency?: string;
+  notes?: string;
+}
+
+export interface TransitUpdateCommandPayload {
+  id: string;
+  trip?: string;
+  mode?: TransitMode;
+  title?: string;
+  status?: TransitStatus;
+  departure_date?: string | null;
+  departure_time?: string | null;
+  arrival_date?: string | null;
+  arrival_time?: string | null;
+  sort_order?: number;
+  from_lodging?: string | null;
+  to_lodging?: string | null;
+  origin_name?: string;
+  origin_lat?: number | null;
+  origin_lng?: number | null;
+  destination_name?: string;
+  destination_lat?: number | null;
+  destination_lng?: number | null;
+  carrier?: string;
+  reference_number?: string;
+  url?: string;
+  estimated_cost?: number | null;
+  currency?: string;
+  notes?: string;
+  /** Review-only diff/conflict metadata stripped before persistence. */
+  _meta?: CommandDiffMeta;
+}
+
+export interface TripDocumentUpdateCommandPayload {
+  id: string;
+  trip?: string;
+  title?: string;
+  category?: TripDocumentCategory;
+  confirmation_code?: string;
+  notes?: string;
+  lodgings?: string[];
+  transits?: string[];
+  visits?: string[];
 }
 
 export type CatalogCommand =
@@ -202,7 +338,12 @@ export type CatalogCommand =
   | { type: 'rule.delete'; payload: RuleDeletePayload; summary: string }
   | { type: 'destination.create'; payload: DestinationCreatePayload; summary: string }
   | { type: 'spot.create'; payload: SpotCreatePayload; summary: string }
-  | { type: 'trip.create'; payload: TripCreatePayload; summary: string };
+  | { type: 'trip.create'; payload: TripCreatePayload; summary: string }
+  | { type: 'lodging.create'; payload: LodgingCreateCommandPayload; summary: string }
+  | { type: 'lodging.update'; payload: LodgingUpdateCommandPayload; summary: string }
+  | { type: 'transit.create'; payload: TransitCreateCommandPayload; summary: string }
+  | { type: 'transit.update'; payload: TransitUpdateCommandPayload; summary: string }
+  | { type: 'tripDocument.update'; payload: TripDocumentUpdateCommandPayload; summary: string };
 
 export class CommandValidationError extends Error {
   constructor(message: string) {

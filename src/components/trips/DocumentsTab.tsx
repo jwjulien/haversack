@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-solid';
@@ -60,6 +61,7 @@ export interface DocumentsTabProps {
   emergencyAttachments?: TripEmergencyAttachment[];
   offlineEmergencyProfiles?: EmergencyProfile[];
   emergencyFacilities?: EmergencyFacility[];
+  onOpenAiImport?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -110,20 +112,23 @@ export function DocumentsTab(props: DocumentsTabProps) {
   };
 
   const linkLabelFor = (doc: TripDocument): string | null => {
-    if (doc.lodging) {
-      const l = lodgingsById().get(doc.lodging);
-      return l ? `Lodging: ${l.name}` : 'Lodging';
+    const parts: string[] = [];
+    for (const lid of doc.lodgings) {
+      const l = lodgingsById().get(lid);
+      parts.push(l ? `Lodging: ${l.name}` : 'Lodging');
     }
-    if (doc.transit) {
-      const t = transitsById().get(doc.transit);
-      return t ? `Transit: ${t.title}` : 'Transit';
+    for (const tid of doc.transits) {
+      const t = transitsById().get(tid);
+      parts.push(t ? `Transit: ${t.title}` : 'Transit');
     }
-    if (doc.visit) {
-      const v = visitsById().get(doc.visit);
+    for (const vid of doc.visits) {
+      const v = visitsById().get(vid);
       const sp = v ? spotsById().get(v.spot) : undefined;
-      return sp ? `Visit: ${sp.name}` : 'Visit';
+      parts.push(sp ? `Visit: ${sp.name}` : 'Visit');
     }
-    return null;
+    if (parts.length === 0) return null;
+    if (parts.length <= 2) return parts.join(' · ');
+    return `${parts[0]} + ${parts.length - 1} more`;
   };
 
   const openNew = () => {
@@ -149,9 +154,9 @@ export function DocumentsTab(props: DocumentsTabProps) {
       setTitle(doc.title);
       setCategory(doc.category);
       setConfirmationCode(doc.confirmation_code);
-      if (doc.lodging) setLinkRef(`lodging:${doc.lodging}`);
-      else if (doc.transit) setLinkRef(`transit:${doc.transit}`);
-      else if (doc.visit) setLinkRef(`visit:${doc.visit}`);
+      if (doc.lodgings.length > 0) setLinkRef(`lodging:${doc.lodgings[0]}`);
+      else if (doc.transits.length > 0) setLinkRef(`transit:${doc.transits[0]}`);
+      else if (doc.visits.length > 0) setLinkRef(`visit:${doc.visits[0]}`);
       else setLinkRef('');
       setNotes(doc.notes);
       setSelectedFile(null);
@@ -163,12 +168,30 @@ export function DocumentsTab(props: DocumentsTabProps) {
     });
   };
 
-  const parseLinkRef = (ref: string) => {
+  const parseLinkRef = (ref: string, existing?: TripDocument | null) => {
     const [kind, id] = ref.split(':');
+    if (existing) {
+      const origPrimary =
+        existing.lodgings.length > 0
+          ? `lodging:${existing.lodgings[0]}`
+          : existing.transits.length > 0
+            ? `transit:${existing.transits[0]}`
+            : existing.visits.length > 0
+              ? `visit:${existing.visits[0]}`
+              : '';
+      // If the user didn't change the dropdown, preserve all existing multi-links
+      if (ref === origPrimary) {
+        return {
+          lodgings: existing.lodgings,
+          transits: existing.transits,
+          visits: existing.visits,
+        };
+      }
+    }
     return {
-      lodging: kind === 'lodging' && id ? id : null,
-      transit: kind === 'transit' && id ? id : null,
-      visit: kind === 'visit' && id ? id : null,
+      lodgings: kind === 'lodging' && id ? [id] : [],
+      transits: kind === 'transit' && id ? [id] : [],
+      visits: kind === 'visit' && id ? [id] : [],
     };
   };
 
@@ -179,7 +202,8 @@ export function DocumentsTab(props: DocumentsTabProps) {
     setBusy(true);
 
     try {
-      const links = parseLinkRef(linkRef());
+      const existingDoc = id !== 'new' ? props.documents.find((d) => d.id === id) ?? null : null;
+      const links = parseLinkRef(linkRef(), existingDoc);
       if (id === 'new') {
         await createTripDocument(
           {
@@ -445,6 +469,23 @@ export function DocumentsTab(props: DocumentsTabProps) {
               onInput={(e) => setSearch(e.currentTarget.value)}
             />
           </div>
+
+          <Show when={props.onOpenAiImport && props.canEditTrip !== false}>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={!props.isOnline || busy()}
+              title={
+                props.isOnline
+                  ? 'Upload or paste a travel confirmation to parse with AI'
+                  : 'Reconnect to import with AI'
+              }
+              onClick={() => props.onOpenAiImport?.()}
+            >
+              <Sparkles size={15} />
+              Import Confirmation (AI)
+            </button>
+          </Show>
 
           <button
             type="button"

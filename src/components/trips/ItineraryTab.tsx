@@ -17,6 +17,7 @@ import {
   type Destination,
   type Expense,
   type ExpenseStatus,
+  type IntakeDocumentTypeHint,
   type JournalEntry,
   type Lodging,
   type Spot,
@@ -63,6 +64,7 @@ export interface ItineraryTabProps {
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onMarkBookingDone?: (entry: TripEntry) => void;
   onOpenPunchList?: () => void;
+  onOpenAiImport?: (hint?: IntakeDocumentTypeHint) => void;
   onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
@@ -247,6 +249,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             onSplitLodgingToBudget={props.onSplitLodgingToBudget}
             onAddLodgingBalanceToBudget={props.onAddLodgingBalanceToBudget}
             onOpenBudget={props.onOpenBudget}
+            onOpenAiImport={props.onOpenAiImport ? () => props.onOpenAiImport?.('lodging') : undefined}
             onRefresh={props.onRefresh}
           />
         </Match>
@@ -267,6 +270,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             onDismissBookingReminder={props.onDismissBookingReminder}
             onPromoteTransitToBudget={props.onPromoteTransitToBudget}
             onOpenBudget={props.onOpenBudget}
+            onOpenAiImport={props.onOpenAiImport ? () => props.onOpenAiImport?.('flight') : undefined}
             onRefresh={props.onRefresh}
           />
         </Match>
