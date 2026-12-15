@@ -4,13 +4,14 @@ created_on: "2026-12-04T14:05:00-05:00"
 decision_status: accepted
 id: 2c0b4986-bf65-42a6-a37b-c1fbc447eb55
 modified_by: jared
-modified_on: "2026-12-12T17:30:00-05:00"
+modified_on: "2026-12-14T19:15:00-05:00"
 related_concepts:
   - 060487ba-17b3-4ede-b283-edcb90a0d855
   - d7e7094c-c498-433c-b00b-dc26b341c875
 related_features:
   - 665076ef-4efb-41e0-893b-8e78046b3ba8
   - 66d7dd38-e419-4ff3-af9b-ee9a08f9bf98
+  - 9c14b071-d29f-4418-a27a-e3479be5ea69
   - cc3dd492-8bce-4fc5-b340-99071bb20c48
 title: Optional Proposal-Only AI Integration
 ---

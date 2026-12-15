@@ -6,7 +6,7 @@ depends_on:
 horizon: next
 id: ce250f7b-8e40-4a52-8963-1ad9b8e724cb
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-14T19:15:00-05:00"
 priority: high
 status: completed
 title: Trip Documents and Reservations
@@ -33,7 +33,8 @@ Provides a dedicated top-level **Documents** tab on every Trip for storing and q
 ## Behavior
 
 - Documents are grouped by `category` (`boarding_pass`, `lodging`, `transport`, `ticket`, `insurance`, `map`, `other`) with instant search across titles, confirmation codes, and notes.
-- Linked documents appear as quick-open badges on their associated `Lodging`, `Transit`, or `Visit` card.
+- Linked documents appear as quick-open badges on every associated `Lodging`, `Transit`, or `Visit` card (a single document such as a multi-leg flight receipt can link to multiple records via multi-relation fields).
+- Uploaded files record a SHA-256 `file_hash` so duplicate uploads on the same trip can be detected.
 - All uploaded files are stored privately in PocketBase (`protected: true`) and require authentication (signed file tokens) to view or download.
 - When saving a Trip for offline use, document PDF/image blobs are downloaded into IndexedDB (`media_blobs`, `kind: 'document'`) so boarding passes, reservation confirmations, and park maps open offline.
 

@@ -5,7 +5,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: d7e7094c-c498-433c-b00b-dc26b341c875
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-14T19:15:00-05:00"
 status: completed
 title: Change Set
 ---
@@ -22,7 +22,7 @@ A **Change Set** is a reviewable bundle of proposed Commands with a human-readab
 |---|---|---|
 | `id` | string | Unique identifier |
 | `title` | string | Short description of the proposed change |
-| `source` | enum | `user`, `post_trip_review`, `ai_assistant`, or `mcp` |
+| `source` | enum | `user`, `post_trip_review`, `ai_assistant`, `document_intake`, or `mcp` |
 | `commands` | Command[] | Ordered list of commands to execute on approval |
 | `status` | enum | `proposed`, `applied`, or `discarded` |
 | `created_by` | ref(User) | User or actor who initiated the proposal |
@@ -38,3 +38,4 @@ A **Change Set** is a reviewable bundle of proposed Commands with a human-readab
 
 - Post-trip review proposal: `[item.create("Bug Spray"), module.addItem("Trailer Core", "Bug Spray")]`.
 - AI trip-planning proposal: `[trip.create("2027 Glacier National Park"), trip.setAnswers({ lodging: "tent", camp_access: "hike_in", dog: "boarding" })]`.
+- Travel document intake proposal: `[transit.create("DL 100 (DTW → FLL)"), transit.create("DL 200 (FLL → DTW)"), tripDocument.update("Flight Receipt", transits: ["$leg_1", "$leg_2"])]`.
