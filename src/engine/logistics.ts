@@ -133,6 +133,17 @@ export interface ResolvedTransitEndpoints {
 
 const MS_PER_DAY = 86_400_000;
 
+/**
+ * Returns true when a Transit record represents a multi-day continuous mobility
+ * span (such as a trip-wide rental car booked across multiple nights/stays).
+ */
+export function isSpanningMobilityTransit(t: Pick<Transit, 'mode' | 'departure_date' | 'arrival_date'>): boolean {
+  return (
+    t.mode === 'rental_car' &&
+    Boolean(t.departure_date && t.arrival_date && t.arrival_date > t.departure_date)
+  );
+}
+
 export function computeLodgingNights(
   lodging: Pick<Lodging, 'check_in' | 'check_out'>,
 ): number {
@@ -346,6 +357,10 @@ export function computeTripLogisticsCoverage(
       const dep = t.departure_date;
       const arr = t.arrival_date ?? dep;
       if (!dep) return false;
+      // Multi-day rental car spanning the transition window covers driving between stays
+      if (isSpanningMobilityTransit(t) && arr !== null && dep <= windowStart && arr >= windowEnd) {
+        return true;
+      }
       return (
         (dep >= windowStart && dep <= windowEnd) ||
         (arr !== null && arr >= windowStart && arr <= windowEnd)

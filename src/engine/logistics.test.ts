@@ -218,4 +218,31 @@ describe('logistics engine (lodging & transit coverage)', () => {
       longitude: -80.74,
     });
   });
+
+  it('treats a multi-day rental car span as covering inter-stay transfers within its window', () => {
+    const trip = { start: '2027-02-26', end: '2027-03-06' };
+    const stay1 = makeLodging({
+      id: 'l1',
+      name: 'Airport Hotel',
+      check_in: '2027-02-26',
+      check_out: '2027-02-27',
+    });
+    const stay2 = makeLodging({
+      id: 'l2',
+      name: 'Island Resort',
+      check_in: '2027-02-27',
+      check_out: '2027-03-06',
+    });
+    const rentalCar = makeTransit({
+      id: 'tr_car',
+      mode: 'rental_car',
+      title: 'Intermediate SUV Rental',
+      departure_date: '2027-02-26',
+      arrival_date: '2027-03-06',
+    });
+
+    const cov = computeTripLogisticsCoverage(trip, [stay1, stay2], [rentalCar]);
+    expect(cov.interStayGaps).toHaveLength(0);
+    expect(cov.coveredNights).toBe(8);
+  });
 });

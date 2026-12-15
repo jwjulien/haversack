@@ -223,4 +223,38 @@ describe('itinerary projections (by-day and by-base)', () => {
     expect(byDay.days[1].missingLodging).toBe(true);
     expect(byDay.days[1].interStayGaps).toHaveLength(1);
   });
+
+  it('places a multi-day rental car in the spanning chapter and suppresses false inter-stay gaps', () => {
+    const trip = { start: '2027-02-26', end: '2027-03-06' };
+    const l1 = makeLodging({
+      id: 'l1',
+      name: 'Airport Hotel',
+      check_in: '2027-02-26',
+      check_out: '2027-02-27',
+    });
+    const l2 = makeLodging({
+      id: 'l2',
+      name: 'Island Resort',
+      check_in: '2027-02-27',
+      check_out: '2027-03-06',
+    });
+    const rentalCar = makeTransit({
+      id: 'tr_car',
+      mode: 'rental_car',
+      title: 'Intermediate SUV Rental',
+      departure_date: '2027-02-26',
+      departure_time: '23:30',
+      arrival_date: '2027-03-06',
+      arrival_time: '12:00',
+    });
+
+    const byBase = buildItineraryByBase(trip, [l1, l2], [rentalCar], [], spotsById, destsById);
+    expect(byBase.coverage.interStayGaps).toHaveLength(0);
+    expect(byBase.chapters.map((c) => c.kind)).toEqual(['spanning', 'stay', 'stay']);
+    const spanning = byBase.chapters[0];
+    expect(spanning.kind).toBe('spanning');
+    if (spanning.kind === 'spanning') {
+      expect(spanning.transits.map((t) => t.id)).toEqual(['tr_car']);
+    }
+  });
 });

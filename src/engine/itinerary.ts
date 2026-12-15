@@ -2,6 +2,7 @@ import { addDaysIso, parseIsoDateUtc } from './derived';
 import {
   computeLodgingNights,
   computeTripLogisticsCoverage,
+  isSpanningMobilityTransit,
   sortLodgings,
   sortTransits,
   type InterStayTransitGap,
@@ -66,6 +67,10 @@ export interface BaseStayDay {
 }
 
 export type ItineraryBaseChapter =
+  | {
+      kind: 'spanning';
+      transits: Transit[];
+    }
   | {
       kind: 'arrival';
       date: string | null;
@@ -299,9 +304,20 @@ export function buildItineraryByBase(
   const firstLodging = activeLodgings[0] ?? null;
   const lastLodging = activeLodgings[activeLodgings.length - 1] ?? null;
 
+  // 0. Trip-wide / multi-day mobility spans (e.g. rental cars spanning multiple nights/stays)
+  const spanningTransits = activeTransits.filter((t) => isSpanningMobilityTransit(t));
+  for (const t of spanningTransits) usedTransitIds.add(t.id);
+  if (spanningTransits.length > 0) {
+    chapters.push({
+      kind: 'spanning',
+      transits: spanningTransits,
+    });
+  }
+
   // 1. Arrival chapter
   const arrivalDate = firstLodging?.check_in ?? trip.start;
   const arrivalTransits = activeTransits.filter((t) => {
+    if (usedTransitIds.has(t.id)) return false;
     if (firstLodging && t.to_lodging === firstLodging.id && !t.from_lodging) return true;
     if (arrivalDate && t.departure_date === arrivalDate && !t.from_lodging) {
       // Avoid claiming return flights on a single-day trip

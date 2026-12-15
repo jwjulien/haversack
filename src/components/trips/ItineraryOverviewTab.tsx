@@ -145,7 +145,9 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
       <span class="pill">{TRANSIT_MODE_LABELS[t.mode]}</span>
       <Show when={t.departure_date || t.departure_time}>
         <span class="pill pill-warm">
-          {[t.departure_date, t.departure_time].filter(Boolean).join(' · ')}
+          {t.arrival_date && t.departure_date && t.arrival_date !== t.departure_date
+            ? `${[t.departure_date, t.departure_time].filter(Boolean).join(' ')} → ${[t.arrival_date, t.arrival_time].filter(Boolean).join(' ')}`
+            : [t.departure_date, t.departure_time].filter(Boolean).join(' · ')}
         </span>
       </Show>
       <Show when={t.origin_name || t.destination_name}>
@@ -357,6 +359,27 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
               <For each={byBase().chapters}>
                 {(chapter) => (
                   <Switch>
+                    <Match when={chapter.kind === 'spanning'}>
+                      {(() => {
+                        const c = chapter as Extract<typeof chapter, { kind: 'spanning' }>;
+                        return (
+                          <div class="card editor-card itinerary-chapter">
+                            <div class="toolbar">
+                              <div class="list-row-title-line">
+                                <h3 class="card-title" style={{ margin: 0 }}>
+                                  Multi-Day Mobility
+                                </h3>
+                                <span class="pill">Covers multiple days / stays</span>
+                              </div>
+                            </div>
+                            <div class="itinerary-item-list">
+                              <For each={c.transits}>{(t) => renderTransitRow(t)}</For>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </Match>
+
                     <Match when={chapter.kind === 'arrival'}>
                       {(() => {
                         const c = chapter as Extract<typeof chapter, { kind: 'arrival' }>;
