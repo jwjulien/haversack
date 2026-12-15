@@ -1,4 +1,5 @@
 import { A } from '@solidjs/router';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { AlertTriangle, CloudUpload, RefreshCw, Trash2, WifiOff } from 'lucide-solid';
 import { For, Show, createSignal } from 'solid-js';
 import type { OutboxItem } from '@/engine';
@@ -174,9 +175,13 @@ export function OfflineBanner(props: OfflineBannerProps) {
                       title="Discard queued change"
                       aria-label="Discard queued change"
                       onClick={() => {
-                        if (window.confirm('Discard this unsynced offline change permanently?')) {
-                          void discardOutboxItem(item.id);
-                        }
+                        void confirmDialog({
+                          title: 'Discard Offline Change',
+                          message: 'Discard this unsynced offline change permanently?',
+                          confirmLabel: 'Discard',
+                        }).then((ok) => {
+                          if (ok) void discardOutboxItem(item.id);
+                        });
                       }}
                     >
                       <Trash2 size={14} />

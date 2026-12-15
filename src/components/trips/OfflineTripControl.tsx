@@ -1,4 +1,5 @@
 import { CheckCircle2, CloudDownload, RefreshCw, Trash2, X } from 'lucide-solid';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { Show, createMemo, createSignal } from 'solid-js';
 import {
   collectTripGeoPoints,
@@ -116,7 +117,15 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
       pending > 0
         ? `This trip has ${pending} unsynced offline change${pending === 1 ? '' : 's'}. Removing the offline copy keeps your pending outbox items, but you won't be able to view this trip offline until you reconnect. Continue?`
         : 'Remove the cached offline copy of this trip (and unshared map tiles) from this device?';
-    if (!window.confirm(msg)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Remove Offline Copy',
+        message: msg,
+        confirmLabel: 'Remove',
+      }))
+    ) {
+      return;
+    }
     await removeTripOffline(props.tripId);
     setPanelOpen(false);
   };

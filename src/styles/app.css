@@ -4469,6 +4469,11 @@ input:focus-visible {
   z-index: 1400;
 }
 
+.unsaved-dialog-icon.is-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .cs-drawer-backdrop {
   position: fixed;
   inset: 0;

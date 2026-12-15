@@ -1,4 +1,5 @@
 import { A, useLocation } from '@solidjs/router';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -172,7 +173,15 @@ export function AssistantWidget() {
 
   const handleDeleteSession = async (id: string, e: Event) => {
     e.stopPropagation();
-    if (!window.confirm('Delete this chat session?')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Chat Session',
+        message: 'Delete this chat session?',
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     try {
       await deleteAiSession(id);
       setSessions((prev) => prev.filter((s) => s.id !== id));
@@ -342,7 +351,15 @@ export function AssistantWidget() {
   };
 
   const handleRemoveKey = async () => {
-    if (!window.confirm('Remove your saved Gemini API key from the server?')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Remove API Key',
+        message: 'Remove your saved Gemini API key from the server?',
+        confirmLabel: 'Remove',
+      }))
+    ) {
+      return;
+    }
     setSettingsErr(null);
     setSettingsMsg(null);
     setSettingsBusy(true);

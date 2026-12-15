@@ -29,6 +29,7 @@ import {
   hasDirtyForm,
   isBypassingUnsavedGuard,
 } from '@/lib/unsaved-guard';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt';
 import { UnsavedChangesDialog } from '@/components/UnsavedChangesDialog';
@@ -268,6 +269,7 @@ export function AppShell(props: RouteSectionProps) {
 
       <PwaUpdatePrompt />
       <UnsavedChangesDialog />
+      <ConfirmDialog />
       <Show when={isAuthenticated()}>
         <AssistantWidget />
       </Show>

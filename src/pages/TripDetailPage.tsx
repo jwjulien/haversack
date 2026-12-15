@@ -66,6 +66,7 @@ import {
   dismissBookingReminder,
   syncBookingRemindersOnTripDateChange,
 } from '@/lib/booking-sync';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { focusField } from '@/lib/focus';
 import { getAiSettings } from '@/lib/pb-ai';
 import type { ChangeSetRecord } from '@/lib/pb-change-sets';
@@ -619,9 +620,11 @@ export function TripDetailPage() {
     const handleDeleteTrip = async () => {
       const trip = data()?.trip;
       if (!trip) return;
-      const confirmed = window.confirm(
-        `Delete trip "${trip.name}"? This will permanently remove its packing list, visits, journal entries, and budget.`,
-      );
+      const confirmed = await confirmDialog({
+        title: 'Delete Trip',
+        message: `Delete trip "${trip.name}"? This will permanently remove its packing list, visits, journal entries, and budget.`,
+        confirmLabel: 'Delete Trip',
+      });
       if (!confirmed) return;
       setActionError(null);
       setDeletingTrip(true);

@@ -48,6 +48,7 @@ import {
   type TripEntry,
 } from '@/engine';
 import { syncBookingReminderForEntity } from '@/lib/booking-sync';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { focusField } from '@/lib/focus';
 import { createTransit, deleteTransit, updateTransit } from '@/lib/pb-logistics';
 import { activeHousehold, activeHouseholdId } from '@/lib/pb-households';
@@ -453,7 +454,15 @@ export function TransitTab(props: TransitTabProps) {
   const handleDeleteTransit = async () => {
     const id = editingTransitId();
     if (!id) return;
-    if (!window.confirm(`Delete transit leg "${tTitle() || 'this leg'}"?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Transit Leg',
+        message: `Delete transit leg "${tTitle() || 'this leg'}"?`,
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {

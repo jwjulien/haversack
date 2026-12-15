@@ -1,4 +1,5 @@
 import { A } from '@solidjs/router';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   AlertTriangle,
   ArrowDown,
@@ -318,7 +319,15 @@ export function PlacesTab(props: PlacesTabProps) {
 
   const handleRemoveVisit = async (visit: Visit) => {
     const spotName = spotsById().get(visit.spot)?.name ?? 'this spot';
-    if (!window.confirm(`Remove visit to "${spotName}" from this trip?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Remove Visit',
+        message: `Remove visit to "${spotName}" from this trip?`,
+        confirmLabel: 'Remove',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {

@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   Check,
   Copy,
@@ -163,7 +164,15 @@ export function EmergencyVaultView(props: EmergencyVaultViewProps) {
   };
 
   const handleDeleteFacility = async (f: EmergencyFacility) => {
-    if (!window.confirm(`Remove "${f.name}"?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Remove Facility',
+        message: `Remove "${f.name}"?`,
+        confirmLabel: 'Remove',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {

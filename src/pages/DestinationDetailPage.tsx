@@ -1,4 +1,5 @@
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -337,7 +338,15 @@ export function DestinationDetailPage() {
   const handleDeleteDest = async () => {
     const d = destination();
     if (!d) return;
-    if (!window.confirm(`Delete destination "${d.name}"?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Destination',
+        message: `Delete destination "${d.name}"?`,
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {

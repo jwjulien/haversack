@@ -1,4 +1,5 @@
 import { A } from '@solidjs/router';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { Calendar, ChevronLeft, ChevronRight, Clock, Compass, MapPin, Trash2, X } from 'lucide-solid';
 import { Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
@@ -78,7 +79,15 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
   const handleDelete = async () => {
     const item = activeItem();
     if (!item) return;
-    if (!window.confirm('Delete this photo permanently?')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Photo',
+        message: 'Delete this photo permanently?',
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setSaving(true);
     try {
       await deleteTripPhoto(item.photo.id);

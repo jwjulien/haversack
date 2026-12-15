@@ -33,6 +33,7 @@ import {
   type TripEmergencyAttachment,
   type Visit,
 } from '@/engine';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { focusField } from '@/lib/focus';
 import {
   createTripDocument,
@@ -256,7 +257,15 @@ export function DocumentsTab(props: DocumentsTabProps) {
   });
 
   const handleDelete = async (docId: string) => {
-    if (!window.confirm('Delete this document and any attached file permanently?')) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Document',
+        message: 'Delete this document and any attached file permanently?',
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {

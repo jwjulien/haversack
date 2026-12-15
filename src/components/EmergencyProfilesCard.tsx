@@ -1,3 +1,4 @@
+import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   Check,
   Copy,
@@ -151,7 +152,15 @@ export function EmergencyProfilesCard() {
   };
 
   const handleDelete = async (p: EmergencyProfile) => {
-    if (!window.confirm(`Delete emergency profile for "${p.name}"?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Emergency Profile',
+        message: `Delete emergency profile for "${p.name}"?`,
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -187,7 +196,14 @@ export function EmergencyProfilesCard() {
   };
 
   const handleRevokeShareLink = async (profileId: string) => {
-    if (!window.confirm('Revoke this caregiver share link? Anyone with the link will lose access immediately.')) {
+    if (
+      !(await confirmDialog({
+        title: 'Revoke Share Link',
+        message:
+          'Revoke this caregiver share link? Anyone with the link will lose access immediately.',
+        confirmLabel: 'Revoke',
+      }))
+    ) {
       return;
     }
     setError(null);

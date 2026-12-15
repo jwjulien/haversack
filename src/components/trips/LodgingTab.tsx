@@ -46,6 +46,7 @@ import {
   type TripEntry,
 } from '@/engine';
 import { syncBookingReminderForEntity } from '@/lib/booking-sync';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import { focusField } from '@/lib/focus';
 import { createLodging, deleteLodging, updateLodging } from '@/lib/pb-logistics';
 import type { TripRecord } from '@/lib/pb-trips';
@@ -448,7 +449,15 @@ export function LodgingTab(props: LodgingTabProps) {
   const handleDeleteLodging = async () => {
     const id = editingLodgingId();
     if (!id) return;
-    if (!window.confirm(`Delete lodging "${lName() || 'this stay'}"?`)) return;
+    if (
+      !(await confirmDialog({
+        title: 'Delete Lodging',
+        message: `Delete lodging "${lName() || 'this stay'}"?`,
+        confirmLabel: 'Delete',
+      }))
+    ) {
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
