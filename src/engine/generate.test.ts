@@ -320,4 +320,27 @@ describe('generateTripEntries', () => {
       ),
     ).toBe(true);
   });
+
+  it('propagates default_assignee from catalog pack items onto generated TripEntries', () => {
+    const catalog = makeCatalog();
+    catalog.items = catalog.items.map((item) =>
+      item.id === 'item_toothbrush' ? { ...item, default_assignee: 'user_jared' } : item,
+    );
+
+    const result = generateTripEntries(
+      {
+        name: 'Quick Trip',
+        start: '2026-08-01',
+        end: '2026-08-03',
+        members: ['user_jared', 'user_lani'],
+        answers: { lodging: 'fly' },
+      },
+      catalog,
+    );
+
+    const toothbrush = result.entries.find((e) => e.item === 'item_toothbrush');
+    const socks = result.entries.find((e) => e.item === 'item_socks');
+    expect(toothbrush?.assignee).toBe('user_jared');
+    expect(socks?.assignee).toBeNull();
+  });
 });

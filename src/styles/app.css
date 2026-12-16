@@ -600,6 +600,10 @@ input:focus-visible {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-full);
@@ -609,6 +613,12 @@ input:focus-visible {
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  user-select: none;
+}
+
+.chip input[type='checkbox'] {
+  margin: 0;
+  accent-color: var(--accent-primary);
 }
 
 .chip.active {

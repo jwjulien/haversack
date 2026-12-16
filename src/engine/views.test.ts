@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TripEntry } from './types';
-import { buildLocationTree, groupByModule, groupPunchList } from './views';
+import {
+  buildLocationTree,
+  countAssigneeBuckets,
+  filterEntriesByAssignee,
+  groupByModule,
+  groupPunchList,
+} from './views';
 
 function makeEntry(overrides: Partial<TripEntry> & Pick<TripEntry, 'id' | 'name'>): TripEntry {
   return {
@@ -114,5 +120,94 @@ describe('trip view grouping helpers', () => {
     expect(buckets[1].entries.map((e) => e.name)).toEqual(['Water Flowers']);
     expect(buckets[2].entries.map((e) => e.name)).toEqual(['Dump Holding Tanks']);
     expect(buckets[3].entries.map((e) => e.name)).toEqual(['Buy Firewood']);
+  });
+
+  it('filters packing entries by stackable Mine/Unassigned/Others buckets and preserves container headers in Location Tree', () => {
+    const entries: TripEntry[] = [
+      makeEntry({
+        id: 'p1',
+        name: 'CPAP Machine',
+        assignee: 'u_jared',
+        state: 'done',
+        location_path: ['Carry-on', 'Medical Bag'],
+      }),
+      makeEntry({
+        id: 'p2',
+        name: 'Shave Kit',
+        assignee: 'u_jared',
+        state: 'pending',
+        location_path: ['Carry-on'],
+      }),
+      makeEntry({
+        id: 'p3',
+        name: 'Sunscreen',
+        assignee: null,
+        state: 'pending',
+        location_path: ['Carry-on'],
+      }),
+      makeEntry({
+        id: 'p4',
+        name: 'Reading Glasses',
+        assignee: 'u_lani',
+        state: 'done',
+        location_path: ['Tote Bag'],
+      }),
+      makeEntry({
+        id: 'p5',
+        name: 'Kids Headphones',
+        assignee: 'u_kid',
+        state: 'pending',
+        location_path: ['Backpack'],
+      }),
+    ];
+
+    expect(countAssigneeBuckets(entries, 'u_jared')).toEqual({
+      mine: 2,
+      unassigned: 1,
+      others: 2,
+    });
+
+    // All enabled -> all 5 items
+    expect(
+      filterEntriesByAssignee(
+        entries,
+        { mine: true, unassigned: true, others: true },
+        'u_jared',
+      ).map((e) => e.id),
+    ).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+
+    // Mine + Unassigned
+    expect(
+      filterEntriesByAssignee(
+        entries,
+        { mine: true, unassigned: true, others: false },
+        'u_jared',
+      ).map((e) => e.id),
+    ).toEqual(['p1', 'p2', 'p3']);
+
+    // Mine only -> Location Tree keeps ancestor container headers ("Carry-on" -> "Medical Bag") with accurate progress
+    const mineOnly = filterEntriesByAssignee(
+      entries,
+      { mine: true, unassigned: false, others: false },
+      'u_jared',
+    );
+    expect(mineOnly.map((e) => e.id)).toEqual(['p1', 'p2']);
+
+    const tree = buildLocationTree(mineOnly);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].name).toBe('Carry-on');
+    expect(tree[0].progress).toEqual({ done: 1, total: 2, skipped: 0 });
+    expect(tree[0].children).toHaveLength(1);
+    expect(tree[0].children[0].name).toBe('Medical Bag');
+    expect(tree[0].children[0].progress).toEqual({ done: 1, total: 1, skipped: 0 });
+
+    // Others narrowed to a specific member
+    expect(
+      filterEntriesByAssignee(
+        entries,
+        { mine: false, unassigned: false, others: true, otherMemberId: 'u_lani' },
+        'u_jared',
+      ).map((e) => e.id),
+    ).toEqual(['p4']);
   });
 });

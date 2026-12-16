@@ -6,7 +6,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: f5f06e59-9836-4cf1-a813-e1f7b488a516
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-15T16:00:00-05:00"
 status: completed
 title: Item
 ---
@@ -32,13 +32,13 @@ An **Item** is a single canonical entry in the Haversack catalog. An item has a 
 | `tags` | string[] | Optional freeform tags for filtering and search |
 | `due_offset_days` | number \| null | For `task` items: days relative to `due_anchor` (negative = before, positive = after) |
 | `due_anchor` | enum \| null | For `task` items: `departure` or `return` |
-| `default_assignee` | ref(User) \| null | For `task` items: optional default person responsible |
+| `default_assignee` | ref(User) \| null | Optional default person responsible (supports both `pack` personal gear and `task` items) |
 
 ## Behavior and Invariants
 
 - If multiple modules or rules include the same Item during list generation, it produces a single Trip Entry with all contributing sources recorded and the highest evaluated quantity kept.
 - Location resolution checks `item_locations` for the trip's active Setup first, falling back to `default_location`.
-- Task-specific fields (`due_offset_days`, `due_anchor`, `default_assignee`) apply only when `kind == "task"`.
+- Task-specific scheduling fields (`due_offset_days`, `due_anchor`) apply only when `kind == "task"`. `default_assignee` applies to both `pack` and `task` items.
 
 ## Examples
 

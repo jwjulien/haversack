@@ -20,6 +20,7 @@ import {
   type Setup,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
+import type { HouseholdUser } from '@/lib/pb-catalog';
 import {
   createFormDirtyTracker,
   guardNavigation,
@@ -32,6 +33,7 @@ export interface ItemsTabProps {
   locations: Location[];
   setups: Setup[];
   itemLocations: ItemLocation[];
+  users: HouseholdUser[];
   onCommand: (cmd: CatalogCommand) => Promise<void>;
 }
 
@@ -56,6 +58,7 @@ export function ItemsTab(props: ItemsTabProps) {
   const [tagsText, setTagsText] = createSignal('');
   const [notes, setNotes] = createSignal('');
   const [defaultLocation, setDefaultLocation] = createSignal<LocationRef | null>(null);
+  const [defaultAssignee, setDefaultAssignee] = createSignal<string>('');
   const [setupLocations, setSetupLocations] = createSignal<Record<string, LocationRef | null>>({});
 
   const [error, setError] = createSignal<string | null>(null);
@@ -63,6 +66,7 @@ export function ItemsTab(props: ItemsTabProps) {
   let nameInput: HTMLInputElement | undefined;
 
   const locationsById = createMemo(() => new Map(props.locations.map((l) => [l.id, l])));
+  const usersById = createMemo(() => new Map(props.users.map((u) => [u.id, u.name])));
   const packItems = createMemo(() => props.items.filter((i) => i.kind === 'pack'));
   const itemsById = createMemo(() => new Map(packItems().map((i) => [i.id, i])));
 
@@ -197,6 +201,7 @@ export function ItemsTab(props: ItemsTabProps) {
     tagsText: tagsText(),
     notes: notes(),
     defaultLocation: defaultLocation(),
+    defaultAssignee: defaultAssignee(),
     setupLocations: setupLocations(),
   }));
 
@@ -225,6 +230,7 @@ export function ItemsTab(props: ItemsTabProps) {
       setTagsText('');
       setNotes('');
       setDefaultLocation(initialDefaultLocation);
+      setDefaultAssignee('');
       setSetupLocations({});
       setError(null);
       setShowForm(true);
@@ -242,6 +248,7 @@ export function ItemsTab(props: ItemsTabProps) {
       setTagsText((item.tags ?? []).join(', '));
       setNotes(item.notes ?? '');
       setDefaultLocation(item.default_location);
+      setDefaultAssignee(item.default_assignee ?? '');
 
       const overrides: Record<string, LocationRef | null> = {};
       for (const il of overridesByItem().get(item.id) ?? []) {
@@ -283,7 +290,7 @@ export function ItemsTab(props: ItemsTabProps) {
       tags: parsedTags,
       due_anchor: null,
       due_offset_days: null,
-      default_assignee: null,
+      default_assignee: defaultAssignee() || null,
       setup_locations: setupLocations(),
     };
 
@@ -421,6 +428,27 @@ export function ItemsTab(props: ItemsTabProps) {
                   excludeItemId={editingId() ?? undefined}
                   onChange={setDefaultLocation}
                 />
+              </div>
+
+              <div class="field">
+                <label for="item-default-assignee">Default Assignee (optional)</label>
+                <select
+                  id="item-default-assignee"
+                  class="select-input"
+                  value={defaultAssignee()}
+                  onChange={(e) => setDefaultAssignee(e.currentTarget.value)}
+                >
+                  <option value="" selected={defaultAssignee() === ''}>
+                    Unassigned (Shared)
+                  </option>
+                  <For each={props.users}>
+                    {(u) => (
+                      <option value={u.id} selected={u.id === defaultAssignee()}>
+                        {u.name}
+                      </option>
+                    )}
+                  </For>
+                </select>
               </div>
             </div>
 
@@ -571,6 +599,11 @@ export function ItemsTab(props: ItemsTabProps) {
                         </Show>
                         <Show when={item.qty_expr}>
                           <span class="pill">qty: {item.qty_expr}</span>
+                        </Show>
+                        <Show when={item.default_assignee}>
+                          {(uid) => (
+                            <span class="pill">{usersById().get(uid()) ?? 'Assigned'}</span>
+                          )}
                         </Show>
                       </div>
                       <div class="list-row-sub">

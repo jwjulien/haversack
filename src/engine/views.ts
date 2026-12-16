@@ -7,6 +7,69 @@ export interface ProgressCount {
   skipped: number;
 }
 
+export interface AssigneeFilterState {
+  mine: boolean;
+  unassigned: boolean;
+  others: boolean;
+  /** Optional specific member ID when narrowing the `others` bucket. */
+  otherMemberId?: string | null;
+}
+
+export interface AssigneeBucketCounts {
+  mine: number;
+  unassigned: number;
+  others: number;
+}
+
+export function matchesAssigneeFilter(
+  entry: Pick<TripEntry, 'assignee'>,
+  filter: AssigneeFilterState,
+  currentUserId: string | null,
+): boolean {
+  const assignee = entry.assignee ?? null;
+  if (!assignee) {
+    return filter.unassigned;
+  }
+  if (currentUserId && assignee === currentUserId) {
+    return filter.mine;
+  }
+  if (!filter.others) {
+    return false;
+  }
+  if (filter.otherMemberId) {
+    return assignee === filter.otherMemberId;
+  }
+  return true;
+}
+
+export function filterEntriesByAssignee(
+  entries: TripEntry[],
+  filter: AssigneeFilterState,
+  currentUserId: string | null,
+): TripEntry[] {
+  return entries.filter((e) => matchesAssigneeFilter(e, filter, currentUserId));
+}
+
+export function countAssigneeBuckets(
+  entries: TripEntry[],
+  currentUserId: string | null,
+): AssigneeBucketCounts {
+  let mine = 0;
+  let unassigned = 0;
+  let others = 0;
+  for (const e of entries) {
+    const assignee = e.assignee ?? null;
+    if (!assignee) {
+      unassigned++;
+    } else if (currentUserId && assignee === currentUserId) {
+      mine++;
+    } else {
+      others++;
+    }
+  }
+  return { mine, unassigned, others };
+}
+
 export interface LocationTreeNode {
   key: string;
   name: string;

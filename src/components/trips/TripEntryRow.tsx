@@ -134,16 +134,22 @@ export function TripEntryRow(props: TripEntryRowProps) {
       </div>
 
       <div class="entry-actions">
-        <Show when={props.entry.kind === 'task' && props.onReassign && props.members}>
+        <Show when={props.onReassign && props.members && props.members.length > 0}>
           <select
             class="select-input compact-select"
             aria-label={`Assignee for ${props.entry.name}`}
             value={props.entry.assignee ?? ''}
             onChange={(e) => props.onReassign?.(props.entry, e.currentTarget.value || null)}
           >
-            <option value="">Unassigned</option>
+            <option value="" selected={!props.entry.assignee}>
+              Unassigned
+            </option>
             <For each={props.members}>
-              {(m) => <option value={m.id}>{m.name}</option>}
+              {(m) => (
+                <option value={m.id} selected={m.id === props.entry.assignee}>
+                  {m.name}
+                </option>
+              )}
             </For>
           </select>
         </Show>

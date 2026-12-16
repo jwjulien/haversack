@@ -10,7 +10,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 1d854d3d-1da7-4b01-99f4-21e180082571
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-15T16:00:00-05:00"
 status: completed
 title: Trip Entry
 ---
@@ -36,7 +36,7 @@ A **Trip Entry** is a single frozen line item on a Trip's packing list or punch 
 | `state` | enum | `pending`, `done`, or `skipped` |
 | `added_late` | boolean | True when added manually after initial list generation |
 | `skip_reason` | string | Optional note explaining why the item was intentionally skipped |
-| `assignee` | ref(User) \| null | Assigned member (primarily for punch-list tasks) |
+| `assignee` | ref(User) \| null | Assigned member (supports both personal `pack` items and punch-list `task` items) |
 | `due` | date \| null | Computed due date for `task` entries |
 | `updated_by` | ref(User) \| null | Last user who changed this entry's state |
 

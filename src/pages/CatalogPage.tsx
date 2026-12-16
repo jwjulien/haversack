@@ -134,6 +134,7 @@ export function CatalogPage() {
                 locations={loaded().snapshot.locations}
                 setups={loaded().snapshot.setups}
                 itemLocations={loaded().snapshot.item_locations}
+                users={loaded().users}
                 onCommand={handleCommand}
               />
             </Match>

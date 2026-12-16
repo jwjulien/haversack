@@ -1,15 +1,19 @@
-import { ChevronDown, ChevronRight, Plus, Search } from 'lucide-solid';
+import { Check, ChevronDown, ChevronRight, Plus, Search } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import {
   buildLocationTree,
   computeProgress,
+  countAssigneeBuckets,
+  filterEntriesByAssignee,
   groupByModule,
+  type AssigneeFilterState,
   type Item,
   type LocationTreeNode,
   type TripEntry,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import type { HouseholdUser } from '@/lib/pb-catalog';
+import { currentUser } from '@/lib/pocketbase';
 import { TripEntryRow } from './TripEntryRow';
 
 export type PackingViewMode = 'location' | 'module' | 'az';
@@ -17,15 +21,18 @@ export type PackingViewMode = 'location' | 'module' | 'az';
 export interface PackingTabProps {
   entries: TripEntry[];
   catalogItems: Item[];
+  members?: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
   onToggleDone: (entry: TripEntry) => void;
   onSkip: (entry: TripEntry, reason: string) => void;
   onRestore: (entry: TripEntry) => void;
+  onReassign?: (entry: TripEntry, assigneeId: string | null) => void;
   onAddLate: (payload: {
     item: string | null;
     name: string;
     qty: number;
     location_path: string[];
+    assignee?: string | null;
   }) => Promise<void>;
   onOpenOrderForm?: () => void;
 }
@@ -35,6 +42,10 @@ export function PackingTab(props: PackingTabProps) {
   const [search, setSearch] = createSignal('');
   const [showDone, setShowDone] = createSignal(true);
   const [showSkipped, setShowSkipped] = createSignal(false);
+  const [showMine, setShowMine] = createSignal(true);
+  const [showUnassigned, setShowUnassigned] = createSignal(true);
+  const [showOthers, setShowOthers] = createSignal(true);
+  const [otherMemberId, setOtherMemberId] = createSignal<string>('');
   const [collapsedKeys, setCollapsedKeys] = createSignal<Set<string>>(new Set());
 
   const [showAddLate, setShowAddLate] = createSignal(false);
@@ -42,14 +53,36 @@ export function PackingTab(props: PackingTabProps) {
   const [lateName, setLateName] = createSignal('');
   const [lateQty, setLateQty] = createSignal(1);
   const [lateLocationText, setLateLocationText] = createSignal('');
+  const [lateAssignee, setLateAssignee] = createSignal('');
   const [busy, setBusy] = createSignal(false);
 
+  const meId = () => currentUser()?.id ?? null;
+  const otherMembers = createMemo(() => {
+    const me = meId();
+    return (props.members ?? []).filter((m) => m.id !== me);
+  });
+
+  const assigneeFilter = createMemo<AssigneeFilterState>(() => ({
+    mine: showMine(),
+    unassigned: showUnassigned(),
+    others: showOthers(),
+    otherMemberId: otherMemberId() || null,
+  }));
+
+  const isAssigneeFiltered = createMemo(
+    () => !showMine() || !showUnassigned() || !showOthers() || Boolean(otherMemberId()),
+  );
+
   const packEntries = createMemo(() => props.entries.filter((e) => e.kind === 'pack'));
-  const overallProgress = createMemo(() => computeProgress(packEntries()));
+  const bucketCounts = createMemo(() => countAssigneeBuckets(packEntries(), meId()));
+  const assigneeMatchedEntries = createMemo(() =>
+    filterEntriesByAssignee(packEntries(), assigneeFilter(), meId()),
+  );
+  const activeProgress = createMemo(() => computeProgress(assigneeMatchedEntries()));
 
   const filteredEntries = createMemo(() => {
     const q = search().trim().toLowerCase();
-    return packEntries().filter((e) => {
+    return assigneeMatchedEntries().filter((e) => {
       if (!showDone() && e.state === 'done') return false;
       if (!showSkipped() && e.state === 'skipped') return false;
       if (!q) return true;
@@ -59,6 +92,13 @@ export function PackingTab(props: PackingTabProps) {
       return false;
     });
   });
+
+  const resetAssigneeFilters = () => {
+    setShowMine(true);
+    setShowUnassigned(true);
+    setShowOthers(true);
+    setOtherMemberId('');
+  };
 
   const locationTree = createMemo(() => buildLocationTree(filteredEntries()));
   const moduleGroups = createMemo(() => groupByModule(filteredEntries()));
@@ -80,6 +120,9 @@ export function PackingTab(props: PackingTabProps) {
     const found = props.catalogItems.find((i) => i.id === itemId);
     if (found) {
       setLateName(found.name);
+      if (found.default_assignee) {
+        setLateAssignee(found.default_assignee);
+      }
     }
   };
 
@@ -98,11 +141,13 @@ export function PackingTab(props: PackingTabProps) {
         name: trimmed,
         qty: Math.max(1, lateQty()),
         location_path: path,
+        assignee: lateAssignee() || null,
       });
       setLateCatalogId('');
       setLateName('');
       setLateQty(1);
       setLateLocationText('');
+      setLateAssignee('');
       setShowAddLate(false);
     } finally {
       setBusy(false);
@@ -138,10 +183,12 @@ export function PackingTab(props: PackingTabProps) {
                   <TripEntryRow
                     entry={entry}
                     usersById={props.usersById}
+                    members={props.members}
                     showSources
                     onToggleDone={props.onToggleDone}
                     onSkip={props.onSkip}
                     onRestore={props.onRestore}
+                    onReassign={props.onReassign}
                   />
                 )}
               </For>
@@ -184,14 +231,20 @@ export function PackingTab(props: PackingTabProps) {
         </div>
 
         <span class="pill pill-warm">
-          {overallProgress().done} / {overallProgress().total} packed
-          {overallProgress().skipped > 0 ? ` · ${overallProgress().skipped} skipped` : ''}
+          {activeProgress().done} / {activeProgress().total} packed
+          {activeProgress().skipped > 0 ? ` · ${activeProgress().skipped} skipped` : ''}
         </span>
 
         <button
           type="button"
           class="btn btn-primary btn-sm"
-          onClick={() => setShowAddLate((v) => !v)}
+          onClick={() => {
+            const next = !showAddLate();
+            if (next && showMine() && !showUnassigned() && !showOthers() && meId()) {
+              setLateAssignee(meId()!);
+            }
+            setShowAddLate(next);
+          }}
         >
           <Plus size={15} />
           Add Late Item
@@ -210,6 +263,71 @@ export function PackingTab(props: PackingTabProps) {
           />
         </div>
 
+        <div class="filter-group" role="group" aria-label="Filter by assignee">
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={showMine()}
+            class="chip"
+            classList={{ active: showMine() }}
+            onClick={() => setShowMine((v) => !v)}
+          >
+            <Show when={showMine()}>
+              <Check size={13} aria-hidden="true" />
+            </Show>
+            <span>Mine ({bucketCounts().mine})</span>
+          </button>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={showUnassigned()}
+            class="chip"
+            classList={{ active: showUnassigned() }}
+            onClick={() => setShowUnassigned((v) => !v)}
+          >
+            <Show when={showUnassigned()}>
+              <Check size={13} aria-hidden="true" />
+            </Show>
+            <span>Unassigned ({bucketCounts().unassigned})</span>
+          </button>
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={showOthers()}
+            class="chip"
+            classList={{ active: showOthers() }}
+            onClick={() => {
+              const next = !showOthers();
+              setShowOthers(next);
+              if (!next) setOtherMemberId('');
+            }}
+          >
+            <Show when={showOthers()}>
+              <Check size={13} aria-hidden="true" />
+            </Show>
+            <span>Others ({bucketCounts().others})</span>
+          </button>
+          <Show when={showOthers() && otherMembers().length > 1}>
+            <select
+              class="select-input compact-select"
+              aria-label="Filter others by member"
+              value={otherMemberId()}
+              onChange={(e) => setOtherMemberId(e.currentTarget.value)}
+            >
+              <option value="" selected={otherMemberId() === ''}>
+                All others
+              </option>
+              <For each={otherMembers()}>
+                {(m) => (
+                  <option value={m.id} selected={m.id === otherMemberId()}>
+                    {m.name}
+                  </option>
+                )}
+              </For>
+            </select>
+          </Show>
+        </div>
+
         <div class="filter-group">
           <button
             type="button"
@@ -225,7 +343,7 @@ export function PackingTab(props: PackingTabProps) {
             classList={{ active: showSkipped() }}
             onClick={() => setShowSkipped((v) => !v)}
           >
-            Show Skipped ({overallProgress().skipped})
+            Show Skipped ({activeProgress().skipped})
           </button>
         </div>
       </div>
@@ -280,6 +398,28 @@ export function PackingTab(props: PackingTabProps) {
                 onInput={(e) => setLateLocationText(e.currentTarget.value)}
               />
             </div>
+            <Show when={(props.members ?? []).length > 0}>
+              <div class="field">
+                <label for="late-assignee">Assignee (optional)</label>
+                <select
+                  id="late-assignee"
+                  class="select-input"
+                  value={lateAssignee()}
+                  onChange={(e) => setLateAssignee(e.currentTarget.value)}
+                >
+                  <option value="" selected={lateAssignee() === ''}>
+                    Unassigned (Shared)
+                  </option>
+                  <For each={props.members}>
+                    {(m) => (
+                      <option value={m.id} selected={m.id === lateAssignee()}>
+                        {m.name}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </div>
+            </Show>
           </div>
           <div class="editor-actions">
             <button type="button" class="btn btn-sm" onClick={() => setShowAddLate(false)}>
@@ -298,7 +438,18 @@ export function PackingTab(props: PackingTabProps) {
           <div class="card empty-state">
             <Show
               when={packEntries().length === 0}
-              fallback="No packing items match your current search/filter."
+              fallback={
+                <div>
+                  <p style={{ margin: '0 0 10px' }}>
+                    No packing items match your current search or assignee filter.
+                  </p>
+                  <Show when={isAssigneeFiltered()}>
+                    <button type="button" class="btn btn-sm" onClick={resetAssigneeFilters}>
+                      Reset Assignee Filters
+                    </button>
+                  </Show>
+                </div>
+              }
             >
               <div>
                 <p style={{ margin: '0 0 12px' }}>
@@ -343,10 +494,12 @@ export function PackingTab(props: PackingTabProps) {
                           <TripEntryRow
                             entry={entry}
                             usersById={props.usersById}
+                            members={props.members}
                             showLocationBreadcrumb
                             onToggleDone={props.onToggleDone}
                             onSkip={props.onSkip}
                             onRestore={props.onRestore}
+                            onReassign={props.onReassign}
                           />
                         )}
                       </For>
@@ -364,11 +517,13 @@ export function PackingTab(props: PackingTabProps) {
                   <TripEntryRow
                     entry={entry}
                     usersById={props.usersById}
+                    members={props.members}
                     showLocationBreadcrumb
                     showSources
                     onToggleDone={props.onToggleDone}
                     onSkip={props.onSkip}
                     onRestore={props.onRestore}
+                    onReassign={props.onReassign}
                   />
                 )}
               </For>

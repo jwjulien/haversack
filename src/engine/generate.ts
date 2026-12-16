@@ -162,7 +162,7 @@ export function generateTripEntries(
       qty,
       location_path: resolvedPaths.get(item.id) ?? [],
       sources,
-      assignee: null,
+      assignee: item.default_assignee ?? null,
       due: null,
     };
   });

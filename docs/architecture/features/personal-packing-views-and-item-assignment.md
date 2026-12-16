@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: b9e34b0f-533e-48ba-b07e-5459484a1cc9
 modified_by: jared
-modified_on: "2026-12-13T14:14:00-05:00"
+modified_on: "2026-12-15T16:05:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Personal Packing Views and Item Assignment
 uses_concepts:
   - 1d854d3d-1da7-4b01-99f4-21e180082571
@@ -38,9 +38,9 @@ Extends **Packing Lists** with **"My Stuff" assignee filtering** and **inline it
 
 ## Acceptance Criteria
 
-- [ ] Catalog `pack` Items support an optional `default_assignee` that populates `TripEntry.assignee` during list generation.
-- [ ] Packing List Views provide independently toggleable **Mine**, **Unassigned**, and **Others** assignee filters (all enabled by default, freely stackable) plus inline reassignment across **Location**, **Module**, and **A–Z** views.
-- [ ] Group progress counts update accurately for the active assignee filter, and ancestor containers in Location Tree view remain visible when wrapping matching items.
+- [x] Catalog `pack` Items support an optional `default_assignee` that populates `TripEntry.assignee` during list generation.
+- [x] Packing List Views provide independently toggleable **Mine**, **Unassigned**, and **Others** assignee filters (all enabled by default, freely stackable) plus inline reassignment across **Location**, **Module**, and **A–Z** views.
+- [x] Group progress counts update accurately for the active assignee filter, and ancestor containers in Location Tree view remain visible when wrapping matching items.
 
 ## Open Questions
 

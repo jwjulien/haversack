@@ -49,6 +49,7 @@ export interface TripListsTabProps {
     name: string;
     qty: number;
     location_path: string[];
+    assignee?: string | null;
   }) => Promise<void>;
   onAddLateTask: (payload: {
     name: string;
@@ -115,10 +116,12 @@ export function TripListsTab(props: TripListsTabProps) {
           <PackingTab
             entries={props.entries}
             catalogItems={props.catalog.items}
+            members={props.members}
             usersById={props.usersById}
             onToggleDone={props.onToggleDone}
             onSkip={props.onSkip}
             onRestore={props.onRestore}
+            onReassign={props.onReassign}
             onAddLate={props.onAddLatePack}
             onOpenOrderForm={() => props.onSelectSection('order')}
           />

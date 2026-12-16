@@ -829,6 +829,7 @@ export function TripDetailPage() {
       name: string;
       qty: number;
       location_path: string[];
+      assignee?: string | null;
     }) => {
       setActionError(null);
       try {
@@ -839,6 +840,7 @@ export function TripDetailPage() {
           kind: 'pack',
           qty: payload.qty,
           location_path: payload.location_path,
+          assignee: payload.assignee ?? null,
         });
         await refetch();
       } catch (err) {
