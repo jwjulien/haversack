@@ -253,4 +253,196 @@ describe('itinerary projections (by-day and by-base)', () => {
       expect(spanning.transits.map((t) => t.id)).toEqual(['tr_car']);
     }
   });
+
+  it('emits waypoint chapters, groups nearby unscheduled visits, and flags lodging coverage', () => {
+    const waypoints = [
+      {
+        id: 'wp1',
+        label: 'Finger Lakes, NY',
+        latitude: 42.444,
+        longitude: -76.5019,
+        approx_nights: 2,
+        notes: 'Gorges',
+      },
+      {
+        id: 'wp2',
+        label: 'Bar Harbor, ME',
+        latitude: 44.3876,
+        longitude: -68.2039,
+        approx_nights: 3,
+        notes: 'Acadia',
+      },
+    ];
+    const roadTripDests = new Map<string, Destination>([
+      [
+        'd_wg',
+        {
+          id: 'd_wg',
+          name: 'Watkins Glen State Park',
+          category: 'park',
+          stance: 'recommended',
+          tags: [],
+          recommended_by: '',
+          url: '',
+          address: '',
+          latitude: 42.376,
+          longitude: -76.872,
+          estimated_cost: null,
+          estimated_cost_currency: 'USD',
+          estimated_cost_unit: null,
+          attributes: {},
+          notes: '',
+        },
+      ],
+      [
+        'd_far',
+        {
+          id: 'd_far',
+          name: 'Faraway Place',
+          category: 'other',
+          stance: 'recommended',
+          tags: [],
+          recommended_by: '',
+          url: '',
+          address: '',
+          latitude: 30.0,
+          longitude: -90.0,
+          estimated_cost: null,
+          estimated_cost_currency: 'USD',
+          estimated_cost_unit: null,
+          attributes: {},
+          notes: '',
+        },
+      ],
+    ]);
+    const visits: Visit[] = [
+      {
+        id: 'v_wg',
+        trip: 't1',
+        destination: 'd_wg',
+        status: 'planned',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
+        id: 'v_far',
+        trip: 't1',
+        destination: 'd_far',
+        status: 'planned',
+        date: null,
+        time: null,
+        sort_order: 2,
+        verdict: null,
+        notes: '',
+      },
+    ];
+    const barHarborStay = makeLodging({
+      id: 'l_bh',
+      name: 'Bar Harbor Inn',
+      check_in: '2027-07-10',
+      check_out: '2027-07-13',
+      latitude: 44.39,
+      longitude: -68.202,
+    });
+
+    const byBase = buildItineraryByBase(
+      { start: null, end: null },
+      [barHarborStay],
+      [],
+      visits,
+      roadTripDests,
+      waypoints,
+    );
+
+    const wpChapters = byBase.chapters.filter(
+      (c): c is Extract<typeof c, { kind: 'waypoint' }> => c.kind === 'waypoint',
+    );
+    expect(wpChapters).toHaveLength(2);
+    expect(wpChapters[0].legMilesFromPrev).toBeNull();
+    expect(wpChapters[0].visits.map((v) => v.visit.id)).toEqual(['v_wg']);
+    expect(wpChapters[0].coveredByLodging).toBeNull();
+
+    expect(wpChapters[1].legMilesFromPrev).toBeGreaterThan(350);
+    expect(wpChapters[1].visits).toHaveLength(0);
+    expect(wpChapters[1].coveredByLodging?.id).toBe('l_bh');
+
+    const unassigned = byBase.chapters.find(
+      (c): c is Extract<typeof c, { kind: 'unassigned' }> => c.kind === 'unassigned',
+    );
+    expect(unassigned?.unscheduledVisits.map((v) => v.visit.id)).toEqual(['v_far']);
+  });
+
+  it('assigns an unscheduled visit to the closest waypoint when multiple are within 150 mi', () => {
+    const waypoints = [
+      {
+        id: 'wp_a',
+        label: 'Portland, ME',
+        latitude: 43.6591,
+        longitude: -70.2568,
+        approx_nights: 1,
+        notes: '',
+      },
+      {
+        id: 'wp_b',
+        label: 'Bar Harbor, ME',
+        latitude: 44.3876,
+        longitude: -68.2039,
+        approx_nights: 3,
+        notes: '',
+      },
+    ];
+    // Camden, ME (~75 mi from Portland, ~55 mi from Bar Harbor — both within 150 mi, Bar Harbor is closer)
+    const camdenDests = new Map<string, Destination>([
+      [
+        'd_camden',
+        {
+          id: 'd_camden',
+          name: 'Camden Hills State Park',
+          category: 'park',
+          stance: 'recommended',
+          tags: [],
+          recommended_by: '',
+          url: '',
+          address: '',
+          latitude: 44.225,
+          longitude: -69.048,
+          estimated_cost: null,
+          estimated_cost_currency: 'USD',
+          estimated_cost_unit: null,
+          attributes: {},
+          notes: '',
+        },
+      ],
+    ]);
+    const visits: Visit[] = [
+      {
+        id: 'v_camden',
+        trip: 't1',
+        destination: 'd_camden',
+        status: 'planned',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+    ];
+
+    const byBase = buildItineraryByBase(
+      { start: null, end: null },
+      [],
+      [],
+      visits,
+      camdenDests,
+      waypoints,
+    );
+    const wpChapters = byBase.chapters.filter(
+      (c): c is Extract<typeof c, { kind: 'waypoint' }> => c.kind === 'waypoint',
+    );
+    expect(wpChapters[0].visits).toHaveLength(0);
+    expect(wpChapters[1].visits.map((v) => v.visit.id)).toEqual(['v_camden']);
+  });
 });

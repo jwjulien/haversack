@@ -7,7 +7,7 @@ depends_on:
 horizon: next
 id: 385e4a78-3a76-49c6-84ef-b9f216ce681a
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-22T15:28:00-05:00"
 priority: medium
 status: completed
 title: Itinerary and Trip Map
@@ -37,7 +37,7 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 
 - Uses Leaflet with keyless OpenStreetMap tiles (plus dark-mode filter toggle and offline Cache Storage fallback for tiles pre-downloaded via a Trip's Offline Pack or passively viewed online) and per-day color-coded **home-base loops** anchored to explicit **Lodging** stays (respecting check-in time when set, defaulting to check-in first when unset) alongside a Day Filter bar (`All Days`, `Bases Only`, `Day 1..N`), plus distinct transfer legs for **Transit** records with resolvable coordinates.
 - Consolidates **Overview**, **Places & Visits**, **Lodging**, **Transit**, and **Journal** as 5 subtabs under a single top-level **Itinerary** tab (keeping the Trip workspace to 6 top-level tabs).
-- **Overview** renders the collapsible Trip Route Map alongside a chronological itinerary toggleable between **By Home Base** (default when stays exist, grouping visits into lodging chapters with transfers between them) and **By Day** (day-by-day schedule), surfacing inline gaps (uncovered/overlapping nights, missing inter-stay or arrival/return transit) with one-click actions that jump to the **Lodging** or **Transit** subtab prefilled.
+- **Overview** renders the collapsible **Itinerary & Route Map** card (including an inline **Add Waypoint** search bar and direct map pin-drop toggle) alongside a chronological itinerary toggleable between **By Home Base** (default when stays or sketched waypoints exist, rendering committed Lodging chapters alongside dashed **Route Sketch Waypoint** chapters that auto-group nearby unscheduled Visits, offer 1-click waypoint-anchored Discovery and Lodging promotion, and surface *"Covered by Lodging · Dismiss"* hints) and **By Day** (day-by-day schedule), surfacing inline gaps (uncovered/overlapping nights, missing inter-stay or arrival/return transit) with one-click actions that jump to the **Lodging** or **Transit** subtab prefilled.
 - Visits are single-day stops; multi-night overnight stays live on **Lodging** (which also supports sparse key-value `attributes`, inheriting from any linked Spot with kind-scoped key auto-suggestions).
 - Visits without coordinates on either the Spot or its Destination are listed in a small "Not mapped" notice rather than failing silently.
 - Updating Visit dates or order updates the Trip Map immediately.
@@ -50,6 +50,7 @@ Turns a Trip's **Visits** into a day-by-day **Itinerary** as plans solidify and 
 - [ ] Spots without their own coordinates fall back cleanly to their parent Destination's coordinates when mapped.
 - [ ] Explicit Lodging stays anchor home-base loops on the Trip Map and trigger planning warnings for uncovered or overlapping nights.
 - [ ] Multi-leg Transit journeys (including flights, ferries, drives, rental cars, and parking) check inter-stay and arrival/return continuity and link directly to Budget expenses.
+- [ ] Users can sketch lightweight trip-scoped Route Waypoints (via search or map click, with optional `~N nights` pacing), see them as a dashed route overlay on the Trip Route Map, and graduate any waypoint into a prefilled Lodging stay without polluting the global Places library.
 
 ## Open Questions
 

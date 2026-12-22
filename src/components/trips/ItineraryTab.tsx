@@ -25,6 +25,7 @@ import {
   type TripDocument,
   type TripEntry,
   type TripPhoto,
+  type TripWaypoint,
   type Visit,
   type VisitVote,
 } from '@/engine';
@@ -86,12 +87,14 @@ export interface ItineraryTabProps {
   ) => Promise<void>;
   onPromoteTransitToBudget: (transit: Transit) => Promise<void>;
   onOpenBudget: () => void;
+  onUpdateWaypoints?: (waypoints: TripWaypoint[]) => Promise<void>;
   onRefresh: () => Promise<void>;
 }
 
 export function ItineraryTab(props: ItineraryTabProps) {
   const [lodgingPrefill, setLodgingPrefill] = createSignal<LodgingPrefill | null>(null);
   const [transitPrefill, setTransitPrefill] = createSignal<TransitPrefill | null>(null);
+  const [discoverAnchorPrefill, setDiscoverAnchorPrefill] = createSignal<string | null>(null);
 
   const tripVisits = createMemo(() =>
     props.allVisits.filter((v) => v.trip === props.trip.id),
@@ -115,6 +118,11 @@ export function ItineraryTab(props: ItineraryTabProps) {
   const jumpToAddTransit = (prefill: TransitPrefill) => {
     setTransitPrefill(prefill);
     props.onSelectSection('transit');
+  };
+
+  const jumpToDiscoverAnchor = (anchorId: string) => {
+    setDiscoverAnchorPrefill(anchorId);
+    props.onSelectSection('places');
   };
 
   return (
@@ -217,6 +225,8 @@ export function ItineraryTab(props: ItineraryTabProps) {
             onAddLodging={jumpToAddLodging}
             onAddTransit={jumpToAddTransit}
             onOpenSection={(s) => props.onSelectSection(s)}
+            onOpenDiscoverAnchor={jumpToDiscoverAnchor}
+            onUpdateWaypoints={props.onUpdateWaypoints}
           />
         </Match>
 
@@ -242,6 +252,9 @@ export function ItineraryTab(props: ItineraryTabProps) {
             onDismissBookingReminder={props.onDismissBookingReminder}
             onPromoteVisitToBudget={props.onPromoteVisitToBudget}
             onOpenBudget={props.onOpenBudget}
+            onOpenOverview={() => props.onSelectSection('overview')}
+            discoverAnchorPrefill={discoverAnchorPrefill()}
+            onDiscoverAnchorPrefillConsumed={() => setDiscoverAnchorPrefill(null)}
             onRefresh={props.onRefresh}
           />
         </Match>

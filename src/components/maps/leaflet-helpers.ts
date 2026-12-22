@@ -177,6 +177,16 @@ export function createDiscoverPinIcon(
   });
 }
 
+export function createWaypointPinIcon(index: number): L.DivIcon {
+  return L.divIcon({
+    className: 'hs-pin-wrapper',
+    html: `<span class="hs-waypoint-pin">W${index}</span>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -15],
+  });
+}
+
 export interface GeocodingResult {
   latitude: number;
   longitude: number;

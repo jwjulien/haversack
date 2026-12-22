@@ -1,8 +1,10 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
+import { haversineDistanceMeters } from './geo-zones';
 import {
   computeLodgingNights,
   computeTripLogisticsCoverage,
   isSpanningMobilityTransit,
+  resolveLodgingCoordinates,
   sortLodgings,
   sortTransits,
   type InterStayTransitGap,
@@ -10,7 +12,8 @@ import {
   type Transit,
   type TripLogisticsCoverage,
 } from './logistics';
-import type { Destination, Visit } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
+import { computeWaypointRouteSummary, type TripWaypoint } from './waypoints';
 
 export type ItineraryEntry =
   | {
@@ -104,6 +107,15 @@ export type ItineraryBaseChapter =
       transits: Transit[];
       missing: boolean;
       fromLodging: Lodging | null;
+    }
+  | {
+      kind: 'waypoint';
+      waypoint: TripWaypoint;
+      index: number;
+      totalWaypoints: number;
+      legMilesFromPrev: number | null;
+      visits: Array<{ visit: Visit; destination: Destination | null }>;
+      coveredByLodging: Lodging | null;
     }
   | {
       kind: 'unassigned';
@@ -275,9 +287,15 @@ export function buildItineraryByDay(
   };
 }
 
+/** Max distance (meters) from a waypoint to auto-group an unscheduled Visit (~150 mi). */
+const WAYPOINT_VISIT_GROUP_RADIUS_M = 241_402;
+/** Max distance (meters) from a waypoint to detect an active Lodging covering that area (~50 mi). */
+const WAYPOINT_LODGING_COVER_RADIUS_M = 80_467;
+
 /**
  * Builds a Home-Base chaptered Itinerary projection:
- * Arrival Transit -> [Uncovered Gaps / Lodging Stays (with daily visits) / Inter-stay Transfers] -> Return Transit -> Unassigned.
+ * Arrival Transit -> [Uncovered Gaps / Lodging Stays (with daily visits) / Inter-stay Transfers]
+ * -> Return Transit -> Route Sketch Waypoint Chapters (with nearby unscheduled visits) -> Unassigned.
  */
 export function buildItineraryByBase(
   trip: { start: string | null; end: string | null },
@@ -285,6 +303,7 @@ export function buildItineraryByBase(
   transits: Transit[],
   visits: Visit[],
   destsById: Map<string, Destination>,
+  waypoints: readonly TripWaypoint[] = [],
 ): ItineraryByBaseProjection {
   const coverage = computeTripLogisticsCoverage(trip, lodgings, transits);
   const activeLodgings = sortLodgings(lodgings.filter((l) => l.status !== 'cancelled'));
@@ -462,6 +481,83 @@ export function buildItineraryByBase(
       missing: coverage.missingReturnTransit,
       fromLodging: lastLodging,
     });
+  }
+
+  // 3.5. Route Sketch Waypoint chapters (with nearby unscheduled Visits + covered-by-Lodging hint)
+  if (waypoints.length > 0) {
+    const wpSummary = computeWaypointRouteSummary(waypoints);
+    const visitsByWaypointIdx = new Map<
+      number,
+      Array<{ visit: Visit; destination: Destination | null }>
+    >();
+
+    // Group unscheduled mapped visits under their closest waypoint within 150 mi
+    for (const v of activeVisits) {
+      if (usedVisitIds.has(v.id) || v.date) continue;
+      const dest = destsById.get(v.destination) ?? null;
+      const coords = resolveVisitCoordinates(v, dest ?? undefined);
+      if (!coords) continue;
+
+      let bestIdx = -1;
+      let bestDist = WAYPOINT_VISIT_GROUP_RADIUS_M;
+      for (let wi = 0; wi < waypoints.length; wi++) {
+        const wp = waypoints[wi];
+        const dist = haversineDistanceMeters(
+          coords.latitude,
+          coords.longitude,
+          wp.latitude,
+          wp.longitude,
+        );
+        if (dist <= bestDist) {
+          bestDist = dist;
+          bestIdx = wi;
+        }
+      }
+
+      if (bestIdx >= 0) {
+        usedVisitIds.add(v.id);
+        const list = visitsByWaypointIdx.get(bestIdx) ?? [];
+        list.push({ visit: v, destination: dest });
+        visitsByWaypointIdx.set(bestIdx, list);
+      }
+    }
+
+    // Pre-resolve active lodging coordinates for covered-by-Lodging detection
+    const mappedLodgings = activeLodgings
+      .map((l) => ({ lodging: l, coords: resolveLodgingCoordinates(l, destsById) }))
+      .filter(
+        (entry): entry is { lodging: Lodging; coords: { latitude: number; longitude: number; source: 'lodging' | 'destination' } } =>
+          entry.coords !== null,
+      );
+
+    for (let wi = 0; wi < waypoints.length; wi++) {
+      const wp = waypoints[wi];
+      let coveredByLodging: Lodging | null = null;
+      let bestLodgingDist = WAYPOINT_LODGING_COVER_RADIUS_M;
+      for (const entry of mappedLodgings) {
+        const dist = haversineDistanceMeters(
+          wp.latitude,
+          wp.longitude,
+          entry.coords.latitude,
+          entry.coords.longitude,
+        );
+        if (dist <= bestLodgingDist) {
+          bestLodgingDist = dist;
+          coveredByLodging = entry.lodging;
+        }
+      }
+
+      const legBefore = wi > 0 ? (wpSummary.legs[wi - 1] ?? null) : null;
+      chapters.push({
+        kind: 'waypoint',
+        waypoint: wp,
+        index: wi,
+        totalWaypoints: waypoints.length,
+        legMilesFromPrev: legBefore ? legBefore.miles : null,
+        visits: visitsByWaypointIdx.get(wi) ?? [],
+        coveredByLodging,
+      });
+    }
   }
 
   // 4. Unassigned visits/transits

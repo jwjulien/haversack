@@ -11,8 +11,9 @@ import type {
   TripExchangeRates,
   TripListConfig,
   TripStatus,
+  TripWaypoint,
 } from '@/engine';
-import { DEFAULT_HOME_CURRENCY } from '@/engine';
+import { DEFAULT_HOME_CURRENCY, parseTripWaypoints } from '@/engine';
 import { activeHouseholdId, requireActiveHouseholdId } from './pb-households';
 import { currentUser, pb } from './pocketbase';
 
@@ -35,6 +36,7 @@ export interface TripRecord {
   exchange_rates: TripExchangeRates;
   notes: string;
   climate_cache?: TripClimateCache | null;
+  waypoints?: TripWaypoint[];
 }
 
 export interface TripSharingPatch {
@@ -56,6 +58,7 @@ export interface CreateTripPayload {
   home_currency?: string;
   exchange_rates?: TripExchangeRates;
   notes?: string;
+  waypoints?: TripWaypoint[];
 }
 
 export interface AddLateEntryPayload {
@@ -104,6 +107,7 @@ function mapTrip(rec: RecordModel): TripRecord {
     exchange_rates: parseExchangeRates(rec.exchange_rates),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
     climate_cache: parseClimateCache(rec.climate_cache),
+    waypoints: parseTripWaypoints(rec.waypoints),
   };
 }
 
@@ -340,8 +344,21 @@ export async function updateTrip(
   }
   if (patch.exchange_rates !== undefined) body.exchange_rates = patch.exchange_rates;
   if (patch.notes !== undefined) body.notes = patch.notes;
+  if (patch.waypoints !== undefined) body.waypoints = patch.waypoints;
 
   const rec = await pb.collection('trips').update(tripId, body);
+  return mapTrip(rec);
+}
+
+export async function updateTripWaypoints(
+  tripId: string,
+  waypoints: TripWaypoint[],
+): Promise<TripRecord> {
+  const rec = await pb.collection('trips').update(
+    tripId,
+    { waypoints },
+    { requestKey: null },
+  );
   return mapTrip(rec);
 }
 

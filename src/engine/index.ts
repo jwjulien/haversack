@@ -31,3 +31,4 @@ export * from './document-intake';
 export * from './voting';
 export * from './climate';
 export * from './discovery';
+export * from './waypoints';

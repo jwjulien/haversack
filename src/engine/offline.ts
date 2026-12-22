@@ -7,6 +7,7 @@ import type { Destination, Visit } from './places';
 import type { VisitVote } from './voting';
 import type { JournalEntry, TripPhoto } from './timeline';
 import type { AnswersMap, TripEntry, TripStatus } from './types';
+import type { TripWaypoint } from './waypoints';
 
 export interface OfflineTripSnapshot {
   id: string;
@@ -21,6 +22,7 @@ export interface OfflineTripSnapshot {
   exchange_rates: TripExchangeRates;
   notes: string;
   climate_cache?: TripClimateCache | null;
+  waypoints?: TripWaypoint[];
 }
 
 export interface OfflineHouseholdUser {

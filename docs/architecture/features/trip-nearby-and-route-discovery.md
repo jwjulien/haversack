@@ -8,7 +8,7 @@ depends_on:
 horizon: next
 id: 7d3a9c54-2e18-4f6b-b814-9e2c5a1d8073
 modified_by: jared
-modified_on: '2026-12-22T16:35:00Z'
+modified_on: '2026-12-22T17:22:00Z'
 priority: high
 status: completed
 title: Trip Nearby and Route Discovery
@@ -30,7 +30,7 @@ Bring location-aware place discovery directly into a Trip's planning and post-tr
 ## User Flows
 
 ### 1. Trip → Places & Visits → Nearby Suggestions
-1. Inside a Trip's **Places & Visits** tab, a collapsible **Discover Nearby** panel (plus an **"Open Discover Map"** view) automatically anchors to the trip's mapped **Lodging base(s)** (falling back to mapped Visits if no Lodging has coordinates yet).
+1. Inside a Trip's **Places & Visits** tab, a collapsible **Discover Nearby** panel (plus an **"Open Discover Map"** view) automatically anchors to the trip's mapped **Lodging base(s)**, mapped **Visits**, and lightweight **Route Sketch Waypoints** (`trip.waypoints`) so early-stage trips can discover along a sketched corridor before booking Lodging.
 2. The user can switch anchors (a specific Lodging stay, a specific Visit, or **Along the Route** in Phase 2) and adjust the search radius (e.g., `5 mi`, `15 mi`, `30 mi`).
 3. Results are organized into two clear buckets:
    - **Your Saved Places Nearby** (instant, 100% offline): Existing library Places within the radius that are not yet on this trip.
@@ -55,7 +55,7 @@ Bring location-aware place discovery directly into a Trip's planning and post-tr
 
 ## Behavior & Edge Cases
 
-- **No mapped anchors yet:** If a trip has no Lodging or Visit coordinates yet, the panel prompts the user to add coordinates to a Lodging stay or Visit, or jump to `Places → Discover` to explore freely.
+- **No mapped anchors yet:** If a trip has no Lodging, Visit, or Route Sketch Waypoint coordinates yet, the panel prompts the user to sketch a route in **Itinerary → Overview**, add coordinates to a Lodging stay or Visit, or jump to `Places → Discover` to explore freely.
 - **Respecting trip permissions:** View-only shared trip guests can browse Saved Nearby and Discover Nearby, and can save bookmarks to their own household's Places library, while **+ Add to Trip** requires edit permission on the trip.
 - **Phased rollout:**
   - **Phase 1:** Trip → Places & Visits **Discover Nearby** panel & map anchored to Lodging base(s) and Visits, Saved Places Nearby (offline) + External Nearby (Wikipedia/OSM), *"Haven't visited yet"* filter, status-aware CTAs (`+ Add to Trip` vs. `Bookmark for Later`), and Drop-a-Pin / Photo-Anchored Inspect.

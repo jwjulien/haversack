@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-solid';
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
@@ -108,6 +108,9 @@ export interface PlacesTabProps {
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onPromoteVisitToBudget: (visit: Visit, destination: Destination) => Promise<void>;
   onOpenBudget: () => void;
+  onOpenOverview?: () => void;
+  discoverAnchorPrefill?: string | null;
+  onDiscoverAnchorPrefillConsumed?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -144,6 +147,17 @@ export function PlacesTab(props: PlacesTabProps) {
   const [nearbyWarning, setNearbyWarning] = createSignal<string | null>(null);
   const [nearbyHasFetched, setNearbyHasFetched] = createSignal(false);
   const [nearbyActionId, setNearbyActionId] = createSignal<string | null>(null);
+
+  createEffect(() => {
+    const prefill = props.discoverAnchorPrefill;
+    if (prefill) {
+      setNearbyAnchorId(prefill);
+      setNearbyOpen(true);
+      setNearbyExternal([]);
+      setNearbyHasFetched(false);
+      props.onDiscoverAnchorPrefillConsumed?.();
+    }
+  });
 
   const isDoneTrip = () => props.trip.status === 'done';
 
@@ -470,10 +484,20 @@ export function PlacesTab(props: PlacesTabProps) {
   const ROUTE_ANCHOR_ID = '__route__';
   const tripDestIdSet = createMemo(() => new Set(tripVisits().map((v) => v.destination)));
   const discoveryAnchors = createMemo(() =>
-    resolveTripDiscoveryAnchors(props.lodgings ?? [], tripVisits(), props.destinations),
+    resolveTripDiscoveryAnchors(
+      props.lodgings ?? [],
+      tripVisits(),
+      props.destinations,
+      props.trip.waypoints ?? [],
+    ),
   );
   const routePolyline = createMemo(() =>
-    buildTripRoutePolyline(props.lodgings ?? [], tripVisits(), props.destinations),
+    buildTripRoutePolyline(
+      props.lodgings ?? [],
+      tripVisits(),
+      props.destinations,
+      props.trip.waypoints ?? [],
+    ),
   );
   const hasRouteCorridor = () => routePolyline().length >= 2;
   const isRouteMode = () => hasRouteCorridor() && nearbyAnchorId() === ROUTE_ANCHOR_ID;
@@ -1282,8 +1306,23 @@ export function PlacesTab(props: PlacesTabProps) {
             when={activeAnchor()}
             fallback={
               <p class="field-hint" style={{ margin: '10px 0 0' }}>
-                Add coordinates to a Lodging base or a Place on this trip to discover nearby
-                stops, or{' '}
+                <Show when={props.onOpenOverview}>
+                  {(openOverview) => (
+                    <>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-primary"
+                        style={{ 'margin-right': '8px' }}
+                        onClick={() => openOverview()()}
+                      >
+                        Sketch a Route first →
+                      </button>
+                      or add{' '}
+                    </>
+                  )}
+                </Show>
+                <Show when={!props.onOpenOverview}>Add </Show>
+                coordinates to a Lodging base or Place on this trip to discover nearby stops, or{' '}
                 <A href="/destinations?view=discover" class="inline-place-link">
                   explore on the global Discover Map
                 </A>

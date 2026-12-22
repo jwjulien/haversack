@@ -56,8 +56,12 @@ import {
 } from '@/lib/unsaved-guard';
 
 export interface LodgingPrefill {
+  name?: string;
   check_in?: string;
   check_out?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string;
 }
 
 export interface LodgingTabProps {
@@ -242,7 +246,7 @@ export function LodgingTab(props: LodgingTabProps) {
   const openNewLodging = (prefill?: LodgingPrefill) => {
     guardNavigation(() => {
       setEditingLodgingId(null);
-      setLName('');
+      setLName(prefill?.name ?? '');
       setLDest('');
       setLKind('hotel');
       setLStatus('planned');
@@ -253,17 +257,26 @@ export function LodgingTab(props: LodgingTabProps) {
       setLAddress('');
       setLConf('');
       setLUrl('');
-      setLCoords('');
+      const hasPrefillCoords =
+        typeof prefill?.latitude === 'number' &&
+        typeof prefill?.longitude === 'number' &&
+        Number.isFinite(prefill.latitude) &&
+        Number.isFinite(prefill.longitude);
+      setLCoords(
+        hasPrefillCoords
+          ? `${prefill!.latitude!.toFixed(5)}, ${prefill!.longitude!.toFixed(5)}`
+          : '',
+      );
       setLCost('');
       setLCurrency(homeCurrency());
       setLAttrs([]);
-      setLNotes('');
+      setLNotes(prefill?.notes ?? '');
       setLRequiresRes(false);
       setLLeadVal('');
       setLLeadUnit('months');
       setLOpenTime('');
       setLBookBy('');
-      setShowLodgingCoords(false);
+      setShowLodgingCoords(hasPrefillCoords);
       setError(null);
       setShowLodgingForm(true);
       lodgingDirty.captureBaseline();

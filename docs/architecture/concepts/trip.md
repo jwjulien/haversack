@@ -7,7 +7,7 @@ created_by: jared
 created_on: "2026-12-04T14:05:00-05:00"
 id: 5d40e491-1480-40c8-878a-07071727c1ab
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-22T12:22:00-05:00"
 status: completed
 title: Trip
 ---
@@ -34,6 +34,7 @@ A **Trip** is the central planning and historical record for a single vacation, 
 | `home_currency` | string | Optional ISO 4217 home currency code for the trip budget (defaults to `USD`) |
 | `exchange_rates` | JSON (`Record<string, number>`) | Optional per-trip fallback exchange rates (`1 foreign unit = X home currency`, e.g. `{ "GBP": 1.28 }`) |
 | `notes` | string | Freeform Markdown prose editable at any stage (brainstorming, logistics, recap) |
+| `waypoints` | JSON (`TripWaypoint[]`) | Optional ordered list of trip-scoped rough route waypoints (`id`, `label`, `latitude`, `longitude`, `approx_nights`, `notes`) used to sketch an itinerary before booking Lodging or saving Places |
 
 ## Behavior and Invariants
 
@@ -42,6 +43,7 @@ A **Trip** is the central planning and historical record for a single vacation, 
 - **`planning`** trips have committed dates (`start` and `end` set) and are actively being prepared (order form, packing list, punch list, itinerary).
 - Only users listed in `members` can read or modify the trip and its entries.
 - A trip's `answers` are preserved so the order form can be reopened and regenerated with a diff if plans change.
+- Trip `waypoints` are strictly trip-scoped rough anchors (never written to the global `destinations` library) that drive the Trip Route Map's dashed sketch overlay, Nearby/Along-the-Route Discovery, and fallback Annual Climate Guide targets, and can graduate to Lodging stays in one click.
 
 ## Examples
 

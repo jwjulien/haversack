@@ -8,6 +8,7 @@ import {
   type Visit,
   type VisitVerdict,
 } from './places';
+import type { TripWaypoint } from './waypoints';
 
 export type DiscoveryLens = 'notable' | 'outdoors' | 'culture';
 export type DiscoverySource = 'wikipedia' | 'osm' | 'nominatim' | 'wikivoyage';
@@ -48,7 +49,7 @@ export interface SavedPlaceNearby {
 
 export interface TripDiscoveryAnchor {
   id: string;
-  kind: 'lodging' | 'visit' | 'custom';
+  kind: 'lodging' | 'visit' | 'waypoint' | 'custom';
   label: string;
   latitude: number;
   longitude: number;
@@ -297,12 +298,14 @@ export function annotateDiscoveredPlaces(
 
 /**
  * Resolves selectable discovery anchor points for a Trip: mapped non-cancelled Lodging bases first,
- * followed by mapped Visits (using Visit pin overrides when present).
+ * followed by mapped Visits (using Visit pin overrides when present), and finally any trip-scoped
+ * Route Sketch Waypoints.
  */
 export function resolveTripDiscoveryAnchors(
   lodgings: readonly Lodging[],
   visits: readonly Visit[],
   destinations: readonly Destination[],
+  waypoints: readonly TripWaypoint[] = [],
 ): TripDiscoveryAnchor[] {
   const destsById = new Map(destinations.map((d) => [d.id, d]));
   const anchors: TripDiscoveryAnchor[] = [];
@@ -341,6 +344,20 @@ export function resolveTripDiscoveryAnchors(
       latitude: coords.latitude,
       longitude: coords.longitude,
       subtitle: v.date ? `Visit · ${v.date}` : 'Visit',
+    });
+  }
+
+  for (const wp of waypoints) {
+    pushUnique({
+      id: `waypoint:${wp.id}`,
+      kind: 'waypoint',
+      label: wp.label,
+      latitude: wp.latitude,
+      longitude: wp.longitude,
+      subtitle:
+        wp.approx_nights && wp.approx_nights > 0
+          ? `~${wp.approx_nights} night${wp.approx_nights === 1 ? '' : 's'} · Route Sketch`
+          : 'Route Sketch',
     });
   }
 
@@ -385,13 +402,15 @@ export function discoveredPlaceToDraft(
 
 /**
  * Builds an ordered route polyline ([lat, lng][]) from a trip's mapped Lodging bases
- * and Visits, ready for Along-the-Route corridor discovery (and directly replaceable
- * by a Valhalla road-following polyline later).
+ * and Visits, falling back to trip-scoped Route Sketch Waypoints when committed stops
+ * have fewer than 2 mapped vertices. Ready for Along-the-Route corridor discovery
+ * (and directly replaceable by a Valhalla road-following polyline later).
  */
 export function buildTripRoutePolyline(
   lodgings: readonly Lodging[],
   visits: readonly Visit[],
   destinations: readonly Destination[],
+  waypoints: readonly TripWaypoint[] = [],
 ): Array<[number, number]> {
   const destsById = new Map(destinations.map((d) => [d.id, d]));
 
@@ -438,6 +457,21 @@ export function buildTripRoutePolyline(
     }
     polyline.push([s.lat, s.lng]);
   }
+
+  if (polyline.length < 2 && waypoints.length >= 2) {
+    const wpPolyline: Array<[number, number]> = [];
+    for (const wp of waypoints) {
+      const prev = wpPolyline[wpPolyline.length - 1];
+      if (prev && haversineDistanceMeters(prev[0], prev[1], wp.latitude, wp.longitude) < 250) {
+        continue;
+      }
+      wpPolyline.push([wp.latitude, wp.longitude]);
+    }
+    if (wpPolyline.length >= 2) {
+      return wpPolyline;
+    }
+  }
+
   return polyline;
 }
 

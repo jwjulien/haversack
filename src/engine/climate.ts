@@ -1,12 +1,13 @@
 import type { Lodging } from './logistics';
 import { resolveVisitCoordinates, type Destination, type Visit } from './places';
+import type { TripWaypoint } from './waypoints';
 
 export type TemperatureUnit = 'F' | 'C';
 
 export interface ClimateBaseTarget {
   id: string;
   label: string;
-  kind: 'lodging' | 'destination';
+  kind: 'lodging' | 'destination' | 'waypoint';
   latitude: number;
   longitude: number;
   startDate: string | null;
@@ -43,7 +44,7 @@ export interface WindowClimateStat {
 export interface BaseClimateSummary {
   id: string;
   label: string;
-  kind: 'lodging' | 'destination';
+  kind: 'lodging' | 'destination' | 'waypoint';
   latitude: number;
   longitude: number;
   startDate: string | null;
@@ -162,6 +163,7 @@ export function computeArchiveYearRange(
  * Resolves mapped climate targets for a Trip:
  * 1. Active (non-cancelled) Lodgings with direct or inherited Place coordinates.
  * 2. Fallback to non-skipped Visits with direct override or inherited Place coordinates.
+ * 3. Fallback to trip-scoped Route Sketch Waypoints (sampled up to 5 evenly-spaced stops).
  * Deduplicates identical rounded `(lat, lng)` + date-window targets.
  */
 export function resolveClimateBaseTargets(
@@ -169,6 +171,7 @@ export function resolveClimateBaseTargets(
   lodgings: readonly Lodging[],
   visits: readonly Visit[],
   destinations: readonly Destination[],
+  waypoints: readonly TripWaypoint[] = [],
 ): ClimateBaseTarget[] {
   const destsById = new Map(destinations.map((d) => [d.id, d]));
 
@@ -213,6 +216,29 @@ export function resolveClimateBaseTargets(
         longitude: coords.longitude,
         startDate: visit.date ?? trip.start ?? null,
         endDate: visit.date ?? trip.end ?? trip.start ?? null,
+      });
+    }
+  }
+
+  if (rawTargets.length === 0 && waypoints.length > 0) {
+    const maxSampled = 5;
+    const sampled: TripWaypoint[] =
+      waypoints.length <= maxSampled
+        ? [...waypoints]
+        : Array.from({ length: maxSampled }, (_, idx) => {
+            const pick = Math.round((idx * (waypoints.length - 1)) / (maxSampled - 1));
+            return waypoints[pick];
+          });
+
+    for (const wp of sampled) {
+      rawTargets.push({
+        id: wp.id,
+        label: wp.label.trim() || 'Waypoint',
+        kind: 'waypoint',
+        latitude: wp.latitude,
+        longitude: wp.longitude,
+        startDate: trip.start ?? null,
+        endDate: trip.end ?? trip.start ?? null,
       });
     }
   }

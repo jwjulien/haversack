@@ -5,11 +5,13 @@ import type {
   Destination,
   MappedRouteStop,
   TripDayRoutesProjection,
+  TripWaypoint,
 } from '@/engine';
 import {
   createBasePinIcon,
   createRouteStopIcon,
   createTileLayer,
+  createWaypointPinIcon,
   escapeHtml,
   type MapTileStyle,
 } from './leaflet-helpers';
@@ -17,7 +19,12 @@ import {
 export interface TripRouteMapProps {
   routes: TripDayRoutesProjection;
   destinationsById: Map<string, Destination>;
+  waypoints?: TripWaypoint[];
+  pinDropMode?: boolean;
   onOpenDestination: (destinationId: string) => void;
+  onMapClickAddWaypoint?: (lat: number, lng: number) => void;
+  onMoveWaypointCoords?: (id: string, lat: number, lng: number) => void;
+  onConvertWaypointToLodging?: (wp: TripWaypoint) => void;
 }
 
 type DayFilter = 'all' | 'bases' | 'unscheduled' | `day:${string}`;
@@ -25,17 +32,25 @@ type DayFilter = 'all' | 'bases' | 'unscheduled' | `day:${string}`;
 export function TripRouteMap(props: TripRouteMapProps) {
   const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
   const [filter, setFilter] = createSignal<DayFilter>('all');
+  const [showWaypoints, setShowWaypoints] = createSignal(true);
 
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.TileLayer | null = null;
   let layerGroup: L.LayerGroup | null = null;
+  let hasFittedOnce = false;
+  let skipNextFitBounds = false;
 
-  const hasAnyMappedPoints = () =>
+  const waypoints = () => props.waypoints ?? [];
+
+  const hasCommittedMappedPoints = () =>
     props.routes.bases.length > 0 ||
     props.routes.transitLegs.length > 0 ||
     props.routes.days.some((d) => d.stops.length > 0 || d.polyline.length > 0) ||
     props.routes.undatedStops.length > 0;
+
+  const hasAnyMappedPoints = () =>
+    hasCommittedMappedPoints() || waypoints().length > 0 || Boolean(props.pinDropMode);
 
   const addBaseMarker = (
     group: L.LayerGroup,
@@ -190,17 +205,81 @@ export function TripRouteMap(props: TripRouteMapProps) {
       }
     }
 
+    // Route Sketch waypoints overlay (always shown when pinDropMode is on or showWaypoints is true)
+    const wps = waypoints();
+    if (wps.length > 0 && (showWaypoints() || props.pinDropMode)) {
+      const wpCoords: [number, number][] = [];
+      wps.forEach((wp, idx) => {
+        const pos: [number, number] = [wp.latitude, wp.longitude];
+        wpCoords.push(pos);
+        bounds.push(pos);
+        const isDraggable = Boolean(props.onMoveWaypointCoords);
+        const marker = L.marker(pos, {
+          icon: createWaypointPinIcon(idx + 1),
+          zIndexOffset: 150,
+          draggable: isDraggable,
+        });
+        if (isDraggable) {
+          marker.on('dragend', () => {
+            const ll = marker.getLatLng();
+            skipNextFitBounds = true;
+            props.onMoveWaypointCoords?.(
+              wp.id,
+              Number(ll.lat.toFixed(6)),
+              Number(ll.lng.toFixed(6)),
+            );
+          });
+        }
+        const nightsPart =
+          wp.approx_nights && wp.approx_nights > 0
+            ? ` · ~${wp.approx_nights} night${wp.approx_nights === 1 ? '' : 's'}`
+            : '';
+        const dragHint = isDraggable ? ' · Drag pin to move' : '';
+        const notesHtml = wp.notes
+          ? `<div class="hs-popup-meta">${escapeHtml(wp.notes)}</div>`
+          : '';
+        const convertBtnHtml = props.onConvertWaypointToLodging
+          ? `<button type="button" class="hs-popup-link" data-wp-lodging="${escapeHtml(wp.id)}">Turn into Lodging →</button>`
+          : '';
+        marker.bindPopup(`
+          <div class="hs-popup">
+            <div class="hs-popup-title">W${idx + 1} · ${escapeHtml(wp.label)}</div>
+            <div class="hs-popup-meta">Route Sketch${nightsPart}${dragHint}</div>
+            ${notesHtml}
+            ${convertBtnHtml}
+          </div>
+        `);
+        layerGroup!.addLayer(marker);
+      });
+
+      if (wpCoords.length > 1) {
+        L.polyline(wpCoords, {
+          color: '#d9a05b',
+          weight: 3,
+          opacity: 0.85,
+          dashArray: '8, 7',
+        }).addTo(layerGroup);
+      }
+    }
+
     map.addLayer(layerGroup);
 
-    if (bounds.length === 1) {
-      map.setView(bounds[0], 11);
-    } else if (bounds.length > 1) {
-      map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 14 });
+    // Avoid jarring pan/zoom while actively dropping or dragging pins on the map
+    if (skipNextFitBounds) {
+      skipNextFitBounds = false;
+    } else if (!props.pinDropMode || !hasFittedOnce) {
+      if (bounds.length === 1) {
+        map.setView(bounds[0], 10);
+        hasFittedOnce = true;
+      } else if (bounds.length > 1) {
+        map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 14 });
+        hasFittedOnce = true;
+      }
     }
   };
 
-  onMount(() => {
-    if (!mapEl) return;
+  const mountMap = () => {
+    if (!mapEl || map) return;
     map = L.map(mapEl, {
       center: [39.5, -96.5],
       zoom: 4,
@@ -208,29 +287,72 @@ export function TripRouteMap(props: TripRouteMapProps) {
 
     tileLayer = createTileLayer(tileStyle()).addTo(map);
 
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      if (!props.pinDropMode || !props.onMapClickAddWaypoint) return;
+      props.onMapClickAddWaypoint(e.latlng.lat, e.latlng.lng);
+    });
+
     const handlePopupClick = (e: MouseEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-dest]');
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        '[data-dest], [data-wp-lodging]',
+      );
       if (target?.dataset.dest) {
         props.onOpenDestination(target.dataset.dest);
+      } else if (target?.dataset.wpLodging && props.onConvertWaypointToLodging) {
+        const wp = waypoints().find((w) => w.id === target.dataset.wpLodging);
+        if (wp) props.onConvertWaypointToLodging(wp);
       }
     };
     mapEl.addEventListener('click', handlePopupClick);
+    (mapEl as HTMLDivElement & { _hsPopupHandler?: (e: MouseEvent) => void })._hsPopupHandler =
+      handlePopupClick;
 
     renderRoute();
     requestAnimationFrame(() => map?.invalidateSize());
+  };
 
-    onCleanup(() => {
-      mapEl?.removeEventListener('click', handlePopupClick);
-      map?.remove();
-      map = null;
-      layerGroup = null;
-      tileLayer = null;
-    });
+  const unmountMap = () => {
+    if (mapEl) {
+      const handler = (mapEl as HTMLDivElement & { _hsPopupHandler?: (e: MouseEvent) => void })
+        ._hsPopupHandler;
+      if (handler) {
+        mapEl.removeEventListener('click', handler);
+        delete (mapEl as HTMLDivElement & { _hsPopupHandler?: (e: MouseEvent) => void })
+          ._hsPopupHandler;
+      }
+    }
+    map?.remove();
+    map = null;
+    layerGroup = null;
+    tileLayer = null;
+    hasFittedOnce = false;
+  };
+
+  onMount(() => {
+    if (hasAnyMappedPoints()) {
+      mountMap();
+    }
+    onCleanup(unmountMap);
   });
 
   createEffect(() => {
+    const visible = hasAnyMappedPoints();
     props.routes;
+    props.waypoints;
+    props.pinDropMode;
+    showWaypoints();
     filter();
+    if (!visible) {
+      if (map) unmountMap();
+      return;
+    }
+    if (!map) {
+      queueMicrotask(() => {
+        mountMap();
+        renderRoute();
+      });
+      return;
+    }
     renderRoute();
   });
 
@@ -286,6 +408,18 @@ export function TripRouteMap(props: TripRouteMapProps) {
               Unscheduled ({props.routes.undatedStops.length})
             </button>
           </Show>
+          <Show when={waypoints().length > 0 && hasCommittedMappedPoints()}>
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: showWaypoints() }}
+              onClick={() => setShowWaypoints((v) => !v)}
+              title="Toggle rough route sketch overlay"
+            >
+              <span class="legend-dot" style={{ background: '#d9a05b' }} />
+              Route Sketch ({waypoints().length})
+            </button>
+          </Show>
         </div>
 
         <button
@@ -302,11 +436,16 @@ export function TripRouteMap(props: TripRouteMapProps) {
         when={hasAnyMappedPoints()}
         fallback={
           <div class="empty-state" style={{ padding: '16px' }}>
-            Add coordinates to your trip&apos;s Destinations or Spots to visualize the route map.
+            Add Route Sketch waypoints above, or add coordinates to your trip&apos;s Lodging or
+            Places to visualize the route map.
           </div>
         }
       >
-        <div ref={mapEl} class="map-canvas map-route-canvas" />
+        <div
+          ref={mapEl}
+          class="map-canvas map-route-canvas"
+          classList={{ 'map-pin-drop-active': Boolean(props.pinDropMode) }}
+        />
       </Show>
 
       <Show when={props.routes.unmappedVisits.length > 0}>

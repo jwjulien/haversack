@@ -6,15 +6,21 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Compass,
   Info,
   Layers,
   MapPin,
   Plus,
+  Trash2,
 } from 'lucide-solid';
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
+import {
+  WaypointAddBar,
+  WaypointChapterCard,
+} from '@/components/trips/ItineraryWaypoints';
 import { TripClimateCard } from '@/components/trips/TripClimateCard';
 import { LODGING_KIND_LABELS, type LodgingPrefill } from '@/components/trips/LodgingTab';
 import {
@@ -27,16 +33,21 @@ import {
   buildItineraryByDay,
   buildTripDayRoutes,
   computeBookingReminderSuggestions,
+  computeWaypointRouteSummary,
+  createTripWaypoint,
   destinationHref,
   getUrgentBookingReminders,
+  reorderTripWaypoints,
   type BookingReminderSuggestion,
   type Destination,
   type Lodging,
   type Transit,
   type TripClimateCache,
   type TripEntry,
+  type TripWaypoint,
   type Visit,
 } from '@/engine';
+import { confirmDialog } from '@/lib/confirm-dialog';
 import type { TripRecord } from '@/lib/pb-trips';
 
 export interface ItineraryOverviewTabProps {
@@ -60,6 +71,8 @@ export interface ItineraryOverviewTabProps {
   onAddLodging: (prefill: LodgingPrefill) => void;
   onAddTransit: (prefill: TransitPrefill) => void;
   onOpenSection: (section: 'places' | 'lodging' | 'transit' | 'journal') => void;
+  onOpenDiscoverAnchor?: (anchorId: string) => void;
+  onUpdateWaypoints?: (waypoints: TripWaypoint[]) => Promise<void>;
 }
 
 type OverviewGrouping = 'base' | 'day';
@@ -68,6 +81,104 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
   const navigate = useNavigate();
   const [userGrouping, setUserGrouping] = createSignal<OverviewGrouping | null>(null);
   const [showMap, setShowMap] = createSignal(true);
+  const [pinDropMode, setPinDropMode] = createSignal(false);
+  const [wpBusy, setWpBusy] = createSignal(false);
+  const [wpError, setWpError] = createSignal<string | null>(null);
+
+  const waypoints = () => props.trip.waypoints ?? [];
+  const waypointSummary = createMemo(() => computeWaypointRouteSummary(waypoints()));
+  const canEditTrip = () => props.canEdit !== false && Boolean(props.onUpdateWaypoints);
+
+  const saveWaypoints = async (next: TripWaypoint[]) => {
+    if (!props.onUpdateWaypoints) return;
+    setWpError(null);
+    setWpBusy(true);
+    try {
+      await props.onUpdateWaypoints(next);
+    } catch (err) {
+      setWpError(err instanceof Error ? err.message : 'Failed to save route waypoints.');
+    } finally {
+      setWpBusy(false);
+    }
+  };
+
+  const handleTogglePinDropMode = (active: boolean) => {
+    setPinDropMode(active);
+    if (active) setShowMap(true);
+  };
+
+  const handleAddWaypoint = async (wp: TripWaypoint) => {
+    await saveWaypoints([...waypoints(), wp]);
+  };
+
+  const handleMapClickAddWaypoint = (lat: number, lng: number) => {
+    const current = waypoints();
+    const wp = createTripWaypoint({
+      label: `Waypoint ${current.length + 1}`,
+      latitude: lat,
+      longitude: lng,
+      approx_nights: null,
+      notes: '',
+    });
+    void saveWaypoints([...current, wp]);
+  };
+
+  const handlePatchWaypoint = async (
+    id: string,
+    patch: Partial<Pick<TripWaypoint, 'label' | 'approx_nights' | 'notes'>>,
+  ) => {
+    const next = waypoints().map((w) => (w.id === id ? { ...w, ...patch } : w));
+    await saveWaypoints(next);
+  };
+
+  const handleMoveWaypointCoords = (id: string, lat: number, lng: number) => {
+    const next = waypoints().map((w) =>
+      w.id === id ? { ...w, latitude: lat, longitude: lng } : w,
+    );
+    void saveWaypoints(next);
+  };
+
+  const handleMoveWaypoint = async (index: number, delta: -1 | 1) => {
+    const next = reorderTripWaypoints(waypoints(), index, index + delta);
+    await saveWaypoints(next);
+  };
+
+  const handleRemoveWaypoint = async (id: string) => {
+    const next = waypoints().filter((w) => w.id !== id);
+    await saveWaypoints(next);
+  };
+
+  const handleClearWaypoints = async () => {
+    const ok = await confirmDialog({
+      title: 'Clear route sketch?',
+      message:
+        'Remove all rough waypoints from this trip? Your saved Places, Visits, and Lodging stays will not be affected.',
+      confirmLabel: 'Clear sketch',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setPinDropMode(false);
+    await saveWaypoints([]);
+  };
+
+  const handleConvertWaypointToLodging = (wp: TripWaypoint) => {
+    setPinDropMode(false);
+    props.onAddLodging({
+      name: wp.label,
+      latitude: wp.latitude,
+      longitude: wp.longitude,
+      notes: wp.notes || (wp.approx_nights ? `~${wp.approx_nights} nights` : ''),
+    });
+  };
+
+  const handleDiscoverNearWaypoint = (wp: TripWaypoint) => {
+    setPinDropMode(false);
+    if (props.onOpenDiscoverAnchor) {
+      props.onOpenDiscoverAnchor(`waypoint:${wp.id}`);
+    } else {
+      props.onOpenSection('places');
+    }
+  };
 
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
 
@@ -98,9 +209,9 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
     () => props.lodgings.filter((l) => l.status !== 'cancelled').length,
   );
 
-  // Default to By Home Base when lodgings exist, otherwise By Day
+  // Default to By Home Base when lodgings or sketched waypoints exist, otherwise By Day
   const grouping = createMemo<OverviewGrouping>(
-    () => userGrouping() ?? (activeLodgingCount() > 0 ? 'base' : 'day'),
+    () => userGrouping() ?? (activeLodgingCount() > 0 || waypoints().length > 0 ? 'base' : 'day'),
   );
 
   const byBase = createMemo(() =>
@@ -110,6 +221,7 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
       props.transits,
       props.visits,
       destsById(),
+      waypoints(),
     ),
   );
 
@@ -136,7 +248,11 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
 
   const hasMapData = createMemo(
     () =>
-      props.visits.length > 0 || props.lodgings.length > 0 || props.transits.length > 0,
+      props.visits.length > 0 ||
+      props.lodgings.length > 0 ||
+      props.transits.length > 0 ||
+      waypoints().length > 0 ||
+      pinDropMode(),
   );
 
   const renderTransitRow = (t: Transit) => (
@@ -289,30 +405,94 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
         </div>
       </div>
 
-      {/* Collapsible Route Map */}
-      <Show when={hasMapData()}>
+      {/* Collapsible Itinerary & Route Map (with integrated Route Sketch controls) */}
+      <Show when={hasMapData() || canEditTrip()}>
         <div class="card editor-card">
-          <button
-            type="button"
-            class="toolbar budget-collapse-btn"
-            aria-expanded={showMap()}
-            onClick={() => setShowMap((v) => !v)}
-          >
-            <span
-              class="card-title"
-              style={{ margin: 0, display: 'inline-flex', 'align-items': 'center', gap: '6px' }}
+          <div class="toolbar" style={{ 'margin-bottom': showMap() ? '8px' : '0' }}>
+            <button
+              type="button"
+              class="budget-collapse-btn"
+              style={{ width: 'auto', padding: 0 }}
+              aria-expanded={showMap()}
+              onClick={() => setShowMap((v) => !v)}
             >
-              <Show when={showMap()} fallback={<ChevronRight size={16} />}>
-                <ChevronDown size={16} />
-              </Show>
-              Itinerary &amp; Route Map
-            </span>
-          </button>
+              <span
+                class="card-title"
+                style={{ margin: 0, display: 'inline-flex', 'align-items': 'center', gap: '6px' }}
+              >
+                <Show when={showMap()} fallback={<ChevronRight size={16} />}>
+                  <ChevronDown size={16} />
+                </Show>
+                Itinerary &amp; Route Map
+              </span>
+            </button>
+
+            <Show when={waypointSummary().count > 0}>
+              <div class="chip-list">
+                <span class="pill">
+                  {waypointSummary().count} sketch stop
+                  {waypointSummary().count === 1 ? '' : 's'}
+                </span>
+                <Show when={waypointSummary().hasNightEstimates}>
+                  <span class="pill pill-accent">
+                    ~{waypointSummary().totalNights}n
+                  </span>
+                </Show>
+                <Show when={waypointSummary().totalMiles > 0}>
+                  <span class="pill">
+                    ~{waypointSummary().totalMiles.toLocaleString()} mi
+                  </span>
+                </Show>
+                <Show when={waypointSummary().count >= 2 && props.onOpenDiscoverAnchor}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => props.onOpenDiscoverAnchor!('__route__')}
+                  >
+                    <Compass size={13} />
+                    Discover Along Route
+                  </button>
+                </Show>
+                <Show when={canEditTrip()}>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={wpBusy()}
+                    onClick={() => void handleClearWaypoints()}
+                  >
+                    <Trash2 size={13} />
+                    Clear sketch
+                  </button>
+                </Show>
+              </div>
+            </Show>
+          </div>
+
           <Show when={showMap()}>
+            <Show when={canEditTrip()}>
+              <WaypointAddBar
+                isOnline={props.isOnline}
+                pinDropMode={pinDropMode()}
+                onTogglePinDropMode={handleTogglePinDropMode}
+                onAddWaypoint={handleAddWaypoint}
+              />
+            </Show>
+
+            <Show when={wpError()}>
+              {(msg) => <div class="alert-error">{msg()}</div>}
+            </Show>
+
             <TripRouteMap
               routes={dayRoutesProjection()}
               destinationsById={destsById()}
+              waypoints={waypoints()}
+              pinDropMode={pinDropMode()}
               onOpenDestination={(destId) => navigate(destinationHref(destId))}
+              onMapClickAddWaypoint={canEditTrip() ? handleMapClickAddWaypoint : undefined}
+              onMoveWaypointCoords={canEditTrip() ? handleMoveWaypointCoords : undefined}
+              onConvertWaypointToLodging={
+                canEditTrip() ? handleConvertWaypointToLodging : undefined
+              }
             />
           </Show>
         </div>
@@ -655,6 +835,29 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                       })()}
                     </Match>
 
+                    <Match when={chapter.kind === 'waypoint'}>
+                      {(() => {
+                        const c = chapter as Extract<typeof chapter, { kind: 'waypoint' }>;
+                        return (
+                          <WaypointChapterCard
+                            waypoint={c.waypoint}
+                            index={c.index}
+                            totalWaypoints={c.totalWaypoints}
+                            legMilesFromPrev={c.legMilesFromPrev}
+                            visits={c.visits}
+                            coveredByLodging={c.coveredByLodging}
+                            canEdit={canEditTrip()}
+                            busy={wpBusy()}
+                            onPatchWaypoint={handlePatchWaypoint}
+                            onMove={handleMoveWaypoint}
+                            onRemove={handleRemoveWaypoint}
+                            onDiscoverNear={handleDiscoverNearWaypoint}
+                            onConvertToLodging={handleConvertWaypointToLodging}
+                          />
+                        );
+                      })()}
+                    </Match>
+
                     <Match when={chapter.kind === 'unassigned'}>
                       {(() => {
                         const c = chapter as Extract<typeof chapter, { kind: 'unassigned' }>;
@@ -703,7 +906,21 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
             }
             fallback={
               <div class="card empty-state">
-                Set trip dates or add Lodging, Transit, or Visits to view your day-by-day itinerary.
+                <Show
+                  when={waypoints().length > 0}
+                  fallback="Set trip dates or add Lodging, Transit, or Visits to view your day-by-day itinerary."
+                >
+                  This trip has {waypoints().length} sketched route stop
+                  {waypoints().length === 1 ? '' : 's'} without dates yet.{' '}
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    style={{ 'margin-left': '6px' }}
+                    onClick={() => setUserGrouping('base')}
+                  >
+                    View Route Stops (By Home Base)
+                  </button>
+                </Show>
               </div>
             }
           >

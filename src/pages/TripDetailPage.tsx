@@ -118,6 +118,7 @@ import {
   updateTrip,
   updateTripClimateCache,
   updateTripEntry,
+  updateTripWaypoints,
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 import { fetchTripHistoricalClimate, readCachedTripClimate } from '@/lib/weather';
@@ -482,6 +483,7 @@ export function TripDetailPage() {
         loaded.lodgings,
         tripVisits,
         loaded.destinations,
+        loaded.trip.waypoints ?? [],
       );
     });
 
@@ -1471,6 +1473,10 @@ export function TripDetailPage() {
                     onAddLodgingBalanceToBudget={handleAddLodgingBalanceToBudget}
                     onPromoteTransitToBudget={handlePromoteTransitToBudget}
                     onOpenBudget={() => setActiveTab('budget')}
+                    onUpdateWaypoints={async (nextWaypoints) => {
+                      const updated = await updateTripWaypoints(loaded().trip.id, nextWaypoints);
+                      mutate((prev) => (prev ? { ...prev, trip: { ...prev.trip, waypoints: updated.waypoints } } : prev));
+                    }}
                     onOpenAiImport={aiConfigured() && isOnline() && canEdit() ? openAiImport : undefined}
                     onRefresh={async () => {
                       if (isOnline()) await refetch();
