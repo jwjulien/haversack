@@ -100,6 +100,72 @@ This repository follows a documents-first workflow (see [`AGENTS.md`](AGENTS.md)
 
 ---
 
+## Page Hierarchy
+
+```text
+Haversack (/)
+├── Trips (/trips)                         — Trip list, Active Trip Hero, Import Travel Doc (AI)
+│   └── Trip Detail (/trips/:id)
+│       ├── Today Mode (?view=today)       — Active-trip dashboard, forecast, Quick Capture, Daily Recap
+│       ├── Itinerary (default tab)
+│       │   ├── Overview                   — Interactive Route Map, Multi-Day Mobility, By Home Base / By Day
+│       │   ├── Places & Visits            — Scheduled & candidate Spots, verdicts, notes
+│       │   ├── Lodging                    — Overnight stays, coverage checks, Import Confirmation (AI)
+│       │   ├── Transit                    — Flights, rental cars, ferries, parking, Import Confirmation (AI)
+│       │   └── Journal                    — Chronological trip timeline, journal entries, photos
+│       ├── Documents                      — Confirmation vault, Emergency Vault, Import Confirmation (AI)
+│       ├── Budget                         — Categories, expenses, multi-currency, receipts
+│       ├── Lists
+│       │   ├── Packing List               — By Location / By Module / A–Z, Mine / Unassigned / Others filters
+│       │   ├── Punch List                 — Overdue / Before Departure / After Return / Unscheduled, booking reminders
+│       │   └── Order Form                 — Trip answers & Regenerate with Diff
+│       └── Review                         — Post-trip review & promote changes to template
+│
+├── Places (/destinations)                 — Destinations library & interactive map
+│   └── Destination Detail (/destinations/:id)
+│       ├── Map & Geo-Zone                 — Destination pin, radius, Spot pins
+│       └── Spots                          — Reusable spots & prior visit history
+│
+├── Gallery (/gallery)                     — Global trip photo library
+│   ├── By Trip
+│   ├── By Date
+│   └── Photo Map                          — Interactive map of geo-tagged & linked photos
+│
+├── Lists (/lists)                         — Reusable packing & task templates
+│   ├── Catalog (/lists/catalog)
+│   │   ├── Items                          — Pack items, containers, default assignees, per-setup locations
+│   │   ├── Tasks                          — Punch-list task templates, due offsets, default assignees
+│   │   ├── Locations                      — Nested storage location hierarchy
+│   │   └── Setups                         — Travel setups (e.g. Trailer, Tent, Fly)
+│   ├── Modules (/lists/modules)           — Reusable bundles of Items & Tasks
+│   └── Rules & Order Form (/lists/rules)
+│       ├── Rules                          — Conditional rules (module/item inclusion, setup, qty overrides)
+│       └── Order Form Questions           — Dynamic trip questionnaire & suggestion rules
+│
+├── Change Sets (/changes)                 — Review, edit, apply, or discard proposed changes
+│   ├── Pending
+│   ├── Applied
+│   ├── Discarded
+│   └── All
+│
+├── Settings (/settings)
+│   ├── Households                         — Household switcher, members, Home Base coordinates
+│   ├── Emergency & Medical Profiles       — Person/Pet medical cards & revocable share links
+│   ├── Account & Backend                  — Signed-in user & PocketBase Admin UI link
+│   └── Import Legacy Places               — One-time JSON + photo folder importer
+│
+├── Global Overlays (all authenticated pages)
+│   ├── AI Planning Assistant (FAB)        — Chat, Sessions, and per-user BYOK Gemini Settings
+│   ├── Change Set Review Drawer           — Inline review/apply after AI document intake
+│   └── Offline Banner & Outbox            — Queued offline writes & sync status
+│
+└── Public / Auth Routes
+    ├── Login (/login)
+    └── Emergency Share (/emergency-share/:token)  — Unauthenticated caregiver/boarder card
+```
+
+---
+
 ## Repository Layout
 
 - `docs/architecture/` — Spec-driven architecture documentation (Schemor tables & schemas)
