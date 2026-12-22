@@ -2,6 +2,7 @@ import { A, useNavigate, useSearchParams } from '@solidjs/router';
 import {
   AlertTriangle,
   ChevronRight,
+  Compass,
   List,
   Map as MapIcon,
   MapPin,
@@ -12,6 +13,8 @@ import {
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationsMap } from '@/components/maps/DestinationsMap';
+import { DiscoverMapWorkspace } from '@/components/places/DiscoverMapWorkspace';
+import { PlaceLookupBar } from '@/components/places/PlaceLookupBar';
 import {
   PLACE_RADIUS_PRESETS_M,
   buildDestinationMapPins,
@@ -24,6 +27,7 @@ import {
   sortDestinations,
   stripMarkdown,
   type DestinationSortMode,
+  type DiscoveredPlaceDraft,
   type PlaceCategory,
   type PlaceStance,
 } from '@/engine';
@@ -106,10 +110,31 @@ export function DestinationsPage() {
     onCleanup(unsub);
   });
 
-  const viewMode = () => (searchParams.view === 'map' ? 'map' : 'list');
-  const setViewMode = (mode: 'list' | 'map') => {
-    setSearchParams({ view: mode === 'map' ? 'map' : undefined });
+  const viewMode = (): 'list' | 'map' | 'discover' => {
+    if (searchParams.view === 'discover' || searchParams.tab === 'discover') return 'discover';
+    if (searchParams.view === 'map') return 'map';
+    return 'list';
   };
+  const setViewMode = (mode: 'list' | 'map' | 'discover') => {
+    setSearchParams({
+      view: mode === 'list' ? undefined : mode,
+      tab: undefined,
+    });
+  };
+
+  const discoverInitialCenter = createMemo(() => {
+    const lat = Number(searchParams.lat);
+    const lng = Number(searchParams.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && searchParams.lat && searchParams.lng) {
+      return { latitude: lat, longitude: lng };
+    }
+    return null;
+  });
+
+  const discoverInitialRadiusM = createMemo(() => {
+    const r = Number(searchParams.radius);
+    return Number.isFinite(r) && r > 0 ? r : null;
+  });
 
   const sortMode = (): DestinationSortMode => {
     if (searchParams.sort === 'last_visited' || searchParams.sort === 'first_visited') {
@@ -193,18 +218,30 @@ export function DestinationsPage() {
     destDirty.clearBaseline();
   };
 
-  const openCreateDest = () => {
+  const applyLookupDraft = (draft: DiscoveredPlaceDraft) => {
+    setDestName(draft.name);
+    setDestCategory(draft.category);
+    setDestTagsText(draft.tags.join(', '));
+    setDestAddress(draft.address);
+    setDestUrl(draft.url);
+    setDestCoordsText(`${draft.latitude.toFixed(5)}, ${draft.longitude.toFixed(5)}`);
+    setDestNotes(draft.notes);
+  };
+
+  const openCreateDest = (prefill?: DiscoveredPlaceDraft) => {
     guardNavigation(() => {
-      setDestName('');
-      setDestCategory('activity');
+      setDestName(prefill?.name ?? '');
+      setDestCategory(prefill?.category ?? 'activity');
       setDestStance('recommended');
-      setDestTagsText('');
-      setDestAddress('');
-      setDestUrl('');
+      setDestTagsText(prefill ? prefill.tags.join(', ') : '');
+      setDestAddress(prefill?.address ?? '');
+      setDestUrl(prefill?.url ?? '');
       setDestRecommendedBy('');
-      setDestCoordsText('');
+      setDestCoordsText(
+        prefill ? `${prefill.latitude.toFixed(5)}, ${prefill.longitude.toFixed(5)}` : '',
+      );
       setDestRadiusM(null);
-      setDestNotes('');
+      setDestNotes(prefill?.notes ?? '');
       setError(null);
       setShowDestForm(true);
       destDirty.captureBaseline();
@@ -280,26 +317,6 @@ export function DestinationsPage() {
           </p>
         </div>
         <div class="header-actions">
-          <div class="filter-group" role="group" aria-label="Places view mode">
-            <button
-              type="button"
-              class="chip"
-              classList={{ active: viewMode() === 'list' }}
-              onClick={() => setViewMode('list')}
-            >
-              <List size={14} aria-hidden="true" style={{ 'margin-right': '4px' }} />
-              List
-            </button>
-            <button
-              type="button"
-              class="chip"
-              classList={{ active: viewMode() === 'map' }}
-              onClick={() => setViewMode('map')}
-            >
-              <MapIcon size={14} aria-hidden="true" style={{ 'margin-right': '4px' }} />
-              Map
-            </button>
-          </div>
           <button
             type="button"
             class="btn btn-sm"
@@ -320,6 +337,43 @@ export function DestinationsPage() {
         </div>
       </header>
 
+      <div class="tabs" role="tablist" aria-label="Places views" style={{ 'margin-bottom': '16px' }}>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          aria-selected={viewMode() === 'list'}
+          classList={{ active: viewMode() === 'list' }}
+          onClick={() => setViewMode('list')}
+        >
+          <List size={15} aria-hidden="true" />
+          <span>List</span>
+          <span class="tab-count">{data()?.destinations.length ?? 0}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          aria-selected={viewMode() === 'map'}
+          classList={{ active: viewMode() === 'map' }}
+          onClick={() => setViewMode('map')}
+        >
+          <MapIcon size={15} aria-hidden="true" />
+          <span>Map</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          aria-selected={viewMode() === 'discover'}
+          classList={{ active: viewMode() === 'discover' }}
+          onClick={() => setViewMode('discover')}
+        >
+          <Compass size={15} aria-hidden="true" />
+          <span>Discover</span>
+        </button>
+      </div>
+
       <Show when={error()}>
         {(msg) => (
           <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
@@ -338,6 +392,14 @@ export function DestinationsPage() {
           }}
         >
           <h3 class="card-title">New Place</h3>
+          <PlaceLookupBar
+            existingDestinations={data()?.destinations ?? []}
+            onPrefill={applyLookupDraft}
+            onSelectExisting={(existing) => {
+              closeDestForm();
+              navigate(`/destinations/${existing.id}`);
+            }}
+          />
           <div class="editor-grid">
             <div class="field">
               <label for="new-place-name">Name</label>
@@ -473,7 +535,10 @@ export function DestinationsPage() {
         </form>
       </Show>
 
-      <div class="card editor-card">
+      <Show
+        when={viewMode() === 'discover'}
+        fallback={
+          <div class="card editor-card">
         <div class="toolbar">
           <div class="search-wrap">
             <Search size={15} aria-hidden="true" />
@@ -655,6 +720,22 @@ export function DestinationsPage() {
           </Show>
         </Show>
       </div>
+        }
+      >
+        <DiscoverMapWorkspace
+          mode="global"
+          destinations={data()?.destinations ?? []}
+          allVisits={data()?.visits ?? []}
+          trips={data()?.trips ?? []}
+          initialCenter={discoverInitialCenter()}
+          initialRadiusM={discoverInitialRadiusM()}
+          autoSearchOnMount={Boolean(discoverInitialCenter())}
+          onCustomizeDraft={(draft) => openCreateDest(draft)}
+          onChanged={async () => {
+            await refetch();
+          }}
+        />
+      </Show>
     </section>
   );
 }

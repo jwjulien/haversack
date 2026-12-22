@@ -162,6 +162,21 @@ export function createPickerPinIcon(): L.DivIcon {
   });
 }
 
+export function createDiscoverPinIcon(
+  lens: 'notable' | 'outdoors' | 'culture',
+  selected = false,
+): L.DivIcon {
+  const cls = `hs-discover-pin hs-discover-pin-${lens}${selected ? ' is-selected' : ''}`;
+  const size = selected ? 26 : 20;
+  return L.divIcon({
+    className: 'hs-pin-wrapper',
+    html: `<span class="${cls}"></span>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2 + 2)],
+  });
+}
+
 export interface GeocodingResult {
   latitude: number;
   longitude: number;

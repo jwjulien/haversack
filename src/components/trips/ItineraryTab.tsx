@@ -225,6 +225,7 @@ export function ItineraryTab(props: ItineraryTabProps) {
             trip={props.trip}
             allTrips={props.allTrips}
             destinations={props.destinations}
+            lodgings={props.lodgings}
             allVisits={props.allVisits}
             visitVotes={props.visitVotes}
             usersById={props.usersById}

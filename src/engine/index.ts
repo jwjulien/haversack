@@ -30,3 +30,4 @@ export * from './booking';
 export * from './document-intake';
 export * from './voting';
 export * from './climate';
+export * from './discovery';

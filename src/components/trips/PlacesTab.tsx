@@ -3,33 +3,50 @@ import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
+  ChevronDown,
+  ChevronRight,
+  Compass,
   DollarSign,
+  Loader2,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { Portal } from 'solid-js/web';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
+import { DiscoverMapWorkspace } from '@/components/places/DiscoverMapWorkspace';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import { VisitVoteBar } from '@/components/trips/VisitVoteBar';
 import {
+  DISCOVERY_RADIUS_PRESETS_MI,
+  DISCOVERY_SOURCE_LABELS,
   VISIT_RADIUS_PRESETS_M,
+  annotateDiscoveredPlaces,
   computeBookingReminderSuggestions,
   countVisitsNeedingMyVote,
   destinationHref,
+  discoveredPlaceToDraft,
   filterAndSortVisitsByVotes,
+  findSavedPlacesNearby,
   formatCurrency,
+  formatDiscoveryDistance,
   formatLeadTimeSummary,
   groupVotesByVisit,
   isCandidateVisit,
   isVotingTripStatus,
+  milesToMeters,
   parseCoordinatePair,
+  resolveTripDiscoveryAnchors,
   resolveVisitCoordinates,
   searchDestinationsForTrip,
   type BookingLeadUnit,
@@ -37,7 +54,9 @@ import {
   type CandidateVoteFilter,
   type CandidateVoteSort,
   type Destination,
+  type DiscoveredPlace,
   type Expense,
+  type Lodging,
   type TripDocument,
   type TripEntry,
   type TripPhoto,
@@ -49,6 +68,7 @@ import {
 import { syncBookingReminderForEntity } from '@/lib/booking-sync';
 import { enqueueVisitUpdate } from '@/lib/offline-sync';
 import type { HouseholdUser } from '@/lib/pb-catalog';
+import { fetchDiscoverNearby } from '@/lib/pb-discovery';
 import {
   createDestination,
   createVisit,
@@ -67,6 +87,7 @@ export interface PlacesTabProps {
   trip: TripRecord;
   allTrips: TripRecord[];
   destinations: Destination[];
+  lodgings?: Lodging[];
   allVisits: Visit[];
   visitVotes: VisitVote[];
   usersById: Map<string, HouseholdUser>;
@@ -107,6 +128,20 @@ export function PlacesTab(props: PlacesTabProps) {
   const [voteSort, setVoteSort] = createSignal<CandidateVoteSort>('default');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+
+  // Trip-anchored Discovery state
+  const [nearbyOpen, setNearbyOpen] = createSignal(false);
+  const [nearbyMapOpen, setNearbyMapOpen] = createSignal(false);
+  const [nearbyAnchorId, setNearbyAnchorId] = createSignal('');
+  const [nearbyRadiusMi, setNearbyRadiusMi] = createSignal<number>(15);
+  const [onlyUnvisited, setOnlyUnvisited] = createSignal(props.trip.status !== 'done');
+  const [nearbyExternal, setNearbyExternal] = createSignal<DiscoveredPlace[]>([]);
+  const [nearbyLoading, setNearbyLoading] = createSignal(false);
+  const [nearbyWarning, setNearbyWarning] = createSignal<string | null>(null);
+  const [nearbyHasFetched, setNearbyHasFetched] = createSignal(false);
+  const [nearbyActionId, setNearbyActionId] = createSignal<string | null>(null);
+
+  const isDoneTrip = () => props.trip.status === 'done';
 
   const canEditTripFlag = () => props.canEdit !== false;
   const canVoteTripFlag = () => props.canVote ?? canEditTripFlag();
@@ -426,6 +461,130 @@ export function PlacesTab(props: PlacesTabProps) {
     },
     discard: closeVisitDetails,
   });
+
+  // Trip Discovery memos & handlers
+  const tripDestIdSet = createMemo(() => new Set(tripVisits().map((v) => v.destination)));
+  const discoveryAnchors = createMemo(() =>
+    resolveTripDiscoveryAnchors(props.lodgings ?? [], tripVisits(), props.destinations),
+  );
+  const activeAnchor = createMemo(() => {
+    const anchors = discoveryAnchors();
+    if (anchors.length === 0) return null;
+    const id = nearbyAnchorId();
+    return anchors.find((a) => a.id === id) ?? anchors[0];
+  });
+
+  const savedNearby = createMemo(() => {
+    const anchor = activeAnchor();
+    if (!anchor) return [];
+    return findSavedPlacesNearby(
+      { latitude: anchor.latitude, longitude: anchor.longitude },
+      props.destinations,
+      props.allVisits,
+      {
+        radiusM: milesToMeters(nearbyRadiusMi()),
+        excludeDestinationIds: tripDestIdSet(),
+        onlyUnvisited: onlyUnvisited(),
+        limit: 10,
+      },
+    );
+  });
+
+  const annotatedExternalNearby = createMemo(() => {
+    const all = annotateDiscoveredPlaces(
+      nearbyExternal(),
+      props.destinations,
+      props.allVisits,
+      tripDestIdSet(),
+    );
+    return all
+      .filter((item) => {
+        if (item.alreadyOnTrip) return false;
+        if (onlyUnvisited() && (item.isVisited || item.isAvoided)) return false;
+        return true;
+      })
+      .slice(0, 10);
+  });
+
+  const handleLoadTripNearby = async () => {
+    const anchor = activeAnchor();
+    if (!anchor) return;
+    if (!isOnlineFlag()) {
+      setNearbyWarning('Offline — showing your saved places nearby only.');
+      return;
+    }
+    setNearbyLoading(true);
+    setNearbyWarning(null);
+    try {
+      const res = await fetchDiscoverNearby({
+        lat: anchor.latitude,
+        lng: anchor.longitude,
+        radiusM: milesToMeters(nearbyRadiusMi()),
+        lens: 'all',
+      });
+      setNearbyExternal(res.items);
+      setNearbyHasFetched(true);
+      if (res.warnings.length > 0) setNearbyWarning(res.warnings.join(' '));
+    } catch (err) {
+      setNearbyWarning(err instanceof Error ? err.message : 'Unable to fetch nearby places.');
+    } finally {
+      setNearbyLoading(false);
+    }
+  };
+
+  const handleNearbyDiscoveredAction = async (
+    candidate: DiscoveredPlace,
+    existingDest: Destination | null,
+    mode: 'add_to_trip' | 'bookmark',
+  ) => {
+    setError(null);
+    setNearbyActionId(candidate.externalId);
+    try {
+      let destId = existingDest?.id ?? null;
+      if (!destId) {
+        const draft = discoveredPlaceToDraft(candidate, {
+          extraNote:
+            mode === 'bookmark' && isDoneTrip()
+              ? `Spotted near ${props.trip.name} — bookmark for a future trip.`
+              : undefined,
+        });
+        const created = await createDestination({
+          name: draft.name,
+          category: draft.category,
+          stance: 'recommended',
+          tags: draft.tags,
+          recommended_by: '',
+          url: draft.url,
+          address: draft.address,
+          latitude: draft.latitude,
+          longitude: draft.longitude,
+          estimated_cost: null,
+          estimated_cost_currency: 'USD',
+          estimated_cost_unit: null,
+          attributes: {},
+          notes: draft.notes,
+        });
+        destId = created.id;
+      }
+      if (mode === 'add_to_trip' && destId) {
+        await createVisit({
+          trip: props.trip.id,
+          destination: destId,
+          status: isDoneTrip() ? 'visited' : 'planned',
+          date: null,
+          time: null,
+          sort_order: tripVisits().length + 1,
+          verdict: null,
+          notes: '',
+        });
+      }
+      await props.onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save place.');
+    } finally {
+      setNearbyActionId(null);
+    }
+  };
 
   return (
     <div class="tab-panel">
@@ -1031,6 +1190,339 @@ export function PlacesTab(props: PlacesTabProps) {
           </Show>
         </Show>
       </div>
+
+      {/* Trip-Anchored Discover Nearby Panel */}
+      <div class="card editor-card">
+        <div class="toolbar">
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            style={{ padding: '4px 6px', 'font-weight': 700 }}
+            onClick={() => setNearbyOpen((v) => !v)}
+          >
+            <Show when={nearbyOpen()} fallback={<ChevronRight size={15} />}>
+              <ChevronDown size={15} />
+            </Show>
+            <Compass size={15} aria-hidden="true" />
+            {isDoneTrip() ? 'Explore What Was Nearby (Bookmark for Later)' : 'Discover Nearby'}
+            <Show when={savedNearby().length > 0}>
+              <span class="pill" style={{ 'margin-left': '6px' }}>
+                {savedNearby().length} saved nearby
+              </span>
+            </Show>
+          </button>
+
+          <Show when={discoveryAnchors().length > 0}>
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={() => setNearbyMapOpen(true)}
+            >
+              <Compass size={13} aria-hidden="true" />
+              Open Discover Map
+            </button>
+          </Show>
+        </div>
+
+        <Show when={nearbyOpen()}>
+          <Show
+            when={activeAnchor()}
+            fallback={
+              <p class="field-hint" style={{ margin: '10px 0 0' }}>
+                Add coordinates to a Lodging base or a Place on this trip to discover nearby
+                stops, or{' '}
+                <A href="/destinations?view=discover" class="inline-place-link">
+                  explore on the global Discover Map
+                </A>
+                .
+              </p>
+            }
+          >
+            {(anchor) => (
+              <div style={{ 'margin-top': '12px', display: 'flex', 'flex-direction': 'column', gap: '12px' }}>
+                <div class="toolbar">
+                  <div class="discover-trip-anchors">
+                    <Show when={discoveryAnchors().length > 1}>
+                      <select
+                        class="select-input compact-select"
+                        aria-label="Nearby search anchor"
+                        value={anchor().id}
+                        onChange={(e) => {
+                          setNearbyAnchorId(e.currentTarget.value);
+                          setNearbyExternal([]);
+                          setNearbyHasFetched(false);
+                        }}
+                      >
+                        <For each={discoveryAnchors()}>
+                          {(a) => (
+                            <option value={a.id} selected={a.id === anchor().id}>
+                              {a.kind === 'lodging' ? 'Base: ' : 'Visit: '}
+                              {a.label}
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                    </Show>
+                    <div class="filter-group" role="group" aria-label="Nearby radius">
+                      <For each={DISCOVERY_RADIUS_PRESETS_MI}>
+                        {(mi) => (
+                          <button
+                            type="button"
+                            class="chip"
+                            classList={{ active: nearbyRadiusMi() === mi }}
+                            onClick={() => setNearbyRadiusMi(mi)}
+                          >
+                            {mi} mi
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+
+                  <label class="checkbox-label" style={{ 'font-size': '0.84rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={onlyUnvisited()}
+                      onChange={(e) => setOnlyUnvisited(e.currentTarget.checked)}
+                    />
+                    <span>Haven&apos;t visited yet</span>
+                  </label>
+                </div>
+
+                {/* Bucket 1: Your Saved Places Nearby (100% offline) */}
+                <div>
+                  <div class="section-label">
+                    Your Saved Places Nearby ({savedNearby().length})
+                  </div>
+                  <Show
+                    when={savedNearby().length > 0}
+                    fallback={
+                      <p class="field-hint" style={{ margin: '4px 0 0' }}>
+                        No matching saved places within {nearbyRadiusMi()} miles of{' '}
+                        <strong>{anchor().label}</strong>.
+                      </p>
+                    }
+                  >
+                    <div class="list-stack" style={{ 'margin-top': '6px' }}>
+                      <For each={savedNearby()}>
+                        {(item) => (
+                          <div class="visit-row">
+                            <div class="visit-row-header">
+                              <div class="list-row-title-line">
+                                <A
+                                  href={destinationHref(item.destination.id)}
+                                  class="list-row-title inline-place-link"
+                                >
+                                  {item.destination.name}
+                                </A>
+                                <span class="pill">{item.destination.category}</span>
+                                <span class="pill pill-warm">
+                                  {formatDiscoveryDistance(item.distanceM)}
+                                </span>
+                                <Show when={item.isVisited}>
+                                  <span class="pill pill-accent">Visited</span>
+                                </Show>
+                              </div>
+                              <Show when={canEditTripFlag()}>
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-primary"
+                                  disabled={busy()}
+                                  onClick={() => void handleQuickSelectPlace(item.destination)}
+                                >
+                                  <Plus size={13} />
+                                  {isDoneTrip() ? 'Add Retroactive Visit' : 'Add to Trip'}
+                                </button>
+                              </Show>
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+
+                {/* Bucket 2: Discover New Nearby (Keyless Wikipedia + OSM) */}
+                <div>
+                  <div class="toolbar">
+                    <div class="section-label" style={{ margin: 0 }}>
+                      Discover New Nearby (Wikipedia &amp; OpenStreetMap)
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      disabled={nearbyLoading() || !isOnlineFlag()}
+                      onClick={() => void handleLoadTripNearby()}
+                    >
+                      <Show
+                        when={!nearbyLoading()}
+                        fallback={<Loader2 size={13} class="spin" aria-hidden="true" />}
+                      >
+                        <RefreshCw size={13} aria-hidden="true" />
+                      </Show>
+                      {nearbyHasFetched() ? 'Refresh Nearby' : `Search within ${nearbyRadiusMi()} mi`}
+                    </button>
+                  </div>
+
+                  <Show when={nearbyWarning()}>
+                    {(msg) => <p class="field-hint" style={{ margin: '6px 0 0' }}>{msg()}</p>}
+                  </Show>
+
+                  <Show when={annotatedExternalNearby().length > 0}>
+                    <div class="list-stack" style={{ 'margin-top': '8px' }}>
+                      <For each={annotatedExternalNearby()}>
+                        {(item) => {
+                          const isBusy = () => nearbyActionId() === item.place.externalId;
+                          return (
+                            <div class="visit-row">
+                              <div class="visit-row-header">
+                                <div class="list-row-main" style={{ flex: 1 }}>
+                                  <div class="list-row-title-line">
+                                    <span class="list-row-title">{item.place.name}</span>
+                                    <span class="pill">{item.place.category}</span>
+                                    <span class="pill">
+                                      {DISCOVERY_SOURCE_LABELS[item.place.source]}
+                                    </span>
+                                    <Show when={item.place.distanceM !== null}>
+                                      <span class="pill pill-warm">
+                                        {formatDiscoveryDistance(item.place.distanceM)}
+                                      </span>
+                                    </Show>
+                                    <Show when={item.existingDestination}>
+                                      <span class="pill pill-accent">In Places</span>
+                                    </Show>
+                                  </div>
+                                  <Show when={item.place.summary}>
+                                    <div class="list-row-sub">{item.place.summary}</div>
+                                  </Show>
+                                </div>
+
+                                <div class="list-row-actions">
+                                  <Show
+                                    when={isDoneTrip()}
+                                    fallback={
+                                      <>
+                                        <Show when={canEditTripFlag()}>
+                                          <button
+                                            type="button"
+                                            class="btn btn-sm btn-primary"
+                                            disabled={isBusy()}
+                                            onClick={() =>
+                                              void handleNearbyDiscoveredAction(
+                                                item.place,
+                                                item.existingDestination,
+                                                'add_to_trip',
+                                              )
+                                            }
+                                          >
+                                            <Plus size={13} />
+                                            {isBusy() ? 'Adding…' : 'Add to Trip'}
+                                          </button>
+                                        </Show>
+                                        <Show when={!item.existingDestination}>
+                                          <button
+                                            type="button"
+                                            class="btn btn-sm"
+                                            disabled={isBusy()}
+                                            onClick={() =>
+                                              void handleNearbyDiscoveredAction(
+                                                item.place,
+                                                item.existingDestination,
+                                                'bookmark',
+                                              )
+                                            }
+                                          >
+                                            <BookmarkPlus size={13} />
+                                            Bookmark
+                                          </button>
+                                        </Show>
+                                      </>
+                                    }
+                                  >
+                                    <Show when={!item.existingDestination}>
+                                      <button
+                                        type="button"
+                                        class="btn btn-sm btn-primary"
+                                        disabled={isBusy()}
+                                        onClick={() =>
+                                          void handleNearbyDiscoveredAction(
+                                            item.place,
+                                            item.existingDestination,
+                                            'bookmark',
+                                          )
+                                        }
+                                      >
+                                        <Sparkles size={13} />
+                                        {isBusy() ? 'Saving…' : 'Bookmark for Later'}
+                                      </button>
+                                    </Show>
+                                  </Show>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </div>
+            )}
+          </Show>
+        </Show>
+      </div>
+
+      {/* Full Trip Discover Map Modal */}
+      <Show when={nearbyMapOpen()}>
+        <Portal>
+          <div
+            class="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Trip Discover Map"
+            onClick={() => setNearbyMapOpen(false)}
+          >
+            <div
+              class="card discover-modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div class="row-between" style={{ 'margin-bottom': '10px' }}>
+                <h2 class="card-title" style={{ margin: 0, display: 'flex', 'align-items': 'center', gap: '8px' }}>
+                  <Compass size={18} aria-hidden="true" />
+                  {isDoneTrip()
+                    ? `Explore Nearby · ${props.trip.name} (Bookmark Mode)`
+                    : `Discover Nearby · ${props.trip.name}`}
+                </h2>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Close Discover Map"
+                  onClick={() => setNearbyMapOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <DiscoverMapWorkspace
+                mode="trip"
+                destinations={props.destinations}
+                allVisits={props.allVisits}
+                trip={props.trip}
+                tripAnchors={discoveryAnchors()}
+                tripDestinationIds={tripDestIdSet()}
+                canEditTrip={canEditTripFlag()}
+                initialCenter={
+                  activeAnchor()
+                    ? { latitude: activeAnchor()!.latitude, longitude: activeAnchor()!.longitude }
+                    : null
+                }
+                initialRadiusM={milesToMeters(nearbyRadiusMi())}
+                autoSearchOnMount={true}
+                onChanged={props.onRefresh}
+              />
+            </div>
+          </div>
+        </Portal>
+      </Show>
     </div>
   );
 }

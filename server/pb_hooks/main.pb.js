@@ -603,3 +603,559 @@ routerAdd(
   },
   $apis.requireAuth(),
 );
+
+/**
+ * Keyless Place Discovery: Nearby search combining Wikipedia GeoSearch + OSM Overpass.
+ * GET /api/haversack/discover/nearby?lat=<n>&lng=<n>&radius_m=<n>&lens=notable|outdoors|culture|all
+ */
+routerAdd(
+  'GET',
+  '/api/haversack/discover/nearby',
+  (e) => {
+    const info = e.requestInfo();
+    const q = info.query || {};
+    const lat = Number(q.lat);
+    const lng = Number(q.lng);
+    if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new BadRequestError('Valid lat and lng query parameters are required.');
+    }
+
+    const rawRadius = Number(q.radius_m);
+    const radiusM = Math.max(500, Math.min(50000, isFinite(rawRadius) && rawRadius > 0 ? Math.round(rawRadius) : 15000));
+    const rawLens = String(q.lens || 'all').toLowerCase();
+    const lens =
+      rawLens === 'notable' || rawLens === 'outdoors' || rawLens === 'culture' || rawLens === 'all'
+        ? rawLens
+        : 'all';
+
+    const cacheKey =
+      'discover:nearby:' +
+      lat.toFixed(3) +
+      ',' +
+      lng.toFixed(3) +
+      ':' +
+      Math.round(radiusM / 250) * 250 +
+      ':' +
+      lens;
+    const nowMs = Date.now();
+    try {
+      const cached = $app.store().get(cacheKey);
+      if (cached && cached.expiresAt > nowMs && cached.payload) {
+        return e.json(200, cached.payload);
+      }
+    } catch (_) {
+      // ignore store errors
+    }
+
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const haversineM = (lat1, lng1, lat2, lng2) => {
+      const R = 6371000;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    };
+
+    const inferWikiCategory = (title, summary) => {
+      const text = (title + ' ' + summary).toLowerCase();
+      if (/\b(state park|national park|forest|waterfall|beach|trail|lake|island|mountain|canyon|preserve|wildlife|reef)\b/.test(text)) {
+        return 'park';
+      }
+      if (/\b(campground|hotel|resort|inn|lodge|motel)\b/.test(text)) return 'lodging';
+      if (/\b(restaurant|brewery|distillery|winery|cafe|pub|bakery|diner)\b/.test(text)) return 'restaurant';
+      if (/\b(museum|lighthouse|castle|fort|theater|theatre|aquarium|zoo|gardens|monument|memorial|historic)\b/.test(text)) {
+        return 'activity';
+      }
+      return 'activity';
+    };
+
+    const inferOsmCategory = (tags) => {
+      const tourism = String(tags.tourism || '');
+      const leisure = String(tags.leisure || '');
+      const natural = String(tags.natural || '');
+      const amenity = String(tags.amenity || '');
+      const craft = String(tags.craft || '');
+      const historic = String(tags.historic || '');
+      if (tourism === 'camp_site' || tourism === 'caravan_site' || tourism === 'hotel' || tourism === 'resort') {
+        return 'lodging';
+      }
+      if (
+        leisure === 'park' ||
+        leisure === 'nature_reserve' ||
+        natural === 'waterfall' ||
+        natural === 'beach' ||
+        natural === 'peak' ||
+        tourism === 'viewpoint' ||
+        tourism === 'picnic_site'
+      ) {
+        return 'park';
+      }
+      if (
+        amenity === 'restaurant' ||
+        amenity === 'cafe' ||
+        amenity === 'pub' ||
+        amenity === 'bar' ||
+        craft === 'brewery' ||
+        craft === 'distillery' ||
+        craft === 'winery'
+      ) {
+        return 'restaurant';
+      }
+      if (tourism === 'museum' || tourism === 'gallery' || tourism === 'attraction' || historic || amenity === 'theatre') {
+        return 'activity';
+      }
+      return 'other';
+    };
+
+    const buildOsmAddress = (tags) => {
+      const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+      const parts = [street, tags['addr:city'], tags['addr:state'], tags['addr:postcode']].filter(Boolean);
+      return parts.join(', ');
+    };
+
+    const buildOsmSummary = (tags) => {
+      if (tags.description) return String(tags.description).trim();
+      const bits = [];
+      if (tags.tourism) bits.push(String(tags.tourism).replace(/_/g, ' '));
+      if (tags.craft) bits.push(String(tags.craft).replace(/_/g, ' '));
+      if (tags.natural) bits.push(String(tags.natural).replace(/_/g, ' '));
+      if (tags.leisure) bits.push(String(tags.leisure).replace(/_/g, ' '));
+      if (tags.historic) bits.push('historic ' + String(tags.historic).replace(/_/g, ' '));
+      if (tags.cuisine) bits.push('cuisine: ' + String(tags.cuisine).replace(/;/g, ', ').replace(/_/g, ' '));
+      if (tags.opening_hours) bits.push('Hours: ' + String(tags.opening_hours));
+      return bits.join(' · ');
+    };
+
+    const items = [];
+    const warnings = [];
+    const headers = {
+      'User-Agent': 'HaversackTravelPlanner/1.0 (https://github.com/haversack)',
+      Accept: 'application/json',
+    };
+
+    // 1. Wikipedia GeoSearch + summaries (Notable & Novel)
+    if (lens === 'notable' || lens === 'all') {
+      const wikiRadius = Math.min(radiusM, 10000);
+      const wikiUrl =
+        'https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&ggscoord=' +
+        encodeURIComponent(lat + '|' + lng) +
+        '&ggsradius=' +
+        wikiRadius +
+        '&ggslimit=25&prop=coordinates|pageimages|extracts|info&exintro=1&explaintext=1&exsentences=3&inprop=url&piprop=thumbnail&pithumbsize=320&format=json';
+      try {
+        const wRes = $http.send({ url: wikiUrl, method: 'GET', headers, timeout: 10 });
+        if (wRes && wRes.statusCode >= 200 && wRes.statusCode < 300 && wRes.json && wRes.json.query && wRes.json.query.pages) {
+          const pages = wRes.json.query.pages;
+          const keys = Object.keys(pages);
+          for (let i = 0; i < keys.length; i++) {
+            const p = pages[keys[i]];
+            if (!p || !p.title || !Array.isArray(p.coordinates) || p.coordinates.length === 0) continue;
+            const pLat = Number(p.coordinates[0].lat);
+            const pLng = Number(p.coordinates[0].lon);
+            if (!isFinite(pLat) || !isFinite(pLng)) continue;
+            const summary = String(p.extract || '').trim();
+            items.push({
+              externalId: 'wiki:' + p.pageid,
+              source: 'wikipedia',
+              lens: 'notable',
+              name: String(p.title).trim(),
+              category: inferWikiCategory(String(p.title), summary),
+              latitude: Number(pLat.toFixed(6)),
+              longitude: Number(pLng.toFixed(6)),
+              summary: summary,
+              address: '',
+              url: String(p.fullurl || ''),
+              wikipediaUrl: String(p.fullurl || ''),
+              thumbnailUrl: p.thumbnail && p.thumbnail.source ? String(p.thumbnail.source) : null,
+              tags: [],
+              distanceM: haversineM(lat, lng, pLat, pLng),
+            });
+          }
+        } else {
+          warnings.push('Wikipedia GeoSearch did not respond cleanly.');
+        }
+      } catch (_) {
+        warnings.push('Wikipedia GeoSearch timed out.');
+      }
+    }
+
+    // 2. OpenStreetMap Overpass (fast bbox node/way query + automatic mirror failover)
+    if (lens === 'outdoors' || lens === 'culture' || lens === 'all') {
+      const osmRadius = Math.min(radiusM, 25000);
+      const latDelta = osmRadius / 111320;
+      const cosLat = Math.max(0.2, Math.cos(toRad(lat)));
+      const lngDelta = osmRadius / (111320 * cosLat);
+      const bbox =
+        (lat - latDelta).toFixed(4) +
+        ',' +
+        (lng - lngDelta).toFixed(4) +
+        ',' +
+        (lat + latDelta).toFixed(4) +
+        ',' +
+        (lng + lngDelta).toFixed(4);
+
+      const clauses = [];
+      if (lens === 'outdoors' || lens === 'all') {
+        clauses.push('node["tourism"~"^(viewpoint|camp_site|picnic_site|attraction)$"]["name"];');
+        clauses.push('way["tourism"~"^(viewpoint|camp_site|attraction)$"]["name"];');
+        clauses.push('node["natural"~"^(waterfall|beach|peak)$"]["name"];');
+        clauses.push('way["leisure"~"^(nature_reserve|park)$"]["name"];');
+        clauses.push('node["man_made"="lighthouse"]["name"];');
+      }
+      if (lens === 'culture' || lens === 'all') {
+        clauses.push('node["tourism"~"^(museum|gallery)$"]["name"];');
+        clauses.push('way["tourism"~"^(museum|gallery)$"]["name"];');
+        clauses.push('node["craft"~"^(brewery|distillery|winery)$"]["name"];');
+        clauses.push('node["amenity"~"^(restaurant|cafe|pub|bar|theatre)$"]["name"]["website"];');
+      }
+      const overpassQuery = '[out:json][timeout:8][bbox:' + bbox + '];(' + clauses.join('') + ');out center tags 45;';
+
+      const envMirror = ($os.getenv('HAVERSACK_OVERPASS_URL') || '').trim();
+      const mirrors = envMirror
+        ? [envMirror]
+        : [
+            'https://overpass.private.coffee/api/interpreter',
+            'https://overpass-api.de/api/interpreter',
+          ];
+
+      let oRes = null;
+      let lastStatus = 0;
+      for (let m = 0; m < mirrors.length; m++) {
+        try {
+          const attempt = $http.send({
+            url: mirrors[m],
+            method: 'POST',
+            headers: {
+              'User-Agent': 'HaversackTravelPlanner/1.0 (https://github.com/haversack)',
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json',
+            },
+            body: 'data=' + encodeURIComponent(overpassQuery),
+            timeout: 5,
+          });
+          lastStatus = attempt ? attempt.statusCode : 0;
+          if (attempt && attempt.statusCode >= 200 && attempt.statusCode < 300 && attempt.json && Array.isArray(attempt.json.elements)) {
+            oRes = attempt;
+            break;
+          }
+        } catch (_) {
+          // try next mirror
+        }
+      }
+
+      if (oRes && oRes.json && Array.isArray(oRes.json.elements)) {
+        const els = oRes.json.elements;
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          const tags = el.tags || {};
+          const name = String(tags.name || '').trim();
+          if (!name) continue;
+          const elLat = el.lat !== undefined ? Number(el.lat) : el.center ? Number(el.center.lat) : NaN;
+          const elLng = el.lon !== undefined ? Number(el.lon) : el.center ? Number(el.center.lon) : NaN;
+          if (!isFinite(elLat) || !isFinite(elLng)) continue;
+
+          const distM = haversineM(lat, lng, elLat, elLng);
+          if (distM > osmRadius * 1.15) continue;
+
+          const isCulture =
+            tags.tourism === 'museum' ||
+            tags.tourism === 'gallery' ||
+            Boolean(tags.craft) ||
+            Boolean(tags.amenity);
+          const itemLens = isCulture ? 'culture' : 'outdoors';
+          const website = String(tags.website || tags['contact:website'] || '').trim();
+          const wikiTag = String(tags.wikipedia || '').trim();
+          const wikiUrl = wikiTag
+            ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(wikiTag.replace(/^[a-z]{2}:/, '').replace(/ /g, '_'))
+            : '';
+          const osmTags = [];
+          if (tags['addr:city']) osmTags.push(String(tags['addr:city']).trim());
+          if (tags.cuisine) osmTags.push(String(tags.cuisine).split(';')[0].replace(/_/g, ' ').trim());
+
+          items.push({
+            externalId: 'osm:' + el.type + ':' + el.id,
+            source: 'osm',
+            lens: itemLens,
+            name: name,
+            category: inferOsmCategory(tags),
+            latitude: Number(elLat.toFixed(6)),
+            longitude: Number(elLng.toFixed(6)),
+            summary: buildOsmSummary(tags),
+            address: buildOsmAddress(tags),
+            url: website || wikiUrl,
+            wikipediaUrl: wikiUrl,
+            thumbnailUrl: null,
+            tags: osmTags,
+            distanceM: distM,
+          });
+        }
+      } else {
+        // Fast keyless fallback: bounded OpenStreetMap Nominatim category queries
+        const viewbox =
+          (lng - lngDelta).toFixed(4) +
+          ',' +
+          (lat + latDelta).toFixed(4) +
+          ',' +
+          (lng + lngDelta).toFixed(4) +
+          ',' +
+          (lat - latDelta).toFixed(4);
+        const nomSpecs = [];
+        if (lens === 'outdoors' || lens === 'all') {
+          nomSpecs.push({ q: 'campground', lens: 'outdoors', cat: 'lodging', limit: 6 });
+          nomSpecs.push({ q: 'park', lens: 'outdoors', cat: 'park', limit: 6 });
+          nomSpecs.push({ q: 'waterfall', lens: 'outdoors', cat: 'park', limit: 4 });
+        }
+        if (lens === 'culture' || lens === 'all') {
+          nomSpecs.push({ q: 'restaurant', lens: 'culture', cat: 'restaurant', limit: 8 });
+          nomSpecs.push({ q: 'brewery', lens: 'culture', cat: 'restaurant', limit: 4 });
+          nomSpecs.push({ q: 'museum', lens: 'culture', cat: 'activity', limit: 5 });
+        }
+
+        let nomSucceeded = false;
+        for (let s = 0; s < nomSpecs.length; s++) {
+          const spec = nomSpecs[s];
+          const nomUrl =
+            'https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&addressdetails=1&extratags=1&limit=' +
+            spec.limit +
+            '&viewbox=' +
+            encodeURIComponent(viewbox) +
+            '&q=' +
+            encodeURIComponent(spec.q);
+          try {
+            const nRes = $http.send({ url: nomUrl, method: 'GET', headers, timeout: 6 });
+            if (!nRes || nRes.statusCode < 200 || nRes.statusCode >= 300 || !Array.isArray(nRes.json)) {
+              continue;
+            }
+            nomSucceeded = true;
+            for (let i = 0; i < nRes.json.length; i++) {
+              const el = nRes.json[i];
+              const name = String(el.name || '').trim();
+              if (!name) continue;
+              const elLat = Number(el.lat);
+              const elLng = Number(el.lon);
+              if (!isFinite(elLat) || !isFinite(elLng)) continue;
+              const distM = haversineM(lat, lng, elLat, elLng);
+              if (distM > osmRadius * 1.2) continue;
+
+              const extra = el.extratags || {};
+              const addr = el.address || {};
+              const street = [addr.house_number, addr.road].filter(Boolean).join(' ');
+              const city = addr.city || addr.town || addr.village || addr.hamlet || '';
+              const address = [street, city, addr.state, addr.postcode].filter(Boolean).join(', ');
+              const website = String(extra.website || extra['contact:website'] || extra.url || '').trim();
+              const wikiTag = String(extra.wikipedia || '').trim();
+              const wikiUrl = wikiTag
+                ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(wikiTag.replace(/^[a-z]{2}:/, '').replace(/ /g, '_'))
+                : '';
+              const summaryBits = [];
+              if (extra.cuisine) summaryBits.push('cuisine: ' + String(extra.cuisine).replace(/;/g, ', ').replace(/_/g, ' '));
+              if (extra.opening_hours) summaryBits.push('Hours: ' + String(extra.opening_hours));
+              const nomTags = city ? [city] : [];
+
+              items.push({
+                externalId: 'nom:' + el.place_id,
+                source: 'osm',
+                lens: spec.lens,
+                name: name,
+                category: spec.cat,
+                latitude: Number(elLat.toFixed(6)),
+                longitude: Number(elLng.toFixed(6)),
+                summary: summaryBits.join(' · '),
+                address: address,
+                url: website || wikiUrl,
+                wikipediaUrl: wikiUrl,
+                thumbnailUrl: null,
+                tags: nomTags,
+                distanceM: distM,
+              });
+            }
+          } catch (_) {
+            // continue other specs
+          }
+        }
+
+        if (!nomSucceeded) {
+          warnings.push(
+            'OpenStreetMap lookup is currently busy (HTTP ' +
+              lastStatus +
+              '); showing Wikipedia results.',
+          );
+        }
+      }
+    }
+
+    // Deduplicate by normalized name (preferring Wikipedia entry while merging OSM address/url)
+    const byNorm = {};
+    const deduped = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const norm = it.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (!norm) continue;
+      if (byNorm[norm]) {
+        const existing = byNorm[norm];
+        if (!existing.address && it.address) existing.address = it.address;
+        if (!existing.url && it.url) existing.url = it.url;
+        if (!existing.wikipediaUrl && it.wikipediaUrl) existing.wikipediaUrl = it.wikipediaUrl;
+        if (!existing.thumbnailUrl && it.thumbnailUrl) existing.thumbnailUrl = it.thumbnailUrl;
+        if (!existing.summary && it.summary) existing.summary = it.summary;
+        continue;
+      }
+      byNorm[norm] = it;
+      deduped.push(it);
+    }
+
+    // Sort: Wikipedia & items with thumbnails/websites slightly boosted, then closest distance
+    deduped.sort((a, b) => {
+      const scoreA = (a.source === 'wikipedia' ? -800 : 0) + (a.url ? -250 : 0) + a.distanceM;
+      const scoreB = (b.source === 'wikipedia' ? -800 : 0) + (b.url ? -250 : 0) + b.distanceM;
+      return scoreA - scoreB;
+    });
+
+    const payload = { items: deduped.slice(0, 60), warnings: warnings };
+    try {
+      if (deduped.length > 0) {
+        $app.store().set(cacheKey, { expiresAt: nowMs + 15 * 60 * 1000, payload: payload });
+      }
+    } catch (_) {
+      // ignore cache write failure
+    }
+    return e.json(200, payload);
+  },
+  $apis.requireAuth(),
+);
+
+/**
+ * Keyless Place Search / Lookup via OpenStreetMap Nominatim.
+ * GET /api/haversack/discover/search?q=<query>&lat=<optional>&lng=<optional>
+ */
+routerAdd(
+  'GET',
+  '/api/haversack/discover/search',
+  (e) => {
+    const info = e.requestInfo();
+    const q = info.query || {};
+    const query = String(q.q || '').trim();
+    if (query.length < 2) {
+      return e.json(200, { items: [] });
+    }
+
+    const lat = q.lat !== undefined && q.lat !== '' ? Number(q.lat) : NaN;
+    const lng = q.lng !== undefined && q.lng !== '' ? Number(q.lng) : NaN;
+    const hasBias = isFinite(lat) && isFinite(lng);
+
+    const cacheKey =
+      'discover:search:' +
+      query.toLowerCase() +
+      (hasBias ? ':' + lat.toFixed(1) + ',' + lng.toFixed(1) : '');
+    const nowMs = Date.now();
+    try {
+      const cached = $app.store().get(cacheKey);
+      if (cached && cached.expiresAt > nowMs && cached.payload) {
+        return e.json(200, cached.payload);
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    let url =
+      'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&namedetails=1&limit=8&q=' +
+      encodeURIComponent(query);
+    if (hasBias) {
+      const d = 1.5;
+      url += '&viewbox=' + (lng - d) + ',' + (lat + d) + ',' + (lng + d) + ',' + (lat - d);
+    }
+
+    let res;
+    try {
+      res = $http.send({
+        url: url,
+        method: 'GET',
+        headers: {
+          'User-Agent': 'HaversackTravelPlanner/1.0 (https://github.com/haversack)',
+          Accept: 'application/json',
+        },
+        timeout: 10,
+      });
+    } catch (_) {
+      return e.json(200, { items: [], warning: 'Place lookup timed out. You can still enter details manually.' });
+    }
+
+    if (!res || res.statusCode < 200 || res.statusCode >= 300 || !Array.isArray(res.json)) {
+      return e.json(200, { items: [], warning: 'Place lookup is temporarily unavailable.' });
+    }
+
+    const inferCategory = (cls, type) => {
+      const c = String(cls || '').toLowerCase();
+      const t = String(type || '').toLowerCase();
+      if (c === 'boundary' || c === 'place') return 'area';
+      if (t === 'camp_site' || t === 'hotel' || t === 'motel' || t === 'resort' || t === 'hostel') return 'lodging';
+      if (t === 'restaurant' || t === 'cafe' || t === 'pub' || t === 'bar' || t === 'brewery' || t === 'winery' || t === 'distillery') {
+        return 'restaurant';
+      }
+      if (c === 'leisure' || c === 'natural' || t === 'park' || t === 'national_park' || t === 'viewpoint' || t === 'beach') {
+        return 'park';
+      }
+      if (c === 'shop') return 'shop';
+      if (c === 'tourism' || c === 'historic') return 'activity';
+      return 'other';
+    };
+
+    const items = [];
+    for (let i = 0; i < res.json.length; i++) {
+      const el = res.json[i];
+      const elLat = Number(el.lat);
+      const elLng = Number(el.lon);
+      if (!isFinite(elLat) || !isFinite(elLng)) continue;
+      const name = String(el.name || (el.display_name || '').split(',')[0] || '').trim();
+      if (!name) continue;
+
+      const addr = el.address || {};
+      const extra = el.extratags || {};
+      const street = [addr.house_number, addr.road].filter(Boolean).join(' ');
+      const city = addr.city || addr.town || addr.village || addr.hamlet || '';
+      const addrParts = [street, city, addr.state, addr.postcode, addr.country].filter(Boolean);
+      const address = addrParts.join(', ') || String(el.display_name || '');
+
+      const tags = [];
+      if (city && city.toLowerCase() !== name.toLowerCase()) tags.push(city);
+      if (addr.state && addr.state.toLowerCase() !== name.toLowerCase()) tags.push(addr.state);
+
+      const website = String(extra.website || extra['contact:website'] || extra.url || '').trim();
+      const wikiTag = String(extra.wikipedia || '').trim();
+      const wikiUrl = wikiTag
+        ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(wikiTag.replace(/^[a-z]{2}:/, '').replace(/ /g, '_'))
+        : '';
+
+      const cat = inferCategory(el.class, el.type);
+      items.push({
+        externalId: 'nom:' + el.place_id,
+        source: 'nominatim',
+        lens: cat === 'park' ? 'outdoors' : cat === 'restaurant' ? 'culture' : 'notable',
+        name: name,
+        category: cat,
+        latitude: Number(elLat.toFixed(6)),
+        longitude: Number(elLng.toFixed(6)),
+        summary: String(el.display_name || ''),
+        address: address,
+        url: website || wikiUrl,
+        wikipediaUrl: wikiUrl,
+        thumbnailUrl: null,
+        tags: tags,
+        distanceM: null,
+      });
+    }
+
+    const payload = { items: items };
+    try {
+      if (items.length > 0) {
+        $app.store().set(cacheKey, { expiresAt: nowMs + 15 * 60 * 1000, payload: payload });
+      }
+    } catch (_) {
+      // ignore
+    }
+    return e.json(200, payload);
+  },
+  $apis.requireAuth(),
+);

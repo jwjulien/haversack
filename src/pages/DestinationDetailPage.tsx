@@ -3,9 +3,14 @@ import { confirmDialog } from '@/lib/confirm-dialog';
 import {
   AlertTriangle,
   ArrowLeft,
+  BookmarkPlus,
   Calendar,
   CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Compass,
   ExternalLink,
+  Loader2,
   MapPin,
   Pencil,
   Plus,
@@ -30,14 +35,21 @@ import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DestinationSharingModal } from '@/components/places/DestinationSharingModal';
 import {
+  DISCOVERY_SOURCE_LABELS,
   PLACE_RADIUS_PRESETS_M,
+  annotateDiscoveredPlaces,
   canEditDestination,
   canManageDestinationSharing,
+  destinationHref,
+  discoveredPlaceToDraft,
+  findSavedPlacesNearby,
   formatCurrency,
+  formatDiscoveryDistance,
   formatLeadTimeSummary,
   formatRadiusLabel,
   getDefaultPlaceRadiusMeters,
   isSharedDestination,
+  milesToMeters,
   normalizePlaceTags,
   parseCoordinatePair,
   resolveDestinationRole,
@@ -45,15 +57,18 @@ import {
   suggestAttributeKeys,
   suggestAttributeValues,
   type BookingLeadUnit,
+  type DiscoveredPlace,
   type EstimatedCostUnit,
   type PlaceCategory,
   type PlaceStance,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { listOfflinePlacesData } from '@/lib/offline-packs';
+import { fetchDiscoverNearby } from '@/lib/pb-discovery';
 import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import { getProtectedFileToken, listTripPhotos } from '@/lib/pb-journal';
 import {
+  createDestination,
   deleteDestination,
   listDestinations,
   listVisits,
@@ -333,6 +348,88 @@ export function DestinationDetailPage() {
 
   const parsedFormCoords = () => parseCoordinatePair(coordsText());
   void parsedFormCoords;
+
+  // Contextual Nearby Places state
+  const [nearbyOpen, setNearbyOpen] = createSignal(false);
+  const [nearbyExternal, setNearbyExternal] = createSignal<DiscoveredPlace[]>([]);
+  const [nearbyLoading, setNearbyLoading] = createSignal(false);
+  const [nearbyLoadedForId, setNearbyLoadedForId] = createSignal<string | null>(null);
+  const [nearbyWarning, setNearbyWarning] = createSignal<string | null>(null);
+  const [savingNearbyId, setSavingNearbyId] = createSignal<string | null>(null);
+
+  const savedNearby = createMemo(() => {
+    const p = place();
+    const d = data();
+    if (!p || !d || p.latitude === null || p.longitude === null) return [];
+    return findSavedPlacesNearby(
+      { latitude: p.latitude, longitude: p.longitude },
+      d.destinations,
+      d.visits,
+      {
+        radiusM: milesToMeters(15),
+        excludeDestinationIds: new Set([p.id]),
+        limit: 8,
+      },
+    );
+  });
+
+  const annotatedNearbyExternal = createMemo(() => {
+    const d = data();
+    if (!d) return [];
+    return annotateDiscoveredPlaces(nearbyExternal(), d.destinations, d.visits).slice(0, 8);
+  });
+
+  const loadExternalNearby = async () => {
+    const p = place();
+    if (!p || p.latitude === null || p.longitude === null) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setNearbyWarning('Offline — showing your saved places nearby only.');
+      return;
+    }
+    setNearbyLoading(true);
+    setNearbyWarning(null);
+    try {
+      const res = await fetchDiscoverNearby({
+        lat: p.latitude,
+        lng: p.longitude,
+        radiusM: milesToMeters(15),
+        lens: 'all',
+      });
+      setNearbyExternal(res.items);
+      setNearbyLoadedForId(p.id);
+      if (res.warnings.length > 0) setNearbyWarning(res.warnings.join(' '));
+    } catch (err) {
+      setNearbyWarning(err instanceof Error ? err.message : 'Unable to fetch nearby places.');
+    } finally {
+      setNearbyLoading(false);
+    }
+  };
+
+  const handleSaveNearbyCandidate = async (candidate: DiscoveredPlace) => {
+    setSavingNearbyId(candidate.externalId);
+    try {
+      const draft = discoveredPlaceToDraft(candidate);
+      await createDestination({
+        name: draft.name,
+        category: draft.category,
+        stance: 'recommended',
+        tags: draft.tags,
+        recommended_by: '',
+        url: draft.url,
+        address: draft.address,
+        latitude: draft.latitude,
+        longitude: draft.longitude,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: draft.notes,
+      });
+      await refetch();
+    } finally {
+      setSavingNearbyId(null);
+    }
+  };
 
   return (
     <section>
@@ -908,6 +1005,151 @@ export function DestinationDetailPage() {
                   </div>
                 </Show>
               </div>
+
+              <Show when={p().latitude !== null && p().longitude !== null}>
+                <div class="card editor-card" style={{ 'margin-top': '16px' }}>
+                  <div class="toolbar">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost"
+                      style={{ padding: '4px 6px', 'font-weight': 700 }}
+                      onClick={() => setNearbyOpen((v) => !v)}
+                    >
+                      <Show when={nearbyOpen()} fallback={<ChevronRight size={15} />}>
+                        <ChevronDown size={15} />
+                      </Show>
+                      <Compass size={15} aria-hidden="true" />
+                      Nearby Places (within 15 mi)
+                      <Show when={savedNearby().length > 0}>
+                        <span class="pill" style={{ 'margin-left': '6px' }}>
+                          {savedNearby().length} saved
+                        </span>
+                      </Show>
+                    </button>
+                    <A
+                      href={`/destinations?view=discover&lat=${p().latitude}&lng=${p().longitude}`}
+                      class="btn btn-sm"
+                    >
+                      <Compass size={13} aria-hidden="true" />
+                      Explore on Discover Map →
+                    </A>
+                  </div>
+
+                  <Show when={nearbyOpen()}>
+                    <div style={{ 'margin-top': '12px', display: 'flex', 'flex-direction': 'column', gap: '14px' }}>
+                      <div>
+                        <div class="section-label">Your Saved Places Nearby</div>
+                        <Show
+                          when={savedNearby().length > 0}
+                          fallback={
+                            <p class="field-hint" style={{ margin: '4px 0 0' }}>
+                              No other saved places within 15 miles yet.
+                            </p>
+                          }
+                        >
+                          <div class="list-stack" style={{ 'margin-top': '6px' }}>
+                            <For each={savedNearby()}>
+                              {(item) => (
+                                <div class="visit-row">
+                                  <div class="visit-row-header">
+                                    <div class="list-row-title-line">
+                                      <A
+                                        href={destinationHref(item.destination.id)}
+                                        class="list-row-title inline-place-link"
+                                      >
+                                        {item.destination.name}
+                                      </A>
+                                      <span class="pill">{item.destination.category}</span>
+                                      <span class="pill pill-warm">
+                                        {formatDiscoveryDistance(item.distanceM)}
+                                      </span>
+                                      <Show when={item.isVisited}>
+                                        <span class="pill pill-accent">Visited</span>
+                                      </Show>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+
+                      <div>
+                        <div class="toolbar">
+                          <div class="section-label" style={{ margin: 0 }}>
+                            Discover New Nearby (Wikipedia &amp; OpenStreetMap)
+                          </div>
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            disabled={nearbyLoading()}
+                            onClick={() => void loadExternalNearby()}
+                          >
+                            <Show
+                              when={!nearbyLoading()}
+                              fallback={<Loader2 size={13} class="spin" aria-hidden="true" />}
+                            >
+                              <RefreshCw size={13} aria-hidden="true" />
+                            </Show>
+                            {nearbyLoadedForId() === p().id ? 'Refresh' : 'Find Nearby'}
+                          </button>
+                        </div>
+
+                        <Show when={nearbyWarning()}>
+                          {(msg) => <p class="field-hint" style={{ margin: '6px 0 0' }}>{msg()}</p>}
+                        </Show>
+
+                        <Show when={annotatedNearbyExternal().length > 0}>
+                          <div class="list-stack" style={{ 'margin-top': '8px' }}>
+                            <For each={annotatedNearbyExternal()}>
+                              {(item) => (
+                                <div class="visit-row">
+                                  <div class="visit-row-header">
+                                    <div class="list-row-main" style={{ flex: 1 }}>
+                                      <div class="list-row-title-line">
+                                        <span class="list-row-title">{item.place.name}</span>
+                                        <span class="pill">{item.place.category}</span>
+                                        <span class="pill">
+                                          {DISCOVERY_SOURCE_LABELS[item.place.source]}
+                                        </span>
+                                        <Show when={item.place.distanceM !== null}>
+                                          <span class="pill pill-warm">
+                                            {formatDiscoveryDistance(item.place.distanceM)}
+                                          </span>
+                                        </Show>
+                                        <Show when={item.existingDestination}>
+                                          <span class="pill pill-accent">Already Saved</span>
+                                        </Show>
+                                      </div>
+                                      <Show when={item.place.summary}>
+                                        <div class="list-row-sub">{item.place.summary}</div>
+                                      </Show>
+                                    </div>
+                                    <Show when={!item.existingDestination}>
+                                      <button
+                                        type="button"
+                                        class="btn btn-sm btn-primary"
+                                        disabled={savingNearbyId() === item.place.externalId}
+                                        onClick={() => void handleSaveNearbyCandidate(item.place)}
+                                      >
+                                        <BookmarkPlus size={13} />
+                                        {savingNearbyId() === item.place.externalId
+                                          ? 'Saving…'
+                                          : 'Save'}
+                                      </button>
+                                    </Show>
+                                  </div>
+                                </div>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
             </>
           );
         }}

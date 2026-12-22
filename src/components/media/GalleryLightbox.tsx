@@ -158,6 +158,17 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
                 </div>
 
                 <div class="header-actions">
+                  <Show when={item().latitude !== null && item().longitude !== null}>
+                    <A
+                      href={`/destinations?view=discover&lat=${item().latitude}&lng=${item().longitude}&radius=3000`}
+                      class="btn btn-sm"
+                      title="Discover landmarks and places near where this photo was taken"
+                      onClick={close}
+                    >
+                      <Compass size={14} aria-hidden="true" />
+                      What&apos;s Nearby?
+                    </A>
+                  </Show>
                   <button
                     type="button"
                     class="btn btn-sm"
