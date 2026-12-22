@@ -1,6 +1,6 @@
 import { parseIsoDateUtc } from './derived';
 import { computeLodgingNights, type Lodging, type Transit } from './logistics';
-import type { Spot, SpotCategory, Visit } from './places';
+import type { Destination, PlaceCategory, Visit } from './places';
 import type { DerivedVariables } from './types';
 
 export type AllowanceMode = 'none' | 'flat' | 'per_day' | 'per_night' | 'per_person_day';
@@ -42,7 +42,7 @@ export interface BudgetTripContext {
   name: string;
   start: string | null;
   end: string | null;
-  destinations: string[];
+  destinations?: string[];
   home_currency?: string;
   exchange_rates?: TripExchangeRates;
   status?: string;
@@ -461,8 +461,8 @@ export function computeBudgetSummary(
   };
 }
 
-export function mapSpotCategoryToBudgetName(spotCategory: SpotCategory): string {
-  switch (spotCategory) {
+export function mapPlaceCategoryToBudgetName(placeCategory: PlaceCategory): string {
+  switch (placeCategory) {
     case 'lodging':
       return 'Lodging';
     case 'restaurant':
@@ -480,29 +480,33 @@ export function mapSpotCategoryToBudgetName(spotCategory: SpotCategory): string 
 }
 
 export function buildSpotExpenseDraft(
-  spot: Spot,
+  place: Destination,
   visit: Visit,
   categories: BudgetCategory[],
   derived: DerivedVariables,
   homeCurrency = DEFAULT_HOME_CURRENCY,
 ): SpotExpenseDraft | null {
-  if (spot.estimated_cost === null || !Number.isFinite(spot.estimated_cost) || spot.estimated_cost <= 0) {
+  if (
+    place.estimated_cost === null ||
+    !Number.isFinite(place.estimated_cost) ||
+    place.estimated_cost <= 0
+  ) {
     return null;
   }
 
-  const unit = spot.estimated_cost_unit ?? 'total';
+  const unit = place.estimated_cost_unit ?? 'total';
   let multiplier = 1;
   let scaleNote = '';
 
   if (unit === 'per_person') {
     multiplier = Math.max(1, derived.people);
-    scaleNote = `${formatCurrency(spot.estimated_cost, spot.estimated_cost_currency || homeCurrency)}/person × ${multiplier}`;
+    scaleNote = `${formatCurrency(place.estimated_cost, place.estimated_cost_currency || homeCurrency)}/person × ${multiplier}`;
   } else if (unit === 'per_night') {
     multiplier = 1;
-    scaleNote = `${formatCurrency(spot.estimated_cost, spot.estimated_cost_currency || homeCurrency)}/night × 1`;
+    scaleNote = `${formatCurrency(place.estimated_cost, place.estimated_cost_currency || homeCurrency)}/night × 1`;
   }
 
-  const suggestedCategoryName = mapSpotCategoryToBudgetName(spot.category);
+  const suggestedCategoryName = mapPlaceCategoryToBudgetName(place.category);
   const matchedCategory =
     categories.find((c) => c.name.toLowerCase() === suggestedCategoryName.toLowerCase()) ??
     categories.find((c) => c.name.toLowerCase() === 'other') ??
@@ -510,15 +514,15 @@ export function buildSpotExpenseDraft(
     null;
 
   return {
-    title: spot.name,
+    title: place.name,
     categoryId: matchedCategory?.id ?? null,
     suggestedCategoryName,
     status: 'estimated',
-    amount: roundCents(spot.estimated_cost * multiplier),
-    currency: normalizeCurrency(spot.estimated_cost_currency, homeCurrency),
+    amount: roundCents(place.estimated_cost * multiplier),
+    currency: normalizeCurrency(place.estimated_cost_currency, homeCurrency),
     visit: visit.id,
     date: visit.date,
-    notes: scaleNote ? `Promoted from Spot (${scaleNote})` : 'Promoted from Spot estimate',
+    notes: scaleNote ? `Promoted from Place (${scaleNote})` : 'Promoted from Place estimate',
   };
 }
 
@@ -724,12 +728,28 @@ export function computePastDestinationSpend(
   allTrips: BudgetTripContext[],
   allCategories: BudgetCategory[],
   allExpenses: Expense[],
+  allVisits: Visit[] = [],
 ): PastTripSpendSummary[] {
-  const destSet = new Set(currentTrip.destinations);
+  const destIdsForTrip = (tripId: string, fallback?: string[]): Set<string> => {
+    const s = new Set<string>(fallback ?? []);
+    for (const v of allVisits) {
+      if (v.trip === tripId) s.add(v.destination);
+    }
+    return s;
+  };
+
+  const destSet = destIdsForTrip(currentTrip.id, currentTrip.destinations);
   if (destSet.size === 0) return [];
 
   const candidateTrips = allTrips
-    .filter((t) => t.id !== currentTrip.id && t.destinations.some((d) => destSet.has(d)))
+    .filter((t) => {
+      if (t.id === currentTrip.id) return false;
+      const otherDests = destIdsForTrip(t.id, t.destinations);
+      for (const d of otherDests) {
+        if (destSet.has(d)) return true;
+      }
+      return false;
+    })
     .sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''));
 
   const catNameById = new Map(allCategories.map((c) => [c.id, c.name]));

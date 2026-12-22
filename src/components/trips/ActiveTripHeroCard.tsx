@@ -6,11 +6,10 @@ import {
   getLocalTodayIso,
   pickActiveTodayTrips,
   type Destination,
-  type Spot,
 } from '@/engine';
 import { getOfflineTripPack } from '@/lib/offline-packs';
 import { listLodgings, listTransits } from '@/lib/pb-logistics';
-import { listSpots, listVisits } from '@/lib/pb-places';
+import { listVisits } from '@/lib/pb-places';
 import type { TripRecord } from '@/lib/pb-trips';
 
 export interface ActiveTripHeroCardProps {
@@ -45,7 +44,6 @@ async function loadHeroSummary(
         lodgings: pack.lodgings,
         transits: pack.transits,
         visits: pack.visits,
-        spots: pack.spots,
         destinations: pack.destinations,
         documents: pack.documents ?? [],
         entries: pack.entries,
@@ -57,17 +55,16 @@ async function loadHeroSummary(
         dayNumber: snap.dayNumber,
         totalDays: snap.totalDays,
         baseName: snap.primaryBase?.name ?? null,
-        nextStopName: nextStop?.spot?.name ?? null,
+        nextStopName: nextStop?.destination?.name ?? null,
         nextStopTime: nextStop?.visit.time ?? null,
         stopsCount: snap.visits.length,
       };
     }
 
-    const [lodgings, transits, allVisits, spots] = await Promise.all([
+    const [lodgings, transits, allVisits] = await Promise.all([
       listLodgings(trip.id).catch(() => []),
       listTransits(trip.id).catch(() => []),
       listVisits().catch(() => []),
-      listSpots().catch(() => [] as Spot[]),
     ]);
 
     const snap = buildTodaySnapshot({
@@ -77,7 +74,6 @@ async function loadHeroSummary(
       lodgings,
       transits,
       visits: allVisits.filter((v) => v.trip === trip.id),
-      spots,
       destinations,
       documents: [],
       entries: [],
@@ -89,7 +85,7 @@ async function loadHeroSummary(
       dayNumber: snap.dayNumber,
       totalDays: snap.totalDays,
       baseName: snap.primaryBase?.name ?? null,
-      nextStopName: nextStop?.spot?.name ?? null,
+      nextStopName: nextStop?.destination?.name ?? null,
       nextStopTime: nextStop?.visit.time ?? null,
       stopsCount: snap.visits.length,
     };

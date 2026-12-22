@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  matchSpotForLodging,
+  matchDestinationForLodging,
   parseExtractedDocument,
   rankTripsForExtraction,
   reconcileDocumentIntake,
@@ -8,13 +8,12 @@ import {
 } from './document-intake';
 import type { TripDocument } from './documents';
 import type { Lodging, Transit } from './logistics';
-import type { Destination, Spot } from './places';
+import type { Destination } from './places';
 
 function makeLodging(partial: Partial<Lodging>): Lodging {
   return {
     id: partial.id ?? 'lodg_1',
     trip: partial.trip ?? 'trip_1',
-    spot: partial.spot ?? null,
     destination: partial.destination ?? null,
     name: partial.name ?? 'Sample Resort',
     kind: partial.kind ?? 'resort',
@@ -157,7 +156,7 @@ describe('document-intake engine', () => {
     }
   });
 
-  it('smart-merges a lodging confirmation into an existing planned stay and links matching Spot', () => {
+  it('smart-merges a lodging confirmation into an existing planned stay and links matching Place', () => {
     const existing = makeLodging({
       id: 'lodg_existing',
       name: 'Coral Bay Resort',
@@ -166,13 +165,13 @@ describe('document-intake engine', () => {
       check_out: '2027-03-06',
       notes: 'Ask for upper floor.',
     });
-    const spots: Spot[] = [
+    const destinations: Destination[] = [
       {
-        id: 'spot_coral',
-        destination: 'dest_keys',
+        id: 'dest_coral',
         name: 'Coral Bay Resort & Marina',
         category: 'lodging',
         stance: 'recommended',
+        tags: ['Florida Keys'],
         recommended_by: '',
         url: '',
         address: '',
@@ -186,7 +185,7 @@ describe('document-intake engine', () => {
       },
     ];
 
-    expect(matchSpotForLodging('Coral Bay Resort', spots, ['dest_keys'])?.id).toBe('spot_coral');
+    expect(matchDestinationForLodging('Coral Bay Resort', destinations)?.id).toBe('dest_coral');
 
     const extracted = parseExtractedDocument({
       detected_type: 'lodging',
@@ -217,8 +216,7 @@ describe('document-intake engine', () => {
       extracted,
       existingLodgings: [existing],
       existingTransits: [],
-      spots,
-      tripDestinationIds: ['dest_keys'],
+      destinations,
       documentId: 'doc_lodg_1',
     });
 
@@ -232,7 +230,7 @@ describe('document-intake engine', () => {
       expect(updateCmd.payload.check_in_time).toBe('15:00');
       expect(updateCmd.payload.check_out_time).toBe('10:30');
       expect(updateCmd.payload.confirmation_number).toBe('RES-9901');
-      expect(updateCmd.payload.spot).toBe('spot_coral');
+      expect(updateCmd.payload.destination).toBe('dest_coral');
       expect(updateCmd.payload.notes).toContain('Ask for upper floor.');
       expect(updateCmd.payload.notes).toContain('Deposit paid: $250.');
     }
@@ -383,7 +381,6 @@ describe('document-intake engine', () => {
         name: 'Summer Lake Camping',
         start: '2027-07-10',
         end: '2027-07-18',
-        destinations: ['d_lake'],
         status: 'planning',
       },
       {
@@ -391,13 +388,44 @@ describe('document-intake engine', () => {
         name: '2027 Florida Keys',
         start: '2027-02-26',
         end: '2027-03-06',
-        destinations: ['d_keys'],
         status: 'planning',
       },
     ];
     const destinations: Destination[] = [
-      { id: 'd_lake', name: 'Northern Michigan', latitude: null, longitude: null, notes: '' },
-      { id: 'd_keys', name: 'Islamorada, Florida', latitude: null, longitude: null, notes: '' },
+      {
+        id: 'd_lake',
+        name: 'Northern Michigan',
+        category: 'area',
+        stance: 'recommended',
+        tags: [],
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: null,
+        longitude: null,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      },
+      {
+        id: 'd_keys',
+        name: 'Islamorada, Florida',
+        category: 'area',
+        stance: 'recommended',
+        tags: [],
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: null,
+        longitude: null,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      },
     ];
 
     const extracted = parseExtractedDocument({

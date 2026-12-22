@@ -10,8 +10,7 @@ import {
   type Destination,
   type Lodging,
   type PhotoTripMatchResult,
-  type Spot,
-  type SpotCategory,
+  type PlaceCategory,
   type TodayVisitItem,
   type Visit,
 } from '@/engine';
@@ -24,7 +23,7 @@ import {
   uploadExpenseReceipts,
 } from '@/lib/pb-budget';
 import { createJournalEntry, uploadTripPhoto } from '@/lib/pb-journal';
-import { createSpot, createVisit } from '@/lib/pb-places';
+import { createDestination, createVisit } from '@/lib/pb-places';
 import type { TripRecord } from '@/lib/pb-trips';
 
 function currentLocalTimeHHMM(): string {
@@ -360,7 +359,6 @@ export interface QuickPhotoModalProps {
   targetDate: string;
   todayVisits: TodayVisitItem[];
   allVisits: Visit[];
-  spots: Spot[];
   destinations: Destination[];
   lodgings: Lodging[];
   isOnline: boolean;
@@ -396,9 +394,7 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
       longitude: lng,
       takenAt: ts,
       selectedDate: props.targetDate,
-      tripDestinationIds: props.trip.destinations,
       visits: props.allVisits,
-      spots: props.spots,
       lodgings: props.lodgings,
       destinations: props.destinations,
     });
@@ -540,7 +536,7 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
                   props.isOnline &&
                   latitude() !== null &&
                   longitude() !== null &&
-                  matchResult()?.outsideAllSpots
+                  matchResult()?.outsideAllPlaces
                 }
               >
                 <button
@@ -549,7 +545,7 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
                   onClick={() => setShowImpromptu(true)}
                 >
                   <Plus size={13} aria-hidden="true" />
-                  Create Spot Here
+                  Create Place Here
                 </button>
               </Show>
             </div>
@@ -571,7 +567,7 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
               <For each={props.todayVisits}>
                 {(item) => (
                   <option value={item.visit.id} selected={item.visit.id === visitId()}>
-                    {item.spot?.name ?? 'Scheduled Stop'}
+                    {item.destination?.name ?? 'Scheduled Stop'}
                   </option>
                 )}
               </For>
@@ -634,32 +630,28 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
           return (
             <ImpromptuSpotModal
               tripId={props.trip.id}
-              tripDestinationIds={props.trip.destinations}
-              destinations={props.destinations}
               latitude={latitude()!}
               longitude={longitude()!}
-              defaultDestinationId={matchResult()?.nearestDestinationId ?? null}
               defaultDate={exifDate ?? props.targetDate}
               defaultTime={exifTime}
               onClose={() => setShowImpromptu(false)}
-              onCreated={async ({ spot, visit }) => {
-                setCustomVisit({ id: visit.id, label: spot.name });
+              onCreated={async ({ destination, visit }) => {
+                setCustomVisit({ id: visit.id, label: destination.name });
                 setVisitId(visit.id);
                 setMatchResult({
                   bestMatch: {
                     kind: 'visit',
                     visitId: visit.id,
-                    spotId: spot.id,
                     lodgingId: null,
-                    destinationId: spot.destination,
-                    label: spot.name,
+                    destinationId: destination.id,
+                    label: destination.name,
                     distanceM: 0,
                     effectiveRadiusM: 300,
                     dateMatches: true,
                   },
                   allMatches: [],
-                  nearestDestinationId: spot.destination,
-                  outsideAllSpots: false,
+                  nearestDestinationId: destination.id,
+                  outsideAllPlaces: false,
                 });
                 await props.onSaved();
               }}
@@ -674,43 +666,33 @@ export function QuickPhotoModal(props: QuickPhotoModalProps) {
 export interface QuickAddStopModalProps {
   trip: TripRecord;
   destinations: Destination[];
-  spots: Spot[];
   targetDate: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
 
-const SPOT_CATEGORIES: readonly SpotCategory[] = [
+const PLACE_CATEGORIES: readonly PlaceCategory[] = [
   'activity',
   'restaurant',
   'park',
   'shop',
   'lodging',
+  'area',
   'tip',
   'other',
 ];
 
 export function QuickAddStopModal(props: QuickAddStopModalProps) {
-  const tripDestinations = createMemo(() => {
-    const set = new Set(props.trip.destinations);
-    const matching = props.destinations.filter((d) => set.has(d.id));
-    return matching.length > 0 ? matching : props.destinations;
-  });
-
-  const tripSpots = createMemo(() => {
-    const destIds = new Set(tripDestinations().map((d) => d.id));
-    return props.spots
-      .filter((s) => destIds.has(s.destination))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  });
+  const sortedPlaces = createMemo(() =>
+    [...props.destinations].sort((a, b) => a.name.localeCompare(b.name)),
+  );
 
   const [mode, setMode] = createSignal<'existing' | 'new'>(
-    tripSpots().length > 0 ? 'existing' : 'new',
+    sortedPlaces().length > 0 ? 'existing' : 'new',
   );
-  const [spotId, setSpotId] = createSignal(tripSpots()[0]?.id ?? '');
+  const [placeId, setPlaceId] = createSignal(sortedPlaces()[0]?.id ?? '');
   const [newName, setNewName] = createSignal('');
-  const [newCategory, setNewCategory] = createSignal<SpotCategory>('activity');
-  const [newDestId, setNewDestId] = createSignal(tripDestinations()[0]?.id ?? '');
+  const [newCategory, setNewCategory] = createSignal<PlaceCategory>('activity');
   const [time, setTime] = createSignal('');
   const [notes, setNotes] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -721,23 +703,18 @@ export function QuickAddStopModal(props: QuickAddStopModalProps) {
     setError(null);
     setBusy(true);
     try {
-      let resolvedSpotId = spotId();
+      let resolvedPlaceId = placeId();
       if (mode() === 'new') {
         if (!newName().trim()) {
-          setError('Spot name is required.');
+          setError('Place name is required.');
           setBusy(false);
           return;
         }
-        if (!newDestId()) {
-          setError('Select a destination for this new spot.');
-          setBusy(false);
-          return;
-        }
-        const createdSpot = await createSpot({
-          destination: newDestId(),
+        const createdPlace = await createDestination({
           name: newName().trim(),
           category: newCategory(),
           stance: 'recommended',
+          tags: [],
           recommended_by: '',
           url: '',
           address: '',
@@ -749,16 +726,16 @@ export function QuickAddStopModal(props: QuickAddStopModalProps) {
           attributes: {},
           notes: '',
         });
-        resolvedSpotId = createdSpot.id;
-      } else if (!resolvedSpotId) {
-        setError('Pick an existing spot or switch to New Spot.');
+        resolvedPlaceId = createdPlace.id;
+      } else if (!resolvedPlaceId) {
+        setError('Pick an existing place or switch to New Place.');
         setBusy(false);
         return;
       }
 
       await createVisit({
         trip: props.trip.id,
-        spot: resolvedSpotId,
+        destination: resolvedPlaceId,
         status: 'planned',
         date: props.targetDate,
         time: time().trim() || null,
@@ -808,10 +785,10 @@ export function QuickAddStopModal(props: QuickAddStopModalProps) {
             type="button"
             class="chip"
             classList={{ active: mode() === 'existing' }}
-            disabled={tripSpots().length === 0}
+            disabled={sortedPlaces().length === 0}
             onClick={() => setMode('existing')}
           >
-            Existing Spot ({tripSpots().length})
+            Saved Place ({sortedPlaces().length})
           </button>
           <button
             type="button"
@@ -819,16 +796,16 @@ export function QuickAddStopModal(props: QuickAddStopModalProps) {
             classList={{ active: mode() === 'new' }}
             onClick={() => setMode('new')}
           >
-            New Impromptu Spot
+            New Impromptu Place
           </button>
         </div>
 
         <Show
           when={mode() === 'existing'}
           fallback={
-            <>
+            <div class="editor-grid">
               <div class="field">
-                <label for="qs-name">Spot Name</label>
+                <label for="qs-name">Place Name</label>
                 <input
                   ref={(el) => focusField(el)}
                   id="qs-name"
@@ -839,57 +816,38 @@ export function QuickAddStopModal(props: QuickAddStopModalProps) {
                   onInput={(e) => setNewName(e.currentTarget.value)}
                 />
               </div>
-              <div class="editor-grid">
-                <div class="field">
-                  <label for="qs-cat">Category</label>
-                  <select
-                    id="qs-cat"
-                    class="select-input"
-                    value={newCategory()}
-                    onChange={(e) => setNewCategory(e.currentTarget.value as SpotCategory)}
-                  >
-                    <For each={SPOT_CATEGORIES}>
-                      {(c) => (
-                        <option value={c} selected={c === newCategory()}>
-                          {c}
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="qs-dest">Destination</label>
-                  <select
-                    id="qs-dest"
-                    class="select-input"
-                    value={newDestId()}
-                    onChange={(e) => setNewDestId(e.currentTarget.value)}
-                  >
-                    <For each={tripDestinations()}>
-                      {(d) => (
-                        <option value={d.id} selected={d.id === newDestId()}>
-                          {d.name}
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </div>
+              <div class="field">
+                <label for="qs-cat">Category</label>
+                <select
+                  id="qs-cat"
+                  class="select-input"
+                  value={newCategory()}
+                  onChange={(e) => setNewCategory(e.currentTarget.value as PlaceCategory)}
+                >
+                  <For each={PLACE_CATEGORIES}>
+                    {(c) => (
+                      <option value={c} selected={c === newCategory()}>
+                        {c}
+                      </option>
+                    )}
+                  </For>
+                </select>
               </div>
-            </>
+            </div>
           }
         >
           <div class="field">
-            <label for="qs-existing">Spot</label>
+            <label for="qs-existing">Place</label>
             <select
               id="qs-existing"
               class="select-input"
-              value={spotId()}
-              onChange={(e) => setSpotId(e.currentTarget.value)}
+              value={placeId()}
+              onChange={(e) => setPlaceId(e.currentTarget.value)}
             >
-              <For each={tripSpots()}>
-                {(s) => (
-                  <option value={s.id} selected={s.id === spotId()}>
-                    {s.name} ({s.category})
+              <For each={sortedPlaces()}>
+                {(d) => (
+                  <option value={d.id} selected={d.id === placeId()}>
+                    {d.name} ({d.category})
                   </option>
                 )}
               </For>

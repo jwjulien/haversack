@@ -20,6 +20,7 @@ import {
   computeBookingReminderSuggestions,
   computeLodgingNights,
   computeTripLogisticsCoverage,
+  destinationHref,
   formatCurrency,
   formatLeadTimeSummary,
   formatMoneyInput,
@@ -30,7 +31,6 @@ import {
   resolveLodgingAttributes,
   roundCents,
   sortLodgings,
-  spotHref,
   suggestAttributeValues,
   suggestLodgingAttributeKeys,
   type BookingLeadUnit,
@@ -41,7 +41,6 @@ import {
   type Lodging,
   type LodgingKind,
   type LodgingStatus,
-  type Spot,
   type TripDocument,
   type TripEntry,
 } from '@/engine';
@@ -64,7 +63,6 @@ export interface LodgingPrefill {
 export interface LodgingTabProps {
   trip: TripRecord;
   destinations: Destination[];
-  spots: Spot[];
   lodgings: Lodging[];
   expenses: Expense[];
   entries?: TripEntry[];
@@ -110,7 +108,6 @@ export function LodgingTab(props: LodgingTabProps) {
   const [showLodgingForm, setShowLodgingForm] = createSignal(false);
   const [editingLodgingId, setEditingLodgingId] = createSignal<string | null>(null);
   const [lName, setLName] = createSignal('');
-  const [lSpot, setLSpot] = createSignal('');
   const [lDest, setLDest] = createSignal('');
   const [lKind, setLKind] = createSignal<LodgingKind>('hotel');
   const [lStatus, setLStatus] = createSignal<LodgingStatus>('planned');
@@ -135,28 +132,27 @@ export function LodgingTab(props: LodgingTabProps) {
   let lodgingNameInput: HTMLInputElement | undefined;
 
   const suggestedAttrKeys = createMemo(() =>
-    suggestLodgingAttributeKeys(props.lodgings, props.spots, lKind()),
+    suggestLodgingAttributeKeys(props.lodgings, props.destinations, lKind()),
   );
 
   const sortedLodgings = createMemo(() => sortLodgings(props.lodgings));
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
   const homeCurrency = createMemo(() => normalizeCurrency(props.trip.home_currency));
 
-  const selectedSpotInheritedAttrs = createMemo(() => {
-    const spotId = lSpot();
-    if (!spotId) return [] as Array<[string, string]>;
-    const s = spotsById().get(spotId);
-    return Object.entries(s?.attributes ?? {});
+  const selectedPlaceInheritedAttrs = createMemo(() => {
+    const destId = lDest();
+    if (!destId) return [] as Array<[string, string]>;
+    const d = destsById().get(destId);
+    return Object.entries(d?.attributes ?? {});
   });
 
-  const selectedSpotBookingHint = createMemo(() => {
-    const spotId = lSpot();
-    if (!spotId) return null;
-    const s = spotsById().get(spotId);
-    if (!s?.requires_reservation) return null;
-    return formatLeadTimeSummary(s.booking_lead_value, s.booking_lead_unit, s.booking_open_time)
-      ?? 'Reservation required (from Spot)';
+  const selectedPlaceBookingHint = createMemo(() => {
+    const destId = lDest();
+    if (!destId) return null;
+    const d = destsById().get(destId);
+    if (!d?.requires_reservation) return null;
+    return formatLeadTimeSummary(d.booking_lead_value, d.booking_lead_unit, d.booking_open_time)
+      ?? 'Reservation required (from Place)';
   });
 
   const lodgingBookingSuggestions = createMemo(() =>
@@ -165,7 +161,7 @@ export function LodgingTab(props: LodgingTabProps) {
       props.lodgings,
       [],
       [],
-      spotsById(),
+      destsById(),
       props.entries ?? [],
     ),
   );
@@ -192,14 +188,9 @@ export function LodgingTab(props: LodgingTabProps) {
     return ordered;
   });
 
-  const linkedDestSpots = createMemo(() => {
-    const destSet = new Set(props.trip.destinations);
-    const list =
-      destSet.size > 0
-        ? props.spots.filter((s) => destSet.has(s.destination))
-        : props.spots;
-    return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  });
+  const sortedPlaces = createMemo(() =>
+    [...props.destinations].sort((a, b) => a.name.localeCompare(b.name)),
+  );
 
   const coverage = createMemo(() =>
     computeTripLogisticsCoverage(props.trip, props.lodgings, []),
@@ -220,7 +211,6 @@ export function LodgingTab(props: LodgingTabProps) {
 
   const lodgingDirty = createFormDirtyTracker(() => ({
     name: lName(),
-    spot: lSpot(),
     dest: lDest(),
     kind: lKind(),
     status: lStatus(),
@@ -253,8 +243,7 @@ export function LodgingTab(props: LodgingTabProps) {
     guardNavigation(() => {
       setEditingLodgingId(null);
       setLName('');
-      setLSpot('');
-      setLDest(props.trip.destinations[0] ?? '');
+      setLDest('');
       setLKind('hotel');
       setLStatus('planned');
       setLCheckIn(prefill?.check_in ?? props.trip.start ?? '');
@@ -294,7 +283,6 @@ export function LodgingTab(props: LodgingTabProps) {
     guardNavigation(() => {
       setEditingLodgingId(l.id);
       setLName(l.name);
-      setLSpot(l.spot ?? '');
       setLDest(l.destination ?? '');
       setLKind(l.kind);
       setLStatus(l.status);
@@ -327,21 +315,20 @@ export function LodgingTab(props: LodgingTabProps) {
     });
   };
 
-  const handleSpotSelectForLodging = (spotId: string) => {
-    setLSpot(spotId);
-    if (!spotId) return;
-    const s = spotsById().get(spotId);
-    if (!s) return;
-    if (!lName().trim()) setLName(s.name);
-    if (!lDest()) setLDest(s.destination);
-    if (!lAddress().trim() && s.address) setLAddress(s.address);
-    if (!lUrl().trim() && s.url) setLUrl(s.url);
-    if (!lCoords().trim() && s.latitude !== null && s.longitude !== null) {
-      setLCoords(`${s.latitude.toFixed(5)}, ${s.longitude.toFixed(5)}`);
+  const handlePlaceSelectForLodging = (destId: string) => {
+    setLDest(destId);
+    if (!destId) return;
+    const d = destsById().get(destId);
+    if (!d) return;
+    if (!lName().trim()) setLName(d.name);
+    if (!lAddress().trim() && d.address) setLAddress(d.address);
+    if (!lUrl().trim() && d.url) setLUrl(d.url);
+    if (!lCoords().trim() && d.latitude !== null && d.longitude !== null) {
+      setLCoords(`${d.latitude.toFixed(5)}, ${d.longitude.toFixed(5)}`);
     }
-    if (s.name.toLowerCase().includes('camp') || s.name.toLowerCase().includes('site ')) {
+    if (d.name.toLowerCase().includes('camp') || d.name.toLowerCase().includes('site ')) {
       setLKind('campground');
-    } else if (s.name.toLowerCase().includes('resort')) {
+    } else if (d.name.toLowerCase().includes('resort')) {
       setLKind('resort');
     }
   };
@@ -386,7 +373,6 @@ export function LodgingTab(props: LodgingTabProps) {
 
       const id = editingLodgingId();
       const payload = {
-        spot: lSpot() || null,
         destination: lDest() || null,
         name: lName().trim(),
         kind: lKind(),
@@ -412,12 +398,12 @@ export function LodgingTab(props: LodgingTabProps) {
       };
       if (id) {
         const updated = await updateLodging(id, payload);
-        const linkedSpot = updated.spot ? spotsById().get(updated.spot) ?? null : null;
+        const linkedPlace = updated.destination ? destsById().get(updated.destination) ?? null : null;
         await syncBookingReminderForEntity(
           props.trip,
           'lodging',
           updated,
-          linkedSpot,
+          linkedPlace,
           props.entries,
         ).catch(() => {});
       } else {
@@ -583,21 +569,19 @@ export function LodgingTab(props: LodgingTabProps) {
                 </select>
               </div>
               <div class="field">
-                <label for="l-spot">Link Saved Spot (optional)</label>
+                <label for="l-dest">Link Saved Place (optional)</label>
                 <select
-                  id="l-spot"
+                  id="l-dest"
                   class="select-input"
-                  value={lSpot()}
-                  onChange={(e) => handleSpotSelectForLodging(e.currentTarget.value)}
+                  value={lDest()}
+                  onChange={(e) => handlePlaceSelectForLodging(e.currentTarget.value)}
                 >
-                  <option value="">Standalone (one-off stay)</option>
-                  <For each={linkedDestSpots()}>
-                    {(s) => (
-                      <option value={s.id}>
-                        {s.name}
-                        {destsById().get(s.destination)
-                          ? ` (${destsById().get(s.destination)!.name})`
-                          : ''}
+                  <option value="" selected={lDest() === ''}>Standalone (one-off stay)</option>
+                  <For each={sortedPlaces()}>
+                    {(d) => (
+                      <option value={d.id} selected={d.id === lDest()}>
+                        {d.name}
+                        {d.category ? ` (${d.category})` : ''}
                       </option>
                     )}
                   </For>
@@ -724,7 +708,7 @@ export function LodgingTab(props: LodgingTabProps) {
                 <div style={{ 'margin-top': '10px' }}>
                   <CoordinatePicker
                     id="l-coords"
-                    label='Lodging Coordinates (optional "lat, lng" — inherits from Spot/Destination if blank)'
+                    label='Lodging Coordinates (optional "lat, lng" — inherits from Place if blank)'
                     coordsText={lCoords()}
                     onChangeText={setLCoords}
                   />
@@ -746,10 +730,10 @@ export function LodgingTab(props: LodgingTabProps) {
                   Add Attribute
                 </button>
               </div>
-              <Show when={selectedSpotInheritedAttrs().length > 0}>
+              <Show when={selectedPlaceInheritedAttrs().length > 0}>
                 <div class="chip-list" style={{ 'margin-top': '4px' }}>
-                  <span class="list-row-sub">Inherited from linked Spot:</span>
-                  <For each={selectedSpotInheritedAttrs()}>
+                  <span class="list-row-sub">Inherited from linked Place:</span>
+                  <For each={selectedPlaceInheritedAttrs()}>
                     {([k, v]) => (
                       <span class="pill">
                         {k}: {v}
@@ -769,7 +753,7 @@ export function LodgingTab(props: LodgingTabProps) {
                     {(pair, idx) => {
                       const valListId = `lodging-attr-val-${idx}`;
                       const suggestedVals = () =>
-                        suggestAttributeValues(pair().key, props.lodgings, props.spots);
+                        suggestAttributeValues(pair().key, props.lodgings, props.destinations);
                       return (
                         <div class="attr-row">
                           <input
@@ -830,15 +814,15 @@ export function LodgingTab(props: LodgingTabProps) {
                   />
                   <span>Requires Advance Reservation / Booking Reminder</span>
                 </label>
-                <Show when={selectedSpotBookingHint()}>
+                <Show when={selectedPlaceBookingHint()}>
                   {(hint) => (
-                    <span class="pill pill-warm" title="Inherited from linked Spot">
-                      Spot default: {hint()}
+                    <span class="pill pill-warm" title="Inherited from linked Place">
+                      Place default: {hint()}
                     </span>
                   )}
                 </Show>
               </div>
-              <Show when={lRequiresRes() || Boolean(selectedSpotBookingHint()) || Boolean(lBookBy())}>
+              <Show when={lRequiresRes() || Boolean(selectedPlaceBookingHint()) || Boolean(lBookBy())}>
                 <div class="editor-grid" style={{ 'margin-top': '10px' }}>
                   <div class="field">
                     <label for="l-lead-val">Lead Time Override (optional)</label>
@@ -1062,9 +1046,9 @@ export function LodgingTab(props: LodgingTabProps) {
             <For each={sortedLodgings()}>
               {(l) => {
                 const nights = () => computeLodgingNights(l);
-                const linkedSpot = () => (l.spot ? spotsById().get(l.spot) : undefined);
+                const linkedPlace = () => (l.destination ? destsById().get(l.destination) : undefined);
                 const effectiveAttrEntries = () =>
-                  Object.entries(resolveLodgingAttributes(l, linkedSpot()));
+                  Object.entries(resolveLodgingAttributes(l, linkedPlace()));
                 const budgetInfo = () => lodgingBudgetById().get(l.id) ?? { count: 0, total: 0 };
                 const remainingCost = () =>
                   l.estimated_cost !== null && l.estimated_cost > 0
@@ -1094,14 +1078,14 @@ export function LodgingTab(props: LodgingTabProps) {
                         <div class="list-row-title-line">
                           <BedDouble size={15} class="kind-icon" aria-hidden="true" />
                           <Show
-                            when={linkedSpot()}
+                            when={linkedPlace()}
                             fallback={<span class="list-row-title">{l.name}</span>}
                           >
-                            {(s) => (
+                            {(d) => (
                               <A
-                                href={spotHref(s().destination, s().id)}
+                                href={destinationHref(d().id)}
                                 class="list-row-title inline-place-link"
-                                title={`Open ${s().name} in Places`}
+                                title={`Open ${d().name} in Places`}
                               >
                                 {l.name}
                               </A>

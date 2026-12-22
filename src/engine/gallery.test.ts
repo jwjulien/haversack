@@ -7,27 +7,21 @@ import {
   groupPhotosByMonth,
   groupPhotosByTrip,
 } from './gallery';
-import type { Destination, Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import type { TripPhoto } from './timeline';
 
 const destinations: Destination[] = [
-  { id: 'd1', name: 'Edinburgh', latitude: 55.9533, longitude: -3.1883, notes: '' },
-  { id: 'd2', name: 'Au Sable Camping', latitude: 44.4681, longitude: -83.5879, notes: '' },
-  { id: 'd3', name: 'No Coords Park', latitude: null, longitude: null, notes: '' },
-];
-
-const spots: Spot[] = [
   {
-    id: 's1',
-    destination: 'd1',
+    id: 'd1',
     name: 'Edinburgh Castle',
     category: 'activity',
     stance: 'recommended',
+    tags: ['Edinburgh'],
     recommended_by: '',
     url: '',
     address: '',
-    latitude: null, // inherits d1
-    longitude: null,
+    latitude: 55.9533,
+    longitude: -3.1883,
     estimated_cost: null,
     estimated_cost_currency: 'USD',
     estimated_cost_unit: null,
@@ -35,16 +29,16 @@ const spots: Spot[] = [
     notes: '',
   },
   {
-    id: 's2',
-    destination: 'd2',
-    name: 'Site 68D',
+    id: 'd2',
+    name: 'Au Sable Camping',
     category: 'lodging',
     stance: 'recommended',
+    tags: [],
     recommended_by: '',
     url: '',
     address: '',
-    latitude: 44.4707, // own spot coords
-    longitude: -83.5911,
+    latitude: 44.4681,
+    longitude: -83.5879,
     estimated_cost: null,
     estimated_cost_currency: 'USD',
     estimated_cost_unit: null,
@@ -52,11 +46,11 @@ const spots: Spot[] = [
     notes: '',
   },
   {
-    id: 's3',
-    destination: 'd3',
-    name: 'Mystery Trail',
+    id: 'd3',
+    name: 'No Coords Park',
     category: 'park',
     stance: 'neutral',
+    tags: [],
     recommended_by: '',
     url: '',
     address: '',
@@ -71,16 +65,16 @@ const spots: Spot[] = [
 ];
 
 const trips = [
-  { id: 't1', name: 'Scotland 2024', start: '2024-09-19', end: '2024-09-29', destinations: ['d1'] },
-  { id: 't2', name: 'Au Sable 2023', start: '2023-07-14', end: '2023-07-16', destinations: ['d2'] },
-  { id: 't3', name: 'Mystery Trip', start: '2022-05-01', end: '2022-05-02', destinations: ['d3'] },
+  { id: 't1', name: 'Scotland 2024', start: '2024-09-19', end: '2024-09-29' },
+  { id: 't2', name: 'Au Sable 2023', start: '2023-07-14', end: '2023-07-16' },
+  { id: 't3', name: 'Mystery Trip', start: '2022-05-01', end: '2022-05-02' },
 ];
 
 const visits: Visit[] = [
   {
     id: 'v1',
     trip: 't1',
-    spot: 's1',
+    destination: 'd1',
     status: 'visited',
     date: '2024-09-20',
     time: null,
@@ -91,18 +85,20 @@ const visits: Visit[] = [
   {
     id: 'v2',
     trip: 't2',
-    spot: 's2',
+    destination: 'd2',
     status: 'visited',
     date: '2023-07-14',
     time: null,
     sort_order: 1,
+    latitude: 44.4707, // Visit pin override (Site 68D)
+    longitude: -83.5911,
     verdict: null,
-    notes: '',
+    notes: 'Site 68D',
   },
   {
     id: 'v3',
     trip: 't3',
-    spot: 's3',
+    destination: 'd3',
     status: 'visited',
     date: '2022-05-01',
     time: null,
@@ -164,9 +160,9 @@ const photos: TripPhoto[] = [
 ];
 
 describe('global gallery projections', () => {
-  const enriched = enrichGalleryPhotos(photos, trips, visits, spots, destinations);
+  const enriched = enrichGalleryPhotos(photos, trips, visits, destinations);
 
-  it('resolves coordinates via Spot -> Destination -> sole Trip Destination cascade', () => {
+  it('resolves coordinates via Visit pin override -> Place -> sole Trip Place cascade', () => {
     const p1 = enriched.find((x) => x.photo.id === 'p1')!;
     expect(p1.latitude).toBe(55.9533);
     expect(p1.coordSource).toBe('destination');
@@ -177,7 +173,7 @@ describe('global gallery projections', () => {
 
     const p3 = enriched.find((x) => x.photo.id === 'p3')!;
     expect(p3.latitude).toBe(44.4707);
-    expect(p3.coordSource).toBe('spot');
+    expect(p3.coordSource).toBe('visit');
 
     const p4 = enriched.find((x) => x.photo.id === 'p4')!;
     expect(p4.latitude).toBeNull();
@@ -208,12 +204,12 @@ describe('global gallery projections', () => {
     const mapProj = buildPhotoMapLocations(enriched);
     expect(mapProj.mappedPhotoCount).toBe(3);
     expect(mapProj.unmappedPhotoCount).toBe(1);
-    // p1 & p2 both resolve to destination d1 (Edinburgh), p3 resolves to spot s2 (Site 68D)
+    // p1 & p2 both resolve to destination d1 (Edinburgh Castle), p3 resolves to visit override on d2 (Au Sable Camping)
     expect(mapProj.locations).toHaveLength(2);
     const edinburghPin = mapProj.locations.find((l) => l.destinationId === 'd1')!;
     expect(edinburghPin.photos).toHaveLength(2);
-    const sitePin = mapProj.locations.find((l) => l.spotId === 's2')!;
-    expect(sitePin.label).toBe('Site 68D');
+    const sitePin = mapProj.locations.find((l) => l.destinationId === 'd2')!;
+    expect(sitePin.label).toBe('Au Sable Camping');
     expect(sitePin.photos).toHaveLength(1);
   });
 
@@ -244,7 +240,6 @@ describe('global gallery projections', () => {
       [photoWithExif, photoTripLevelExif],
       trips,
       visits,
-      spots,
       destinations,
     );
     const e1 = res.find((x) => x.photo.id === 'p-exif')!;

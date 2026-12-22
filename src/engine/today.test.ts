@@ -9,7 +9,6 @@ import {
   relativeDayLabel,
   type Destination,
   type Lodging,
-  type Spot,
   type Transit,
   type TripDocument,
   type TripEntry,
@@ -19,17 +18,27 @@ import {
 const BASE_DEST: Destination = {
   id: 'd1',
   name: 'Islamorada, FL',
+  category: 'area',
+  stance: 'recommended',
+  tags: [],
+  recommended_by: '',
+  url: '',
+  address: '',
   latitude: 24.9243,
   longitude: -80.6278,
+  estimated_cost: null,
+  estimated_cost_currency: 'USD',
+  estimated_cost_unit: null,
+  attributes: {},
   notes: '',
 };
 
-const BASE_SPOT: Spot = {
-  id: 's1',
-  destination: 'd1',
+const PLACE_THEATER: Destination = {
+  id: 'd2',
   name: 'Theater of the Sea',
   category: 'activity',
   stance: 'recommended',
+  tags: ['Islamorada'],
   recommended_by: '',
   url: '',
   address: '84721 Overseas Hwy',
@@ -45,7 +54,6 @@ const BASE_SPOT: Spot = {
 const LODGING_1: Lodging = {
   id: 'l1',
   trip: 't1',
-  spot: null,
   destination: 'd1',
   name: 'Caloosa Cove Resort',
   kind: 'resort',
@@ -106,7 +114,7 @@ const TRANSIT_1: Transit = {
 const VISIT_1: Visit = {
   id: 'v1',
   trip: 't1',
-  spot: 's1',
+  destination: 'd2',
   status: 'planned',
   date: '2026-07-06',
   time: '10:00',
@@ -188,14 +196,13 @@ describe('relativeDayLabel', () => {
 describe('buildTodaySnapshot', () => {
   it('computes active Base, transit, confirmations, and departure-day checklist on trip.start', () => {
     const snap = buildTodaySnapshot({
-      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10', destinations: ['d1'] },
+      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10' },
       targetDate: '2026-07-05',
       todayIso: '2026-07-05',
       lodgings: [LODGING_1, LODGING_2],
       transits: [TRANSIT_1],
       visits: [VISIT_1],
-      spots: [BASE_SPOT],
-      destinations: [BASE_DEST],
+      destinations: [BASE_DEST, PLACE_THEATER],
       documents: [DOC_1],
       entries: [TASK_DEP, TASK_DONE, TASK_RETURN],
       journalEntries: [],
@@ -214,14 +221,13 @@ describe('buildTodaySnapshot', () => {
 
   it('hides day-of checklist on middle days and lists scheduled visits with mapsUrl', () => {
     const snap = buildTodaySnapshot({
-      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10', destinations: ['d1'] },
+      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10' },
       targetDate: '2026-07-06',
       todayIso: '2026-07-06',
       lodgings: [LODGING_1, LODGING_2],
       transits: [TRANSIT_1],
       visits: [VISIT_1],
-      spots: [BASE_SPOT],
-      destinations: [BASE_DEST],
+      destinations: [BASE_DEST, PLACE_THEATER],
       documents: [DOC_1],
       entries: [TASK_DEP, TASK_RETURN],
       journalEntries: [],
@@ -231,20 +237,19 @@ describe('buildTodaySnapshot', () => {
     expect(snap.dayNumber).toBe(2);
     expect(snap.dayOfChecklist).toBeNull();
     expect(snap.visits).toHaveLength(1);
-    expect(snap.visits[0].spot?.name).toBe('Theater of the Sea');
+    expect(snap.visits[0].destination?.name).toBe('Theater of the Sea');
     expect(snap.visits[0].mapsUrl).toContain('24.961');
   });
 
   it('tracks handoff days with both checkout and checkin lodgings and falls back to destination coords', () => {
     const snap = buildTodaySnapshot({
-      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10', destinations: ['d1'] },
+      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10' },
       targetDate: '2026-07-08',
       todayIso: '2026-07-08',
       lodgings: [LODGING_1, LODGING_2],
       transits: [],
       visits: [],
-      spots: [BASE_SPOT],
-      destinations: [BASE_DEST],
+      destinations: [BASE_DEST, PLACE_THEATER],
       documents: [],
       entries: [],
       journalEntries: [],
@@ -259,13 +264,12 @@ describe('buildTodaySnapshot', () => {
 
   it('surfaces return-day checklist on trip.end', () => {
     const snap = buildTodaySnapshot({
-      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10', destinations: ['d1'] },
+      trip: { id: 't1', start: '2026-07-05', end: '2026-07-10' },
       targetDate: '2026-07-10',
       todayIso: '2026-07-10',
       lodgings: [LODGING_2],
       transits: [],
       visits: [],
-      spots: [],
       destinations: [BASE_DEST],
       documents: [],
       entries: [TASK_DEP, TASK_RETURN],

@@ -67,7 +67,7 @@ describe('offline outbox merge & helpers', () => {
     const baseVisit: Visit = {
       id: 'v1',
       trip: 't1',
-      spot: 's1',
+      destination: 'd1',
       date: '2027-02-27',
       time: null,
       sort_order: 0,

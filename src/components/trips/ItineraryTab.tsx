@@ -20,7 +20,6 @@ import {
   type IntakeDocumentTypeHint,
   type JournalEntry,
   type Lodging,
-  type Spot,
   type Transit,
   type TripClimateCache,
   type TripDocument,
@@ -48,7 +47,6 @@ export interface ItineraryTabProps {
   trip: TripRecord;
   allTrips: TripRecord[];
   destinations: Destination[];
-  spots: Spot[];
   allVisits: Visit[];
   visitVotes: VisitVote[];
   lodgings: Lodging[];
@@ -74,7 +72,7 @@ export interface ItineraryTabProps {
   onMarkBookingDone?: (entry: TripEntry) => void;
   onOpenPunchList?: () => void;
   onOpenAiImport?: (hint?: IntakeDocumentTypeHint) => void;
-  onPromoteVisitToBudget: (visit: Visit, spot: Spot) => Promise<void>;
+  onPromoteVisitToBudget: (visit: Visit, destination: Destination) => Promise<void>;
   onPromoteLodgingToBudget: (lodging: Lodging) => Promise<void>;
   onSplitLodgingToBudget: (
     lodging: Lodging,
@@ -201,7 +199,6 @@ export function ItineraryTab(props: ItineraryTabProps) {
           <ItineraryOverviewTab
             trip={props.trip}
             destinations={props.destinations}
-            spots={props.spots}
             visits={tripVisits()}
             lodgings={props.lodgings}
             transits={props.transits}
@@ -228,7 +225,6 @@ export function ItineraryTab(props: ItineraryTabProps) {
             trip={props.trip}
             allTrips={props.allTrips}
             destinations={props.destinations}
-            spots={props.spots}
             allVisits={props.allVisits}
             visitVotes={props.visitVotes}
             usersById={props.usersById}
@@ -253,7 +249,6 @@ export function ItineraryTab(props: ItineraryTabProps) {
           <LodgingTab
             trip={props.trip}
             destinations={props.destinations}
-            spots={props.spots}
             lodgings={props.lodgings}
             expenses={props.expenses}
             entries={props.entries}
@@ -300,7 +295,6 @@ export function ItineraryTab(props: ItineraryTabProps) {
             visits={tripVisits()}
             lodgings={props.lodgings}
             transits={props.transits}
-            spots={props.spots}
             destinations={props.destinations}
             journalEntries={props.journalEntries}
             photos={props.photos}

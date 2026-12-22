@@ -2,8 +2,8 @@ import L from 'leaflet';
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import type {
   BaseStayPin,
+  Destination,
   MappedRouteStop,
-  Spot,
   TripDayRoutesProjection,
 } from '@/engine';
 import {
@@ -16,8 +16,8 @@ import {
 
 export interface TripRouteMapProps {
   routes: TripDayRoutesProjection;
-  spotsById: Map<string, Spot>;
-  onOpenSpot: (destinationId: string, spotId: string) => void;
+  destinationsById: Map<string, Destination>;
+  onOpenDestination: (destinationId: string) => void;
 }
 
 type DayFilter = 'all' | 'bases' | 'unscheduled' | `day:${string}`;
@@ -52,14 +52,14 @@ export function TripRouteMap(props: TripRouteMapProps) {
       base.checkoutDate > base.startDate
         ? `${escapeHtml(base.startDate)} → ${escapeHtml(base.checkoutDate)}`
         : escapeHtml(base.startDate);
-    const spotLinkHtml = base.spot
-      ? `<button type="button" class="hs-popup-link" data-dest="${escapeHtml(base.spot.destination)}" data-spot="${escapeHtml(base.spot.id)}">View Spot →</button>`
+    const destLinkHtml = base.destination
+      ? `<button type="button" class="hs-popup-link" data-dest="${escapeHtml(base.destination.id)}">View Place →</button>`
       : '';
     marker.bindPopup(`
       <div class="hs-popup">
         <div class="hs-popup-title">Lodging: ${escapeHtml(base.lodging.name)}</div>
         <div class="hs-popup-meta">${spanText} · ${escapeHtml(base.lodging.status)}</div>
-        ${spotLinkHtml}
+        ${destLinkHtml}
       </div>
     `);
     group.addLayer(marker);
@@ -82,17 +82,17 @@ export function TripRouteMap(props: TripRouteMapProps) {
     const verdictHtml = stop.visit.verdict
       ? ` · <strong>${escapeHtml(stop.visit.verdict)}</strong>`
       : '';
-    const fallbackHtml = stop.inheritedFromDestination
-      ? `<div class="hs-popup-meta">Using ${escapeHtml(stop.destination?.name ?? 'destination')} coordinates</div>`
+    const overrideHtml = stop.isVisitOverride
+      ? `<div class="hs-popup-meta">Using visit-specific pin override</div>`
       : '';
 
     marker.bindPopup(`
       <div class="hs-popup">
-        <div class="hs-popup-title">#${stop.stopNumber} ${escapeHtml(stop.spot.name)}</div>
+        <div class="hs-popup-title">#${stop.stopNumber} ${escapeHtml(stop.destination.name)}</div>
         <div class="hs-popup-meta">${escapeHtml(dayLabel)}${timePart} · ${escapeHtml(stop.visit.status)}${verdictHtml}</div>
-        ${fallbackHtml}
-        <button type="button" class="hs-popup-link" data-dest="${escapeHtml(stop.spot.destination)}" data-spot="${escapeHtml(stop.spot.id)}">
-          View Spot →
+        ${overrideHtml}
+        <button type="button" class="hs-popup-link" data-dest="${escapeHtml(stop.destination.id)}">
+          View Place →
         </button>
       </div>
     `);
@@ -209,9 +209,9 @@ export function TripRouteMap(props: TripRouteMapProps) {
     tileLayer = createTileLayer(tileStyle()).addTo(map);
 
     const handlePopupClick = (e: MouseEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-spot]');
-      if (target?.dataset.dest && target.dataset.spot) {
-        props.onOpenSpot(target.dataset.dest, target.dataset.spot);
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-dest]');
+      if (target?.dataset.dest) {
+        props.onOpenDestination(target.dataset.dest);
       }
     };
     mapEl.addEventListener('click', handlePopupClick);
@@ -316,7 +316,7 @@ export function TripRouteMap(props: TripRouteMapProps) {
             {(v, idx) => (
               <span>
                 {idx() > 0 ? ', ' : ''}
-                {props.spotsById.get(v.spot)?.name ?? 'Spot'}
+                {props.destinationsById.get(v.destination)?.name ?? 'Place'}
               </span>
             )}
           </For>

@@ -52,13 +52,13 @@ import {
   resolveTripEmergencyProfiles,
   resolveTripRole,
   type BookingReminderSuggestion,
+  type Destination,
   type EmergencyFacility,
   type EmergencyProfile,
   type ExpenseStatus,
   type GenerationCatalog,
   type IntakeDocumentTypeHint,
   type Lodging,
-  type Spot,
   type Transit,
   type TripClimateCache,
   type TripEmergencyAttachment,
@@ -105,7 +105,7 @@ import {
   listTripPhotos,
 } from '@/lib/pb-journal';
 import { listLodgings, listTransits, updateLodging, updateTransit } from '@/lib/pb-logistics';
-import { listDestinations, listSpots, listTripVisitVotes, listVisits } from '@/lib/pb-places';
+import { listDestinations, listTripVisitVotes, listVisits } from '@/lib/pb-places';
 import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import {
   addLateTripEntry,
@@ -188,7 +188,6 @@ async function loadTripFromOfflinePack(tripId: string) {
     users: pack.users,
     allTrips: [pack.trip],
     destinations: pack.destinations,
-    spots: pack.spots,
     allVisits: pack.visits,
     visitVotes: pack.visitVotes ?? [],
     lodgings: pack.lodgings,
@@ -219,7 +218,6 @@ async function fetchTripWorkspace(tripId: string) {
       catalogData,
       allTrips,
       destinations,
-      spots,
       allVisits,
       visitVotes,
       lodgings,
@@ -240,7 +238,6 @@ async function fetchTripWorkspace(tripId: string) {
       fetchCatalogData(),
       listTrips(),
       listDestinations().catch(() => []),
-      listSpots().catch(() => []),
       listVisits().catch(() => []),
       listTripVisitVotes(tripId).catch(() => []),
       listLodgings(tripId).catch(() => []),
@@ -285,7 +282,6 @@ async function fetchTripWorkspace(tripId: string) {
       budgetCategories: allBudgetCategories.filter((c) => c.trip === tripId),
       expenses: allExpenses.filter((e) => e.trip === tripId),
       allDestinations: destinations,
-      allSpots: spots,
       users: catalogData.users,
     });
 
@@ -295,7 +291,6 @@ async function fetchTripWorkspace(tripId: string) {
       ...catalogData,
       allTrips,
       destinations,
-      spots,
       allVisits,
       visitVotes,
       lodgings,
@@ -479,10 +474,13 @@ export function TripDetailPage() {
     const climateTargets = createMemo(() => {
       const loaded = data();
       if (!loaded) return [];
+      const tripVisits =
+        mergedOutbox()?.tripVisits ??
+        loaded.allVisits.filter((v) => v.trip === loaded.trip.id);
       return resolveClimateBaseTargets(
         loaded.trip,
         loaded.lodgings,
-        loaded.spots,
+        tripVisits,
         loaded.destinations,
       );
     });
@@ -644,14 +642,14 @@ export function TripDetailPage() {
         });
         const loadedNow = data();
         if (loadedNow && prevStart !== nextStart) {
-          const spotsById = new Map(loadedNow.spots.map((s) => [s.id, s]));
+          const destsById = new Map(loadedNow.destinations.map((d) => [d.id, d]));
           const tripVisits = loadedNow.allVisits.filter((v) => v.trip === updatedTrip.id);
           await syncBookingRemindersOnTripDateChange(
             updatedTrip,
             loadedNow.lodgings,
             loadedNow.transits,
             tripVisits,
-            spotsById,
+            destsById,
             loadedNow.entries,
           ).catch(() => {});
         }
@@ -727,7 +725,7 @@ export function TripDetailPage() {
       }
     };
 
-    const handlePromoteVisitToBudget = async (visit: Visit, spot: Spot) => {
+    const handlePromoteVisitToBudget = async (visit: Visit, destination: Destination) => {
       const loaded = data();
       if (!loaded) return;
       let categories = loaded.allBudgetCategories.filter((c) => c.trip === loaded.trip.id);
@@ -739,14 +737,14 @@ export function TripDetailPage() {
         loaded.trip.answers,
       );
       const draft = buildSpotExpenseDraft(
-        spot,
+        destination,
         visit,
         categories,
         derived,
         loaded.trip.home_currency,
       );
       if (!draft || !draft.categoryId) {
-        throw new Error('This spot does not have a valid estimated cost.');
+        throw new Error('This place does not have a valid estimated cost.');
       }
       await createExpense({
         trip: loaded.trip.id,
@@ -1022,7 +1020,10 @@ export function TripDetailPage() {
                     <EmergencyVaultView
                       trip={loaded().trip}
                       lodgings={loaded().lodgings}
-                      spots={loaded().spots}
+                      visits={
+                        mergedOutbox()?.tripVisits ??
+                        loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                      }
                       destinations={loaded().destinations}
                       allHouseholdProfiles={loaded().allEmergencyProfiles}
                       attachments={loaded().emergencyAttachments}
@@ -1053,7 +1054,6 @@ export function TripDetailPage() {
                       mergedOutbox()?.tripVisits ??
                       loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
                     }
-                    spots={loaded().spots}
                     destinations={loaded().destinations}
                     documents={loaded().documents}
                     entries={loaded().entries}
@@ -1138,12 +1138,22 @@ export function TripDetailPage() {
                   <OfflineTripControl
                     tripId={loaded().trip.id}
                     isOnline={isOnline}
-                    destinations={loaded().destinations.filter((d) =>
-                      loaded().trip.destinations.includes(d.id),
-                    )}
-                    spots={loaded().spots.filter((s) =>
-                      loaded().trip.destinations.includes(s.destination),
-                    )}
+                    destinations={(() => {
+                      const visitDestIds = new Set(
+                        (
+                          mergedOutbox()?.tripVisits ??
+                          loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                        ).map((v) => v.destination),
+                      );
+                      for (const l of loaded().lodgings) {
+                        if (l.destination) visitDestIds.add(l.destination);
+                      }
+                      return loaded().destinations.filter((d) => visitDestIds.has(d.id));
+                    })()}
+                    visits={
+                      mergedOutbox()?.tripVisits ??
+                      loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
+                    }
                     lodgings={loaded().lodgings}
                     transits={loaded().transits}
                     photoCount={(mergedOutbox()?.tripPhotos ?? loaded().tripPhotos).length}
@@ -1396,7 +1406,7 @@ export function TripDetailPage() {
                     lodgings={loaded().lodgings}
                     transits={loaded().transits}
                     visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
-                    spots={loaded().spots}
+                    destinations={loaded().destinations}
                     members={tripMembers()}
                     usersById={usersById()}
                     isOnline={isOnline()}
@@ -1428,7 +1438,6 @@ export function TripDetailPage() {
                     trip={loaded().trip}
                     allTrips={loaded().allTrips}
                     destinations={loaded().destinations}
-                    spots={loaded().spots}
                     allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
                     visitVotes={loaded().visitVotes}
                     lodgings={loaded().lodgings}
@@ -1479,7 +1488,6 @@ export function TripDetailPage() {
                       mergedOutbox()?.tripVisits ??
                       loaded().allVisits.filter((v) => v.trip === loaded().trip.id)
                     }
-                    spots={loaded().spots}
                     destinations={loaded().destinations}
                     fileToken={loaded().fileToken}
                     isOnline={isOnline()}
@@ -1510,9 +1518,10 @@ export function TripDetailPage() {
                     allCategories={loaded().allBudgetCategories}
                     allExpenses={mergedOutbox()?.allExpenses ?? loaded().allExpenses}
                     visits={mergedOutbox()?.tripVisits ?? loaded().allVisits.filter((v) => v.trip === loaded().trip.id)}
+                    allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
                     lodgings={loaded().lodgings}
                     transits={loaded().transits}
-                    spots={loaded().spots}
+                    destinations={loaded().destinations}
                     fileToken={loaded().fileToken}
                     pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
                     onRefresh={async () => {
@@ -1541,7 +1550,7 @@ export function TripDetailPage() {
                 existingLodgings={loaded().lodgings}
                 existingTransits={loaded().transits}
                 existingDocuments={loaded().documents}
-                spots={loaded().spots}
+                destinations={loaded().destinations}
                 onClose={() => setIntakeOpen(false)}
                 onChangeSetCreated={(changeSet, catalog) => {
                   setReviewDrawerState({ changeSet, catalog });

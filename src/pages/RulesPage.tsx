@@ -7,7 +7,7 @@ import { SimulatorTab } from '@/components/rules/SimulatorTab';
 import { suggestAttributeValues, suggestLodgingAttributeKeys } from '@/engine';
 import { fetchCatalogData, pbCatalogGateway, subscribeToCatalog } from '@/lib/pb-catalog';
 import { listLodgings } from '@/lib/pb-logistics';
-import { listSpots } from '@/lib/pb-places';
+import { listDestinations } from '@/lib/pb-places';
 import { guardNavigation } from '@/lib/unsaved-guard';
 
 type RulesViewTab = 'rules' | 'questions' | 'simulator';
@@ -20,17 +20,17 @@ export function RulesPage() {
   };
   const [data, { refetch }] = createResource(fetchCatalogData);
   const [attrSources] = createResource(async () => {
-    const [spots, lodgings] = await Promise.all([
-      listSpots().catch(() => []),
+    const [destinations, lodgings] = await Promise.all([
+      listDestinations().catch(() => []),
       listLodgings().catch(() => []),
     ]);
-    return { spots, lodgings };
+    return { destinations, lodgings };
   });
 
   const suggestedAttributeKeys = createMemo(() => {
     const src = attrSources();
     if (!src) return [];
-    return suggestLodgingAttributeKeys(src.lodgings, src.spots);
+    return suggestLodgingAttributeKeys(src.lodgings, src.destinations);
   });
 
   onMount(() => {
@@ -41,7 +41,7 @@ export function RulesPage() {
   const suggestAttributeValuesForKey = (key: string): string[] => {
     const src = attrSources();
     if (!src) return [];
-    return suggestAttributeValues(key, src.lodgings, src.spots);
+    return suggestAttributeValues(key, src.lodgings, src.destinations);
   };
 
   const handleCommand = async (cmd: CatalogCommand) => {

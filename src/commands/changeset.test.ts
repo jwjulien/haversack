@@ -240,26 +240,19 @@ describe('Change Sets and Post-Trip Review', () => {
     expect(details).toContain('Kind: pack');
   });
 
-  it('chains destination.create -> spot.create -> trip.create with tempId resolution', async () => {
+  it('chains destination.create -> trip.create -> lodging.create with tempId resolution', async () => {
     const catalog = { ...makeCatalog(), destinations: [] };
     const createDestination = vi.fn().mockResolvedValue({
       id: 'd_glacier_real',
-      name: 'Glacier National Park',
-      latitude: 48.7596,
-      longitude: -113.787,
-      notes: '',
-    });
-    const createSpot = vi.fn().mockResolvedValue({
-      id: 'sp_sun_real',
-      destination: 'd_glacier_real',
-      name: 'Going-to-the-Sun Road',
-      category: 'activity',
+      name: 'Apgar Campground',
+      category: 'lodging',
       stance: 'recommended',
+      tags: ['Glacier National Park'],
       recommended_by: '',
       url: '',
       address: '',
-      latitude: null,
-      longitude: null,
+      latitude: 48.7596,
+      longitude: -113.787,
       estimated_cost: null,
       estimated_cost_currency: 'USD',
       estimated_cost_unit: null,
@@ -270,11 +263,21 @@ describe('Change Sets and Post-Trip Review', () => {
       id: 't_glacier_real',
       name: '2027 Glacier National Park',
     });
+    const createLodging = vi.fn().mockResolvedValue({
+      id: 'l_glacier_real',
+      trip: 't_glacier_real',
+      destination: 'd_glacier_real',
+      name: 'Apgar Campground',
+      kind: 'campground',
+      status: 'planned',
+      check_in: '2027-07-10',
+      check_out: '2027-07-17',
+    });
 
     const gateway = {
       createDestination,
-      createSpot,
       createTrip,
+      createLodging,
     } as unknown as CatalogGateway;
 
     const cs: ChangeSet = {
@@ -286,32 +289,38 @@ describe('Change Sets and Post-Trip Review', () => {
           type: 'destination.create',
           payload: {
             tempId: '$dest_glacier',
-            name: 'Glacier National Park',
+            name: 'Apgar Campground',
+            category: 'lodging',
+            tags: ['Glacier National Park'],
             latitude: 48.7596,
             longitude: -113.787,
           },
-          summary: 'Create destination "Glacier National Park"',
-        },
-        {
-          type: 'spot.create',
-          payload: {
-            destination: '$dest_glacier',
-            name: 'Going-to-the-Sun Road',
-            category: 'activity',
-          },
-          summary: 'Create spot "Going-to-the-Sun Road"',
+          summary: 'Create place "Apgar Campground"',
         },
         {
           type: 'trip.create',
           payload: {
+            tempId: '$trip_glacier',
             name: '2027 Glacier National Park',
             start: '2027-07-10',
             end: '2027-07-17',
-            destinations: ['$dest_glacier'],
             answers: { lodging: 'tent' },
             generate_list: true,
           },
           summary: 'Create trip "2027 Glacier National Park"',
+        },
+        {
+          type: 'lodging.create',
+          payload: {
+            trip: '$trip_glacier',
+            destination: '$dest_glacier',
+            name: 'Apgar Campground',
+            kind: 'campground',
+            status: 'planned',
+            check_in: '2027-07-10',
+            check_out: '2027-07-17',
+          },
+          summary: 'Add Apgar Campground lodging',
         },
       ],
     };
@@ -321,12 +330,11 @@ describe('Change Sets and Post-Trip Review', () => {
 
     const applied = await applyChangeSet(cs, catalog, gateway);
     expect(applied).toHaveLength(3);
-    expect(createSpot).toHaveBeenCalledWith(
-      expect.objectContaining({ destination: 'd_glacier_real' }),
-    );
-    expect(createTrip).toHaveBeenCalledWith(
-      expect.objectContaining({ destinations: ['d_glacier_real'] }),
-      expect.anything(),
+    expect(createLodging).toHaveBeenCalledWith(
+      expect.objectContaining({
+        trip: 't_glacier_real',
+        destination: 'd_glacier_real',
+      }),
     );
   });
 
@@ -336,19 +344,12 @@ describe('Change Sets and Post-Trip Review', () => {
 
     const createDestination = vi.fn().mockImplementation(async () => {
       callOrder.push('createDestination');
-      return { id: 'd_1', name: 'Grand Canyon', latitude: null, longitude: null, notes: '' };
-    });
-    const deleteDestination = vi.fn().mockImplementation(async (id: string) => {
-      callOrder.push(`deleteDestination:${id}`);
-    });
-    const createSpot = vi.fn().mockImplementation(async () => {
-      callOrder.push('createSpot');
       return {
-        id: 'sp_1',
-        destination: 'd_1',
+        id: 'd_1',
         name: 'South Rim',
         category: 'park',
         stance: 'recommended',
+        tags: ['Grand Canyon'],
         recommended_by: '',
         url: '',
         address: '',
@@ -361,17 +362,24 @@ describe('Change Sets and Post-Trip Review', () => {
         notes: '',
       };
     });
-    const deleteSpot = vi.fn().mockImplementation(async (id: string) => {
-      callOrder.push(`deleteSpot:${id}`);
+    const deleteDestination = vi.fn().mockImplementation(async (id: string) => {
+      callOrder.push(`deleteDestination:${id}`);
     });
-    const createTrip = vi.fn().mockRejectedValue(new Error('Simulated trip failure'));
+    const createTrip = vi.fn().mockImplementation(async () => {
+      callOrder.push('createTrip');
+      return { id: 't_1', name: 'Grand Canyon 2027' };
+    });
+    const deleteTrip = vi.fn().mockImplementation(async (id: string) => {
+      callOrder.push(`deleteTrip:${id}`);
+    });
+    const createLodging = vi.fn().mockRejectedValue(new Error('Simulated lodging failure'));
 
     const gateway = {
       createDestination,
       deleteDestination,
-      createSpot,
-      deleteSpot,
       createTrip,
+      deleteTrip,
+      createLodging,
     } as unknown as CatalogGateway;
 
     const cs: ChangeSet = {
@@ -381,27 +389,35 @@ describe('Change Sets and Post-Trip Review', () => {
       commands: [
         {
           type: 'destination.create',
-          payload: { tempId: '$d1', name: 'Grand Canyon' },
-          summary: 'Create Grand Canyon',
-        },
-        {
-          type: 'spot.create',
-          payload: { destination: '$d1', name: 'South Rim', category: 'park' },
+          payload: { tempId: '$d1', name: 'South Rim', category: 'park' },
           summary: 'Create South Rim',
         },
         {
           type: 'trip.create',
-          payload: { name: 'Grand Canyon 2027', destinations: ['$d1'] },
+          payload: { tempId: '$t1', name: 'Grand Canyon 2027' },
           summary: 'Create Grand Canyon 2027',
+        },
+        {
+          type: 'lodging.create',
+          payload: {
+            trip: '$t1',
+            destination: '$d1',
+            name: 'South Rim Lodge',
+            kind: 'hotel',
+            status: 'planned',
+            check_in: '2027-07-10',
+            check_out: '2027-07-12',
+          },
+          summary: 'Add South Rim Lodge',
         },
       ],
     };
 
-    await expect(applyChangeSet(cs, catalog, gateway)).rejects.toThrow('Simulated trip failure');
+    await expect(applyChangeSet(cs, catalog, gateway)).rejects.toThrow('Simulated lodging failure');
     expect(callOrder).toEqual([
       'createDestination',
-      'createSpot',
-      'deleteSpot:sp_1',
+      'createTrip',
+      'deleteTrip:t_1',
       'deleteDestination:d_1',
     ]);
   });

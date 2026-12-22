@@ -1,13 +1,13 @@
 import type { RecordModel } from 'pocketbase';
 import {
+  normalizePlaceTags,
   validateCoordinates,
   validateRadiusMeters,
   type BookingLeadUnit,
   type Destination,
   type EstimatedCostUnit,
-  type Spot,
-  type SpotCategory,
-  type SpotStance,
+  type PlaceCategory,
+  type PlaceStance,
   type Visit,
   type VisitStatus,
   type VisitVerdict,
@@ -45,6 +45,28 @@ function mapLeadUnit(raw: unknown): BookingLeadUnit | null {
 
 function mapDestination(rec: RecordModel): Destination {
   const coords = mapCoordPair(rec.latitude, rec.longitude);
+  const rawAttrs =
+    rec.attributes && typeof rec.attributes === 'object' && !Array.isArray(rec.attributes)
+      ? (rec.attributes as Record<string, unknown>)
+      : {};
+  const attributes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawAttrs)) {
+    if (k.trim()) attributes[k.trim()] = String(v ?? '');
+  }
+
+  const rawCost =
+    typeof rec.estimated_cost === 'number' &&
+    Number.isFinite(rec.estimated_cost) &&
+    rec.estimated_cost > 0
+      ? rec.estimated_cost
+      : null;
+
+  const tags = Array.isArray(rec.tags)
+    ? normalizePlaceTags(rec.tags.map(String))
+    : typeof rec.tags === 'string'
+      ? normalizePlaceTags(rec.tags)
+      : [];
+
   return {
     id: rec.id,
     household: typeof rec.household === 'string' && rec.household ? rec.household : undefined,
@@ -57,34 +79,8 @@ function mapDestination(rec: RecordModel): Destination {
     shared_editors: Array.isArray(rec.shared_editors) ? rec.shared_editors.map(String) : [],
     shared_viewers: Array.isArray(rec.shared_viewers) ? rec.shared_viewers.map(String) : [],
     name: String(rec.name ?? ''),
-    latitude: coords.latitude,
-    longitude: coords.longitude,
-    radius_m: coords.latitude !== null && coords.longitude !== null ? mapRadiusM(rec.radius_m) : null,
-    notes: typeof rec.notes === 'string' ? rec.notes : '',
-  };
-}
-
-function mapSpot(rec: RecordModel): Spot {
-  const coords = mapCoordPair(rec.latitude, rec.longitude);
-  const rawAttrs =
-    rec.attributes && typeof rec.attributes === 'object' && !Array.isArray(rec.attributes)
-      ? (rec.attributes as Record<string, unknown>)
-      : {};
-  const attributes: Record<string, string> = {};
-  for (const [k, v] of Object.entries(rawAttrs)) {
-    if (k.trim()) attributes[k.trim()] = String(v ?? '');
-  }
-
-  const rawCost =
-    typeof rec.estimated_cost === 'number' && Number.isFinite(rec.estimated_cost) && rec.estimated_cost > 0
-      ? rec.estimated_cost
-      : null;
-
-  return {
-    id: rec.id,
-    destination: String(rec.destination ?? ''),
-    name: String(rec.name ?? ''),
     category: ([
+      'area',
       'activity',
       'restaurant',
       'lodging',
@@ -94,10 +90,11 @@ function mapSpot(rec: RecordModel): Spot {
       'other',
     ].includes(String(rec.category))
       ? rec.category
-      : 'other') as SpotCategory,
+      : 'area') as PlaceCategory,
     stance: (['recommended', 'avoid', 'neutral'].includes(String(rec.stance))
       ? rec.stance
-      : 'recommended') as SpotStance,
+      : 'recommended') as PlaceStance,
+    tags,
     recommended_by: typeof rec.recommended_by === 'string' ? rec.recommended_by : '',
     url: typeof rec.url === 'string' ? rec.url : '',
     address: typeof rec.address === 'string' ? rec.address : '',
@@ -129,10 +126,11 @@ function mapSpot(rec: RecordModel): Spot {
 }
 
 function mapVisit(rec: RecordModel): Visit {
+  const coords = mapCoordPair(rec.latitude, rec.longitude);
   return {
     id: rec.id,
     trip: String(rec.trip ?? ''),
-    spot: String(rec.spot ?? ''),
+    destination: String(rec.destination ?? ''),
     status: (['planned', 'visited', 'skipped'].includes(String(rec.status))
       ? rec.status
       : 'planned') as VisitStatus,
@@ -142,6 +140,9 @@ function mapVisit(rec: RecordModel): Visit {
     verdict: (['repeat', 'once', 'skip_next_time'].includes(String(rec.verdict))
       ? rec.verdict
       : null) as VisitVerdict | null,
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    radius_m: coords.latitude !== null && coords.longitude !== null ? mapRadiusM(rec.radius_m) : null,
     notes: typeof rec.notes === 'string' ? rec.notes : '',
     requires_reservation: Boolean(rec.requires_reservation),
     booking_lead_value: mapLeadValue(rec.booking_lead_value),
@@ -160,19 +161,39 @@ export async function listDestinations(): Promise<Destination[]> {
   return recs.map(mapDestination);
 }
 
-export async function listSpots(): Promise<Spot[]> {
-  const recs = await pb.collection('spots').getFullList({ sort: 'name' });
-  return recs.map(mapSpot);
-}
-
 export async function listVisits(): Promise<Visit[]> {
   const recs = await pb.collection('visits').getFullList({ sort: 'date,sort_order,created' });
   return recs.map(mapVisit);
 }
 
-export async function createDestination(payload: Omit<Destination, 'id'>): Promise<Destination> {
+export interface CreateDestinationInput {
+  household?: string;
+  name: string;
+  category?: PlaceCategory;
+  stance?: PlaceStance;
+  tags?: string[];
+  recommended_by?: string;
+  url?: string;
+  address?: string;
+  latitude: number | null;
+  longitude: number | null;
+  radius_m?: number | null;
+  estimated_cost?: number | null;
+  estimated_cost_currency?: string | null;
+  estimated_cost_unit?: EstimatedCostUnit | null;
+  attributes?: Record<string, string>;
+  notes?: string;
+  requires_reservation?: boolean;
+  booking_lead_value?: number | null;
+  booking_lead_unit?: BookingLeadUnit | null;
+  booking_open_time?: string | null;
+  booking_url?: string;
+  booking_notes?: string;
+}
+
+export async function createDestination(payload: CreateDestinationInput): Promise<Destination> {
   const name = payload.name.trim();
-  if (!name) throw new Error('Destination name is required.');
+  if (!name) throw new Error('Place name is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
   const normalizedRadius =
@@ -183,10 +204,29 @@ export async function createDestination(payload: Omit<Destination, 'id'>): Promi
   const rec = await pb.collection('destinations').create({
     household: payload.household || requireActiveHouseholdId(),
     name,
+    category: payload.category ?? 'activity',
+    stance: payload.stance ?? 'recommended',
+    tags: normalizePlaceTags(payload.tags),
+    recommended_by: (payload.recommended_by ?? '').trim(),
+    url: (payload.url ?? '').trim(),
+    address: (payload.address ?? '').trim(),
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
     radius_m: normalizedRadius ?? 0,
-    notes: payload.notes.trim(),
+    estimated_cost: payload.estimated_cost ?? null,
+    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
+    estimated_cost_unit: payload.estimated_cost_unit ?? '',
+    attributes: payload.attributes ?? {},
+    notes: (payload.notes ?? '').trim(),
+    requires_reservation: Boolean(payload.requires_reservation),
+    booking_lead_value:
+      payload.booking_lead_value && payload.booking_lead_value > 0
+        ? Math.trunc(payload.booking_lead_value)
+        : 0,
+    booking_lead_unit: payload.booking_lead_unit ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
+    booking_url: payload.booking_url?.trim() ?? '',
+    booking_notes: payload.booking_notes?.trim() ?? '',
   });
   return mapDestination(rec);
 }
@@ -206,7 +246,7 @@ export async function updateDestinationSharing(
 
 export async function updateDestination(payload: Destination): Promise<Destination> {
   const name = payload.name.trim();
-  if (!name) throw new Error('Destination name is required.');
+  if (!name) throw new Error('Place name is required.');
   const coordErr = validateCoordinates(payload.latitude, payload.longitude);
   if (coordErr) throw new Error(coordErr);
   const normalizedRadius =
@@ -216,124 +256,60 @@ export async function updateDestination(payload: Destination): Promise<Destinati
 
   const rec = await pb.collection('destinations').update(payload.id, {
     name,
+    category: payload.category,
+    stance: payload.stance,
+    tags: normalizePlaceTags(payload.tags),
+    recommended_by: payload.recommended_by.trim(),
+    url: payload.url.trim(),
+    address: payload.address.trim(),
     latitude: payload.latitude ?? null,
     longitude: payload.longitude ?? null,
     radius_m: normalizedRadius ?? 0,
+    estimated_cost: payload.estimated_cost ?? null,
+    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
+    estimated_cost_unit: payload.estimated_cost_unit ?? '',
+    attributes: payload.attributes,
     notes: payload.notes.trim(),
+    requires_reservation: Boolean(payload.requires_reservation),
+    booking_lead_value:
+      payload.booking_lead_value && payload.booking_lead_value > 0
+        ? Math.trunc(payload.booking_lead_value)
+        : 0,
+    booking_lead_unit: payload.booking_lead_unit ?? '',
+    booking_open_time: payload.booking_open_time?.trim() ?? '',
+    booking_url: payload.booking_url?.trim() ?? '',
+    booking_notes: payload.booking_notes?.trim() ?? '',
   });
   return mapDestination(rec);
 }
 
-export async function deleteDestination(
-  id: string,
-  spotCount: number,
-  tripCount: number,
-): Promise<void> {
-  if (spotCount > 0 || tripCount > 0) {
-    throw new Error(
-      `Cannot delete destination while ${spotCount} spot(s) and ${tripCount} trip(s) reference it.`,
-    );
+export async function deleteDestination(id: string, visitCount: number): Promise<void> {
+  if (visitCount > 0) {
+    throw new Error(`Cannot delete place because ${visitCount} trip visit(s) reference it.`);
   }
   await pb.collection('destinations').delete(id);
 }
 
-export async function createSpot(payload: Omit<Spot, 'id'>): Promise<Spot> {
-  const name = payload.name.trim();
-  if (!name) throw new Error('Spot name is required.');
-  if (!payload.destination) throw new Error('A destination is required.');
-  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
-  if (coordErr) throw new Error(coordErr);
-  const normalizedRadius =
-    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
-  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
-  if (radiusErr) throw new Error(radiusErr);
-
-  const rec = await pb.collection('spots').create({
-    destination: payload.destination,
-    name,
-    category: payload.category,
-    stance: payload.stance,
-    recommended_by: payload.recommended_by.trim(),
-    url: payload.url.trim(),
-    address: payload.address.trim(),
-    latitude: payload.latitude ?? null,
-    longitude: payload.longitude ?? null,
-    radius_m: normalizedRadius ?? 0,
-    estimated_cost: payload.estimated_cost ?? null,
-    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
-    estimated_cost_unit: payload.estimated_cost_unit ?? '',
-    attributes: payload.attributes,
-    notes: payload.notes.trim(),
-    requires_reservation: Boolean(payload.requires_reservation),
-    booking_lead_value:
-      payload.booking_lead_value && payload.booking_lead_value > 0
-        ? Math.trunc(payload.booking_lead_value)
-        : 0,
-    booking_lead_unit: payload.booking_lead_unit ?? '',
-    booking_open_time: payload.booking_open_time?.trim() ?? '',
-    booking_url: payload.booking_url?.trim() ?? '',
-    booking_notes: payload.booking_notes?.trim() ?? '',
-  });
-  return mapSpot(rec);
-}
-
-export async function updateSpot(payload: Spot): Promise<Spot> {
-  const name = payload.name.trim();
-  if (!name) throw new Error('Spot name is required.');
-  const coordErr = validateCoordinates(payload.latitude, payload.longitude);
-  if (coordErr) throw new Error(coordErr);
-  const normalizedRadius =
-    payload.latitude !== null && payload.longitude !== null ? (payload.radius_m ?? null) : null;
-  const radiusErr = validateRadiusMeters(normalizedRadius, payload.latitude, payload.longitude);
-  if (radiusErr) throw new Error(radiusErr);
-
-  const rec = await pb.collection('spots').update(payload.id, {
-    destination: payload.destination,
-    name,
-    category: payload.category,
-    stance: payload.stance,
-    recommended_by: payload.recommended_by.trim(),
-    url: payload.url.trim(),
-    address: payload.address.trim(),
-    latitude: payload.latitude ?? null,
-    longitude: payload.longitude ?? null,
-    radius_m: normalizedRadius ?? 0,
-    estimated_cost: payload.estimated_cost ?? null,
-    estimated_cost_currency: payload.estimated_cost_currency || 'USD',
-    estimated_cost_unit: payload.estimated_cost_unit ?? '',
-    attributes: payload.attributes,
-    notes: payload.notes.trim(),
-    requires_reservation: Boolean(payload.requires_reservation),
-    booking_lead_value:
-      payload.booking_lead_value && payload.booking_lead_value > 0
-        ? Math.trunc(payload.booking_lead_value)
-        : 0,
-    booking_lead_unit: payload.booking_lead_unit ?? '',
-    booking_open_time: payload.booking_open_time?.trim() ?? '',
-    booking_url: payload.booking_url?.trim() ?? '',
-    booking_notes: payload.booking_notes?.trim() ?? '',
-  });
-  return mapSpot(rec);
-}
-
-export async function deleteSpot(id: string, visitCount: number): Promise<void> {
-  if (visitCount > 0) {
-    throw new Error(
-      `Cannot delete spot because ${visitCount} trip visit(s) reference it.`,
-    );
-  }
-  await pb.collection('spots').delete(id);
-}
-
 export async function createVisit(payload: Omit<Visit, 'id'>): Promise<Visit> {
+  const lat = payload.latitude ?? null;
+  const lng = payload.longitude ?? null;
+  const coordErr = validateCoordinates(lat, lng);
+  if (coordErr) throw new Error(coordErr);
+  const normalizedRadius = lat !== null && lng !== null ? (payload.radius_m ?? null) : null;
+  const radiusErr = validateRadiusMeters(normalizedRadius, lat, lng);
+  if (radiusErr) throw new Error(radiusErr);
+
   const rec = await pb.collection('visits').create({
     trip: payload.trip,
-    spot: payload.spot,
+    destination: payload.destination,
     status: payload.status,
     date: payload.date ?? '',
     time: payload.time ?? '',
     sort_order: payload.sort_order,
     verdict: payload.verdict ?? '',
+    latitude: lat ?? 0,
+    longitude: lng ?? 0,
+    radius_m: normalizedRadius ?? 0,
     notes: payload.notes.trim(),
     requires_reservation: Boolean(payload.requires_reservation),
     booking_lead_value:
@@ -350,7 +326,7 @@ export async function createVisit(payload: Omit<Visit, 'id'>): Promise<Visit> {
 
 export async function updateVisit(
   id: string,
-  patch: Partial<Omit<Visit, 'id' | 'trip' | 'spot'>>,
+  patch: Partial<Omit<Visit, 'id' | 'trip' | 'destination'>>,
 ): Promise<Visit> {
   const body: Record<string, unknown> = {};
   if (patch.status !== undefined) body.status = patch.status;
@@ -359,6 +335,20 @@ export async function updateVisit(
   if (patch.sort_order !== undefined) body.sort_order = patch.sort_order;
   if (patch.verdict !== undefined) body.verdict = patch.verdict ?? '';
   if (patch.notes !== undefined) body.notes = patch.notes;
+  if (patch.latitude !== undefined || patch.longitude !== undefined) {
+    const lat = patch.latitude ?? null;
+    const lng = patch.longitude ?? null;
+    const coordErr = validateCoordinates(lat, lng);
+    if (coordErr) throw new Error(coordErr);
+    body.latitude = lat ?? 0;
+    body.longitude = lng ?? 0;
+    if (lat === null || lng === null) {
+      body.radius_m = 0;
+    }
+  }
+  if (patch.radius_m !== undefined) {
+    body.radius_m = patch.radius_m && patch.radius_m > 0 ? Math.round(patch.radius_m) : 0;
+  }
   if (patch.requires_reservation !== undefined) {
     body.requires_reservation = Boolean(patch.requires_reservation);
   }
@@ -487,7 +477,7 @@ export function subscribeToPlaces(onChange: () => void): () => void {
     }, 150);
   };
 
-  for (const name of ['destinations', 'spots', 'visits', 'trips']) {
+  for (const name of ['destinations', 'visits', 'trips']) {
     void pb
       .collection(name)
       .subscribe('*', () => schedule())

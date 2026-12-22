@@ -20,7 +20,6 @@ import {
   type IntakeDocumentTypeHint,
   type Lodging,
   type RankedTripMatch,
-  type Spot,
   type Transit,
   type TripDocument,
 } from '@/engine';
@@ -33,7 +32,7 @@ import { fetchCatalogData } from '@/lib/pb-catalog';
 import { createChangeSetRecord, type ChangeSetRecord } from '@/lib/pb-change-sets';
 import { createTripDocument, listTripDocuments } from '@/lib/pb-documents';
 import { listLodgings, listTransits } from '@/lib/pb-logistics';
-import { listDestinations, listSpots } from '@/lib/pb-places';
+import { listDestinations } from '@/lib/pb-places';
 import { createTripWithEntries, listTrips, type TripRecord } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
 
@@ -57,7 +56,7 @@ export interface DocumentIntakeModalProps {
   existingLodgings?: Lodging[];
   existingTransits?: Transit[];
   existingDocuments?: TripDocument[];
-  spots?: Spot[];
+  destinations?: Destination[];
   onClose: () => void;
   /** Called once a proposed Change Set is created so the parent can open ChangeSetReviewDrawer. */
   onChangeSetCreated: (changeSet: ChangeSetRecord, catalog: GenerationCatalog) => void;
@@ -91,8 +90,7 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
   const [targetLodgings, setTargetLodgings] = createSignal<Lodging[]>([]);
   const [targetTransits, setTargetTransits] = createSignal<Transit[]>([]);
   const [targetDocs, setTargetDocs] = createSignal<TripDocument[]>([]);
-  const [allSpots, setAllSpots] = createSignal<Spot[]>([]);
-  const [targetDestIds, setTargetDestIds] = createSignal<string[]>([]);
+  const [allDestinations, setAllDestinations] = createSignal<Destination[]>([]);
   const [loadingTarget, setLoadingTarget] = createSignal(false);
   const [dragOver, setDragOver] = createSignal(false);
 
@@ -117,29 +115,27 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
     props.onClose();
   };
 
-  const loadTargetTripContext = async (tripId: string, destinations?: string[]) => {
+  const loadTargetTripContext = async (tripId: string) => {
     if (!tripId) return;
     if (props.fixedTrip && props.fixedTrip.id === tripId) {
       setTargetLodgings(props.existingLodgings ?? []);
       setTargetTransits(props.existingTransits ?? []);
       setTargetDocs(props.existingDocuments ?? []);
-      setAllSpots(props.spots ?? []);
-      setTargetDestIds(props.fixedTrip.destinations ?? []);
+      setAllDestinations(props.destinations ?? []);
       return;
     }
     setLoadingTarget(true);
     try {
-      const [lodgings, transits, docs, spots] = await Promise.all([
+      const [lodgings, transits, docs, destinations] = await Promise.all([
         listLodgings(tripId),
         listTransits(tripId),
         listTripDocuments(tripId),
-        allSpots().length > 0 ? Promise.resolve(allSpots()) : listSpots(),
+        allDestinations().length > 0 ? Promise.resolve(allDestinations()) : listDestinations(),
       ]);
       setTargetLodgings(lodgings);
       setTargetTransits(transits);
       setTargetDocs(docs);
-      setAllSpots(spots);
-      setTargetDestIds(destinations ?? []);
+      setAllDestinations(destinations);
     } finally {
       setLoadingTarget(false);
     }
@@ -156,8 +152,7 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
     }
     setCreateNewTrip(false);
     setSelectedTripId(tripId);
-    const matched = rankedTrips().find((r) => r.trip.id === tripId);
-    await loadTargetTripContext(tripId, matched?.trip.destinations ?? []);
+    await loadTargetTripContext(tripId);
   };
 
   const previewReconciliation = createMemo(() => {
@@ -171,8 +166,7 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
       existingLodgings: createNewTrip() ? [] : targetLodgings(),
       existingTransits: createNewTrip() ? [] : targetTransits(),
       existingDocuments: createNewTrip() ? [] : targetDocs(),
-      spots: allSpots(),
-      tripDestinationIds: targetDestIds(),
+      destinations: allDestinations(),
       documentId: null,
       fileHash: preparedMedia()?.fileHash ?? null,
     });
@@ -265,24 +259,19 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
 
       if (props.fixedTrip) {
         setSelectedTripId(props.fixedTrip.id);
-        await loadTargetTripContext(props.fixedTrip.id, props.fixedTrip.destinations);
+        await loadTargetTripContext(props.fixedTrip.id);
       } else {
-        const [trips, destinations, spots] = await Promise.all([
+        const [trips, destinations] = await Promise.all([
           listTrips(),
           listDestinations().catch(() => [] as Destination[]),
-          listSpots().catch(() => [] as Spot[]),
         ]);
-        setAllSpots(spots);
+        setAllDestinations(destinations);
         const ranked = rankTripsForExtraction(parsed, trips, destinations);
         setRankedTrips(ranked);
-        if (ranked.length > 0 && ranked[0].score >= 25) {
+        if (ranked.length > 0) {
           setCreateNewTrip(false);
           setSelectedTripId(ranked[0].trip.id);
-          await loadTargetTripContext(ranked[0].trip.id, ranked[0].trip.destinations);
-        } else if (ranked.length > 0) {
-          setCreateNewTrip(false);
-          setSelectedTripId(ranked[0].trip.id);
-          await loadTargetTripContext(ranked[0].trip.id, ranked[0].trip.destinations);
+          await loadTargetTripContext(ranked[0].trip.id);
         } else {
           setCreateNewTrip(true);
           setSelectedTripId('');
@@ -359,7 +348,6 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
             name: trimmedName,
             start: newTripStart() || null,
             end: newTripEnd() || null,
-            destinations: [],
             members,
             answers: {},
             setup: generated.setupId ?? null,
@@ -401,8 +389,7 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
         existingLodgings: createNewTrip() ? [] : targetLodgings(),
         existingTransits: createNewTrip() ? [] : targetTransits(),
         existingDocuments: createNewTrip() ? [] : targetDocs(),
-        spots: allSpots(),
-        tripDestinationIds: targetDestIds(),
+        destinations: allDestinations(),
         documentId,
         fileHash: media?.fileHash ?? null,
       });

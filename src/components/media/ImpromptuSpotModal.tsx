@@ -1,45 +1,34 @@
 import { MapPin, Plus, X } from 'lucide-solid';
-import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import type { Destination, Spot, SpotCategory, Visit } from '@/engine';
+import type { Destination, PlaceCategory, Visit } from '@/engine';
 import { focusField } from '@/lib/focus';
-import { createSpot, createVisit } from '@/lib/pb-places';
+import { createDestination, createVisit } from '@/lib/pb-places';
 
 export interface ImpromptuSpotModalProps {
   tripId: string;
-  tripDestinationIds: string[];
-  destinations: Destination[];
   latitude: number;
   longitude: number;
-  defaultDestinationId?: string | null;
   defaultDate?: string | null;
   defaultTime?: string | null;
   onClose: () => void;
-  onCreated: (created: { spot: Spot; visit: Visit }) => Promise<void> | void;
+  onCreated: (created: { destination: Destination; visit: Visit }) => Promise<void> | void;
 }
 
-const SPOT_CATEGORIES: readonly SpotCategory[] = [
+const PLACE_CATEGORIES: readonly PlaceCategory[] = [
   'activity',
   'restaurant',
   'park',
   'shop',
   'lodging',
+  'area',
   'tip',
   'other',
 ];
 
 export function ImpromptuSpotModal(props: ImpromptuSpotModalProps) {
-  const candidateDestinations = createMemo(() => {
-    const tripSet = new Set(props.tripDestinationIds);
-    const linked = props.destinations.filter((d) => tripSet.has(d.id));
-    return linked.length > 0 ? linked : props.destinations;
-  });
-
   const [name, setName] = createSignal('');
-  const [category, setCategory] = createSignal<SpotCategory>('activity');
-  const [destinationId, setDestinationId] = createSignal(
-    props.defaultDestinationId || candidateDestinations()[0]?.id || '',
-  );
+  const [category, setCategory] = createSignal<PlaceCategory>('activity');
   const [date, setDate] = createSignal(props.defaultDate ?? '');
   const [time, setTime] = createSignal(props.defaultTime ?? '');
   const [busy, setBusy] = createSignal(false);
@@ -61,37 +50,25 @@ export function ImpromptuSpotModal(props: ImpromptuSpotModalProps) {
     setError(null);
     const trimmedName = name().trim();
     if (!trimmedName) {
-      setError('Enter a name for this spot.');
-      return;
-    }
-    const destId = destinationId();
-    if (!destId) {
-      setError('Select a Destination for this spot.');
+      setError('Enter a name for this place.');
       return;
     }
 
     setBusy(true);
     try {
-      const spot = await createSpot({
-        destination: destId,
+      const destination = await createDestination({
         name: trimmedName,
         category: category(),
         stance: 'recommended',
-        recommended_by: '',
-        url: '',
-        address: '',
+        tags: [],
         latitude: props.latitude,
         longitude: props.longitude,
-        estimated_cost: null,
-        estimated_cost_currency: 'USD',
-        estimated_cost_unit: null,
-        attributes: {},
         notes: '',
       });
 
       const visit = await createVisit({
         trip: props.tripId,
-        spot: spot.id,
+        destination: destination.id,
         status: 'visited',
         date: date().trim() || null,
         time: time().trim() || null,
@@ -100,10 +77,10 @@ export function ImpromptuSpotModal(props: ImpromptuSpotModalProps) {
         notes: '',
       });
 
-      await props.onCreated({ spot, visit });
+      await props.onCreated({ destination, visit });
       props.onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create spot.');
+      setError(err instanceof Error ? err.message : 'Failed to create place.');
     } finally {
       setBusy(false);
     }
@@ -173,42 +150,22 @@ export function ImpromptuSpotModal(props: ImpromptuSpotModalProps) {
             />
           </div>
 
-          <div class="editor-grid">
-            <div class="field">
-              <label for="imp-spot-dest">Destination</label>
-              <select
-                id="imp-spot-dest"
-                class="select-input"
-                value={destinationId()}
-                onChange={(e) => setDestinationId(e.currentTarget.value)}
-              >
-                <For each={candidateDestinations()}>
-                  {(d) => (
-                    <option value={d.id} selected={d.id === destinationId()}>
-                      {d.name}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </div>
-
-            <div class="field">
-              <label for="imp-spot-cat">Category</label>
-              <select
-                id="imp-spot-cat"
-                class="select-input"
-                value={category()}
-                onChange={(e) => setCategory(e.currentTarget.value as SpotCategory)}
-              >
-                <For each={SPOT_CATEGORIES}>
-                  {(cat) => (
-                    <option value={cat} selected={cat === category()}>
-                      {cat}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </div>
+          <div class="field">
+            <label for="imp-spot-cat">Category</label>
+            <select
+              id="imp-spot-cat"
+              class="select-input"
+              value={category()}
+              onChange={(e) => setCategory(e.currentTarget.value as PlaceCategory)}
+            >
+              <For each={PLACE_CATEGORIES}>
+                {(cat) => (
+                  <option value={cat} selected={cat === category()}>
+                    {cat}
+                  </option>
+                )}
+              </For>
+            </select>
           </div>
 
           <div class="editor-grid">

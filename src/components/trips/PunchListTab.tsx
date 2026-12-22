@@ -6,8 +6,8 @@ import {
   getUrgentBookingReminders,
   groupPunchList,
   type BookingReminderSuggestion,
+  type Destination,
   type Lodging,
-  type Spot,
   type Transit,
   type TripEntry,
   type Visit,
@@ -24,7 +24,7 @@ export interface PunchListTabProps {
   lodgings?: Lodging[];
   transits?: Transit[];
   visits?: Visit[];
-  spots?: Spot[];
+  destinations?: Destination[];
   canEdit?: boolean;
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
@@ -73,7 +73,7 @@ export function PunchListTab(props: PunchListTabProps) {
   const [bookedConf, setBookedConf] = createSignal('');
   const [bookedBusy, setBookedBusy] = createSignal(false);
 
-  const spotsById = createMemo(() => new Map((props.spots ?? []).map((s) => [s.id, s])));
+  const destsById = createMemo(() => new Map((props.destinations ?? []).map((d) => [d.id, d])));
 
   const bookingSuggestions = createMemo(() =>
     computeBookingReminderSuggestions(
@@ -81,7 +81,7 @@ export function PunchListTab(props: PunchListTabProps) {
       props.lodgings ?? [],
       props.transits ?? [],
       props.visits ?? [],
-      spotsById(),
+      destsById(),
       props.entries,
     ),
   );

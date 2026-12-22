@@ -180,18 +180,26 @@ describe('legacy places JSON importer', () => {
       'visit:legacy:10',
     );
 
-    // 2 destinations: Au Sable Camping + Burt Lake State Park
+    // 3 flat places: Au Sable Camping + Burt Lake State Park + flattened activity "Kayak the River"
     expect(plan.destinations.map((d) => d.name)).toEqual([
       'Au Sable Camping',
       'Burt Lake State Park',
+      'Kayak the River',
     ]);
-
-    // Site 88D grouped under Au Sable Camping with Shade: Partial attribute
-    const site88 = plan.spots.find((s) => s.name === 'Site 88D');
-    expect(site88).toMatchObject({
-      category: 'lodging',
-      attributes: { Site: '88D', Shade: 'Partial' },
+    const kayakPlace = plan.destinations.find((d) => d.name === 'Kayak the River');
+    expect(kayakPlace).toMatchObject({
+      category: 'activity',
+      tags: ['Burt Lake State Park'],
     });
+
+    // Site 88D grouped under Au Sable Camping with campsite coordinates & site label on the Visit
+    const visit88 = plan.visits.find((v) => v.key === 'visit:legacy:10');
+    expect(visit88).toMatchObject({
+      destinationKey: 'dest:au_sable_camping',
+      latitude: 44.4669,
+      longitude: -83.537,
+    });
+    expect(visit88?.notes).toContain('Site 88D');
 
     // 2 trips: Summer Camping 2024 (4 nights: 07-24 -> 07-28) + standalone 2011-07-28
     expect(plan.trips).toHaveLength(2);

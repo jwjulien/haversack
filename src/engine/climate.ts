@@ -1,5 +1,5 @@
 import type { Lodging } from './logistics';
-import type { Destination, Spot } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
 
 export type TemperatureUnit = 'F' | 'C';
 
@@ -160,17 +160,16 @@ export function computeArchiveYearRange(
 
 /**
  * Resolves mapped climate targets for a Trip:
- * 1. Active (non-cancelled) Lodgings with direct or inherited Spot/Destination coordinates.
- * 2. Fallback to linked Destinations with coordinates if no mapped Lodgings exist.
+ * 1. Active (non-cancelled) Lodgings with direct or inherited Place coordinates.
+ * 2. Fallback to non-skipped Visits with direct override or inherited Place coordinates.
  * Deduplicates identical rounded `(lat, lng)` + date-window targets.
  */
 export function resolveClimateBaseTargets(
-  trip: { start: string | null; end: string | null; destinations: string[] },
+  trip: { start: string | null; end: string | null },
   lodgings: readonly Lodging[],
-  spots: readonly Spot[],
+  visits: readonly Visit[],
   destinations: readonly Destination[],
 ): ClimateBaseTarget[] {
-  const spotsById = new Map(spots.map((s) => [s.id, s]));
   const destsById = new Map(destinations.map((d) => [d.id, d]));
 
   const rawTargets: ClimateBaseTarget[] = [];
@@ -180,23 +179,8 @@ export function resolveClimateBaseTargets(
     let lat = lodging.latitude;
     let lng = lodging.longitude;
 
-    if ((lat === null || lng === null) && lodging.spot) {
-      const sp = spotsById.get(lodging.spot);
-      if (sp && sp.latitude !== null && sp.longitude !== null) {
-        lat = sp.latitude;
-        lng = sp.longitude;
-      }
-    }
     if ((lat === null || lng === null) && lodging.destination) {
       const dest = destsById.get(lodging.destination);
-      if (dest && dest.latitude !== null && dest.longitude !== null) {
-        lat = dest.latitude;
-        lng = dest.longitude;
-      }
-    }
-    if ((lat === null || lng === null) && lodging.spot) {
-      const sp = spotsById.get(lodging.spot);
-      const dest = sp ? destsById.get(sp.destination) : undefined;
       if (dest && dest.latitude !== null && dest.longitude !== null) {
         lat = dest.latitude;
         lng = dest.longitude;
@@ -216,17 +200,19 @@ export function resolveClimateBaseTargets(
   }
 
   if (rawTargets.length === 0) {
-    for (const destId of trip.destinations) {
-      const dest = destsById.get(destId);
-      if (!dest || dest.latitude === null || dest.longitude === null) continue;
+    for (const visit of visits) {
+      if (visit.status === 'skipped') continue;
+      const dest = destsById.get(visit.destination);
+      const coords = resolveVisitCoordinates(visit, dest);
+      if (!coords) continue;
       rawTargets.push({
-        id: dest.id,
-        label: dest.name.trim() || 'Destination',
+        id: dest?.id ?? visit.id,
+        label: dest?.name.trim() || 'Place',
         kind: 'destination',
-        latitude: dest.latitude,
-        longitude: dest.longitude,
-        startDate: trip.start ?? null,
-        endDate: trip.end ?? trip.start ?? null,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        startDate: visit.date ?? trip.start ?? null,
+        endDate: visit.date ?? trip.end ?? trip.start ?? null,
       });
     }
   }

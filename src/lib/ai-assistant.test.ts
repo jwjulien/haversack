@@ -65,7 +65,6 @@ function makeMockDataSource(): {
     getCatalogSnapshot: async () => snapshot,
     listUsers: async () => [{ id: 'u_1', name: 'Jared', email: 'jared@example.com' }],
     listDestinations: async () => [],
-    listSpots: async () => [],
     listTrips: async () => [],
     listAllTripEntries: async () => [],
     listAllVisits: async () => [],

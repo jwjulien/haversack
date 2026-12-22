@@ -14,13 +14,12 @@ import { TransitModeIcon } from '@/components/trips/TransitTab';
 import {
   buildRecapDays,
   buildTripTimeline,
+  destinationHref,
   getEarlierUnrecappedDays,
   getLocalTodayIso,
-  spotHref,
   type Destination,
   type JournalEntry,
   type Lodging,
-  type Spot,
   type Transit,
   type TripPhoto,
   type Visit,
@@ -46,8 +45,7 @@ export interface JournalTabProps {
   visits: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
-  spots: Spot[];
-  destinations?: Destination[];
+  destinations: Destination[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
   fileToken: string;
@@ -83,13 +81,13 @@ export function JournalTab(props: JournalTabProps) {
   const isOnline = () =>
     props.isOnline ?? (typeof navigator === 'undefined' ? true : navigator.onLine);
 
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const destinationsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
 
   const recapDays = createMemo(() =>
     buildRecapDays({
       trip: props.trip,
       visits: props.visits,
-      spots: props.spots,
+      destinations: props.destinations,
       journalEntries: props.journalEntries,
       photos: props.photos,
       todayIso,
@@ -129,7 +127,7 @@ export function JournalTab(props: JournalTabProps) {
     buildTripTimeline(
       props.trip,
       props.visits,
-      spotsById(),
+      destinationsById(),
       props.journalEntries,
       props.lodgings,
       props.transits,
@@ -558,7 +556,7 @@ export function JournalTab(props: JournalTabProps) {
                     <For each={day.stayingAt}>
                       {(stay) => (
                         <Show
-                          when={stay.spot}
+                          when={stay.destination}
                           fallback={
                             <span class="pill pill-warm">
                               <BedDouble size={13} style={{ 'margin-right': '4px' }} />
@@ -566,11 +564,11 @@ export function JournalTab(props: JournalTabProps) {
                             </span>
                           }
                         >
-                          {(s) => (
+                          {(d) => (
                             <A
-                              href={spotHref(s().destination, s().id)}
+                              href={destinationHref(d().id)}
                               class="pill pill-warm pill-link"
-                              title={`Open ${s().name} in Places`}
+                              title={`Open ${d().name} in Places`}
                             >
                               <BedDouble size={13} style={{ 'margin-right': '4px' }} />
                               Staying at {stay.lodging.name}
@@ -601,17 +599,17 @@ export function JournalTab(props: JournalTabProps) {
                                     <div class="list-row-title-line">
                                       <MapPin size={15} class="kind-icon" aria-hidden="true" />
                                       <Show
-                                        when={vItem.spot}
-                                        fallback={<strong>Spot Visit</strong>}
+                                        when={vItem.destination}
+                                        fallback={<strong>Place Visit</strong>}
                                       >
-                                        {(s) => (
+                                        {(d) => (
                                           <A
-                                            href={spotHref(s().destination, s().id)}
+                                            href={destinationHref(d().id)}
                                             class="inline-place-link"
                                             style={{ 'font-weight': 700 }}
-                                            title={`Open ${s().name} in Places`}
+                                            title={`Open ${d().name} in Places`}
                                           >
-                                            {s().name}
+                                            {d().name}
                                           </A>
                                         )}
                                       </Show>
@@ -701,15 +699,15 @@ export function JournalTab(props: JournalTabProps) {
                                     <div class="list-row-title-line">
                                       <BedDouble size={15} class="kind-icon" aria-hidden="true" />
                                       <Show
-                                        when={lItem.spot}
+                                        when={lItem.destination}
                                         fallback={<strong>Check-in: {l.name}</strong>}
                                       >
-                                        {(s) => (
+                                        {(d) => (
                                           <A
-                                            href={spotHref(s().destination, s().id)}
+                                            href={destinationHref(d().id)}
                                             class="inline-place-link"
                                             style={{ 'font-weight': 700 }}
-                                            title={`Open ${s().name} in Places`}
+                                            title={`Open ${d().name} in Places`}
                                           >
                                             Check-in: {l.name}
                                           </A>
@@ -846,7 +844,6 @@ export function JournalTab(props: JournalTabProps) {
             initialDate={date()}
             todayIso={todayIso}
             visits={props.visits}
-            spots={props.spots}
             destinations={props.destinations}
             lodgings={props.lodgings}
             journalEntries={props.journalEntries}

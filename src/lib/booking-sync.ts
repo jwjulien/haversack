@@ -4,8 +4,8 @@ import {
   resolveBookingConfig,
   type BookingReminderSuggestion,
   type BookingSourceKind,
+  type Destination,
   type Lodging,
-  type Spot,
   type Transit,
   type TripEntry,
   type Visit,
@@ -62,7 +62,7 @@ export async function syncBookingReminderForEntity(
   trip: { id: string; start: string | null },
   kind: BookingSourceKind,
   entity: Lodging | Transit | Visit,
-  spot?: Spot | null,
+  place?: Destination | null,
   existingEntries?: TripEntry[],
 ): Promise<boolean> {
   const entries = existingEntries ?? (await listTripEntries(trip.id).catch(() => []));
@@ -71,7 +71,7 @@ export async function syncBookingReminderForEntity(
   );
   if (linked.length === 0) return false;
 
-  const config = resolveBookingConfig(entity, spot);
+  const config = resolveBookingConfig(entity, place);
   let anchorDate: string | null = trip.start;
   if (kind === 'lodging') {
     anchorDate = (entity as Lodging).check_in || trip.start;
@@ -110,7 +110,7 @@ export async function syncBookingRemindersOnTripDateChange(
   lodgings: Lodging[],
   transits: Transit[],
   visits: Visit[],
-  spotsById: Map<string, Spot>,
+  destinationsById: Map<string, Destination>,
   entries: TripEntry[],
 ): Promise<void> {
   const lodgingsById = new Map(lodgings.map((l) => [l.id, l]));
@@ -124,8 +124,8 @@ export async function syncBookingRemindersOnTripDateChange(
     if (entry.booking_source_kind === 'lodging') {
       const l = lodgingsById.get(entry.booking_source_id);
       if (!l) continue;
-      const spot = l.spot ? spotsById.get(l.spot) ?? null : null;
-      await syncBookingReminderForEntity(trip, 'lodging', l, spot, [entry]);
+      const place = l.destination ? destinationsById.get(l.destination) ?? null : null;
+      await syncBookingReminderForEntity(trip, 'lodging', l, place, [entry]);
     } else if (entry.booking_source_kind === 'transit') {
       const t = transitsById.get(entry.booking_source_id);
       if (!t) continue;
@@ -133,8 +133,8 @@ export async function syncBookingRemindersOnTripDateChange(
     } else {
       const v = visitsById.get(entry.booking_source_id);
       if (!v) continue;
-      const spot = spotsById.get(v.spot) ?? null;
-      await syncBookingReminderForEntity(trip, 'visit', v, spot, [entry]);
+      const place = destinationsById.get(v.destination) ?? null;
+      await syncBookingReminderForEntity(trip, 'visit', v, place, [entry]);
     }
   }
 }

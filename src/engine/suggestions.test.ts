@@ -6,7 +6,7 @@ import {
   type Lodging,
   type Transit,
 } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import {
   applySuggestionToAnswers,
   computeItinerarySuggestions,
@@ -16,11 +16,11 @@ import {
 } from './suggestions';
 import type { Question } from './types';
 
-function makeSpot(partial: Partial<Spot> & Pick<Spot, 'id' | 'name'>): Spot {
+function makePlace(partial: Partial<Destination> & Pick<Destination, 'id' | 'name'>): Destination {
   return {
-    destination: 'dest_1',
     category: 'lodging',
     stance: 'recommended',
+    tags: [],
     recommended_by: '',
     url: '',
     address: '',
@@ -38,7 +38,6 @@ function makeSpot(partial: Partial<Spot> & Pick<Spot, 'id' | 'name'>): Spot {
 function makeLodging(partial: Partial<Lodging> & Pick<Lodging, 'id' | 'name'>): Lodging {
   return {
     trip: 'trip_1',
-    spot: null,
     destination: null,
     kind: 'hotel',
     status: 'booked',
@@ -59,7 +58,7 @@ function makeLodging(partial: Partial<Lodging> & Pick<Lodging, 'id' | 'name'>): 
   };
 }
 
-function makeVisit(partial: Partial<Visit> & Pick<Visit, 'id' | 'spot'>): Visit {
+function makeVisit(partial: Partial<Visit> & Pick<Visit, 'id' | 'destination'>): Visit {
   return {
     trip: 'trip_1',
     status: 'planned',
@@ -118,21 +117,21 @@ describe('isTruthyAttributeValue', () => {
 });
 
 describe('resolveLodgingAttributes & suggestLodgingAttributeKeys', () => {
-  it('inherits Spot attributes and allows case-insensitive stay overrides', () => {
-    const spot = makeSpot({
-      id: 'spot_1',
+  it('inherits Place attributes and allows case-insensitive stay overrides', () => {
+    const place = makePlace({
+      id: 'dest_1',
       name: 'Site 64W',
       attributes: { Hammocks: 'Yes', Laundry: 'Shared', Shade: 'Full' },
     });
     const lodging = makeLodging({
       id: 'l_1',
       name: 'Site 64W Stay',
-      spot: 'spot_1',
+      destination: 'dest_1',
       kind: 'campground',
       attributes: { laundry: 'In-unit', Firewood: 'On-site' },
     });
 
-    const resolved = resolveLodgingAttributes(lodging, spot);
+    const resolved = resolveLodgingAttributes(lodging, place);
     expect(resolved).toEqual({
       Hammocks: 'Yes',
       laundry: 'In-unit',
@@ -141,19 +140,19 @@ describe('resolveLodgingAttributes & suggestLodgingAttributeKeys', () => {
     });
   });
 
-  it('prioritizes keys from the same Lodging kind over other kinds and Spots', () => {
+  it('prioritizes keys from the same Lodging kind over other kinds and Places', () => {
     const lodgings = [
       makeLodging({ id: 'l1', name: 'Hotel A', kind: 'hotel', attributes: { Laundry: 'Yes', Pool: 'Yes' } }),
       makeLodging({ id: 'l2', name: 'Camp B', kind: 'campground', attributes: { Hammocks: 'Yes', Hookups: '30A' } }),
     ];
-    const spots = [
-      makeSpot({ id: 's1', name: 'Museum', category: 'activity', attributes: { Tickets: 'Advance' } }),
+    const places = [
+      makePlace({ id: 'd1', name: 'Museum', category: 'activity', attributes: { Tickets: 'Advance' } }),
     ];
 
-    const hotelKeys = suggestLodgingAttributeKeys(lodgings, spots, 'hotel');
+    const hotelKeys = suggestLodgingAttributeKeys(lodgings, places, 'hotel');
     expect(hotelKeys.slice(0, 2)).toEqual(['Laundry', 'Pool']);
 
-    const campKeys = suggestLodgingAttributeKeys(lodgings, spots, 'campground');
+    const campKeys = suggestLodgingAttributeKeys(lodgings, places, 'campground');
     expect(campKeys.slice(0, 2)).toEqual(['Hammocks', 'Hookups']);
   });
 
@@ -162,13 +161,13 @@ describe('resolveLodgingAttributes & suggestLodgingAttributeKeys', () => {
       makeLodging({ id: 'l1', name: 'A', attributes: { Laundry: 'On-site' } }),
       makeLodging({ id: 'l2', name: 'B', attributes: { laundry: 'In-unit' } }),
     ];
-    const spots = [
-      makeSpot({ id: 's1', name: 'C', attributes: { Laundry: 'On-site', Hammocks: 'Yes' } }),
+    const places = [
+      makePlace({ id: 'd1', name: 'C', attributes: { Laundry: 'On-site', Hammocks: 'Yes' } }),
     ];
 
-    expect(suggestAttributeValues('laundry', lodgings, spots)).toEqual(['On-site', 'In-unit']);
-    expect(suggestAttributeValues('Hammocks', lodgings, spots)).toEqual(['Yes']);
-    expect(suggestAttributeValues('', lodgings, spots)).toEqual([]);
+    expect(suggestAttributeValues('laundry', lodgings, places)).toEqual(['On-site', 'In-unit']);
+    expect(suggestAttributeValues('Hammocks', lodgings, places)).toEqual(['Yes']);
+    expect(suggestAttributeValues('', lodgings, places)).toEqual([]);
   });
 });
 
@@ -238,14 +237,14 @@ describe('computeItinerarySuggestions', () => {
     ],
   };
 
-  it('suggests bool, multi, and single answers from lodging attributes, inherited spot attributes, visits, and transit', () => {
-    const resortSpot = makeSpot({
-      id: 'spot_resort',
+  it('suggests bool, multi, and single answers from lodging attributes, inherited place attributes, visits, and transit', () => {
+    const resortPlace = makePlace({
+      id: 'dest_resort',
       name: 'Caloosa Cove',
       attributes: { Pool: 'Heated', Laundry: 'On-site' },
     });
-    const kayakSpot = makeSpot({
-      id: 'spot_kayak',
+    const kayakPlace = makePlace({
+      id: 'dest_kayak',
       name: 'Mangrove Launch',
       category: 'activity',
       attributes: { 'Water Access': 'Easy kayak launch' },
@@ -253,11 +252,11 @@ describe('computeItinerarySuggestions', () => {
     const lodging = makeLodging({
       id: 'l_resort',
       name: 'Caloosa Cove Resort',
-      spot: 'spot_resort',
+      destination: 'dest_resort',
       kind: 'resort',
       attributes: { Hammocks: 'No' }, // falsy, should not suggest hammocks
     });
-    const visit = makeVisit({ id: 'v_kayak', spot: 'spot_kayak' });
+    const visit = makeVisit({ id: 'v_kayak', destination: 'dest_kayak' });
     const flight = makeTransit({ id: 't_flight', title: 'MBS to FLL', mode: 'flight' });
 
     const suggestions = computeItinerarySuggestions(
@@ -266,7 +265,7 @@ describe('computeItinerarySuggestions', () => {
         lodgings: [lodging],
         transits: [flight],
         visits: [visit],
-        spots: [resortSpot, kayakSpot],
+        destinations: [resortPlace, kayakPlace],
       },
     );
 
@@ -285,8 +284,8 @@ describe('computeItinerarySuggestions', () => {
   });
 
   it('ignores cancelled lodgings, cancelled transits, and skipped visits', () => {
-    const spot = makeSpot({
-      id: 'spot_kayak',
+    const place = makePlace({
+      id: 'dest_kayak',
       name: 'Skipped Launch',
       category: 'activity',
       attributes: { 'Water Access': 'Kayak dock' },
@@ -297,7 +296,7 @@ describe('computeItinerarySuggestions', () => {
       status: 'cancelled',
       attributes: { Laundry: 'Yes' },
     });
-    const skippedVisit = makeVisit({ id: 'v_skip', spot: 'spot_kayak', status: 'skipped' });
+    const skippedVisit = makeVisit({ id: 'v_skip', destination: 'dest_kayak', status: 'skipped' });
     const cancelledFlight = makeTransit({
       id: 't_cancel',
       title: 'Cancelled Flight',
@@ -311,7 +310,7 @@ describe('computeItinerarySuggestions', () => {
         lodgings: [cancelledLodging],
         transits: [cancelledFlight],
         visits: [skippedVisit],
-        spots: [spot],
+        destinations: [place],
       },
     );
 
@@ -414,7 +413,7 @@ describe('computeItinerarySuggestions', () => {
       lodgings: [],
       transits: [],
       visits: [],
-      spots: [],
+      destinations: [],
       climate: datedClimate,
     });
     expect(datedSuggestions).toHaveLength(2);
@@ -429,7 +428,7 @@ describe('computeItinerarySuggestions', () => {
       lodgings: [],
       transits: [],
       visits: [],
-      spots: [],
+      destinations: [],
       climate: { ...datedClimate, mode: 'annual', envelope: null },
     });
     expect(annualSuggestions).toHaveLength(0);

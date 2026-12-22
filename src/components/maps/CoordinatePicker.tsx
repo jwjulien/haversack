@@ -4,7 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import {
   formatRadiusLabel,
   parseCoordinatePair,
-  SPOT_RADIUS_PRESETS_M,
+  PLACE_RADIUS_PRESETS_M,
   type DistanceUnitSystem,
 } from '@/engine';
 import {
@@ -75,7 +75,7 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
   const defaultRadiusM = () => props.defaultRadiusMeters ?? 250;
   const minRadiusM = () => props.minRadiusMeters ?? 25;
   const maxRadiusM = () => props.maxRadiusMeters ?? 15_000;
-  const presets = () => props.radiusPresets ?? SPOT_RADIUS_PRESETS_M;
+  const presets = () => props.radiusPresets ?? PLACE_RADIUS_PRESETS_M;
 
   const effectiveRadiusM = createMemo(() => {
     const custom = props.radiusMeters;

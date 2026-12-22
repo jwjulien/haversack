@@ -1,12 +1,12 @@
 import {
-  DEFAULT_SPOT_RADIUS_BY_CATEGORY,
+  DEFAULT_PLACE_RADIUS_BY_CATEGORY,
   haversineDistanceMeters,
   matchPointToGeoZones,
   resolveEffectiveRadiusMeters,
   type GeoZoneCandidate,
 } from './geo-zones';
 import { resolveLodgingCoordinates, type Lodging } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
 
 export interface PhotoExifData {
   latitude: number | null;
@@ -15,12 +15,11 @@ export interface PhotoExifData {
   takenAt: string | null;
 }
 
-export type PhotoMatchKind = 'visit' | 'lodging' | 'spot' | 'destination';
+export type PhotoMatchKind = 'visit' | 'lodging' | 'destination';
 
 export interface PhotoAutoMatch {
   kind: PhotoMatchKind;
   visitId: string | null;
-  spotId: string | null;
   lodgingId: string | null;
   destinationId: string | null;
   label: string;
@@ -36,9 +35,7 @@ export interface MatchPhotoToTripInput {
   takenAt?: string | null;
   /** Optional active recap/today date (`YYYY-MM-DD`) used to break ties when takenAt is absent. */
   selectedDate?: string | null;
-  tripDestinationIds?: readonly string[];
   visits: readonly Visit[];
-  spots: readonly Spot[];
   lodgings: readonly Lodging[];
   destinations: readonly Destination[];
 }
@@ -46,10 +43,10 @@ export interface MatchPhotoToTripInput {
 export interface PhotoTripMatchResult {
   bestMatch: PhotoAutoMatch | null;
   allMatches: PhotoAutoMatch[];
-  /** Best Destination ID for prefilling an impromptu Spot (matched zone, else nearest linked Destination). */
+  /** Best Destination ID for reference (matched zone or nearest Place). */
   nearestDestinationId: string | null;
-  /** True when valid GPS coordinates were provided but fell outside every Visit, Lodging, and Spot zone. */
-  outsideAllSpots: boolean;
+  /** True when valid GPS coordinates were provided but fell outside every Visit, Lodging, and non-area Place zone. */
+  outsideAllPlaces: boolean;
 }
 
 /**
@@ -126,16 +123,15 @@ function isValidCoordPair(lat: number | null | undefined, lng: number | null | u
 const MATCH_KIND_PRIORITY: Record<PhotoMatchKind, number> = {
   visit: 0,
   lodging: 1,
-  spot: 2,
-  destination: 3,
+  destination: 2,
 };
 
 /**
- * Matches a geotagged photo against Trip Visits, Lodgings, and linked Destination Spots/Destinations
- * using each entity's Geo-Zone `radius_m` (or category default).
+ * Matches a geotagged photo against Trip Visits (using Visit pin overrides first, then
+ * Place Geo-Zones), Lodgings, and other saved Places.
  *
  * Ranking order:
- * 1. Entity specificity: `visit` > `lodging` > `spot` > `destination`
+ * 1. Entity specificity: `visit` > `lodging` > `destination`
  * 2. Date match (photo `takenAt` date or `selectedDate` matches Visit date / Lodging stay window)
  * 3. Narrower effective Geo-Zone radius
  * 4. Closer center distance
@@ -146,8 +142,8 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
     return {
       bestMatch: null,
       allMatches: [],
-      nearestDestinationId: input.tripDestinationIds?.[0] ?? input.destinations[0]?.id ?? null,
-      outsideAllSpots: false,
+      nearestDestinationId: input.destinations[0]?.id ?? null,
+      outsideAllPlaces: false,
     };
   }
 
@@ -156,32 +152,31 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
   const exifDate = extractExifDateAndTime(input.takenAt).date;
   const refDate = exifDate ?? input.selectedDate ?? null;
 
-  const spotsById = new Map<string, Spot>(input.spots.map((s) => [s.id, s]));
   const destsById = new Map<string, Destination>(input.destinations.map((d) => [d.id, d]));
 
-  const tripDestSet =
-    input.tripDestinationIds && input.tripDestinationIds.length > 0
-      ? new Set(input.tripDestinationIds)
-      : null;
-
   const matches: PhotoAutoMatch[] = [];
-  const matchedVisitSpotIds = new Set<string>();
+  const matchedVisitDestIds = new Set<string>();
 
-  // 1. Trip Visits (via their Spot's Geo-Zone)
+  // 1. Trip Visits (Visit pin override first, falling back to Place Geo-Zone)
   for (const visit of input.visits) {
-    const spot = spotsById.get(visit.spot);
-    if (!spot || !isValidCoordPair(spot.latitude, spot.longitude)) continue;
-    const { radiusM } = resolveEffectiveRadiusMeters({ kind: 'spot', entity: spot });
-    const distanceM = haversineDistanceMeters(lat, lng, spot.latitude!, spot.longitude!);
+    const dest = destsById.get(visit.destination);
+    const resolved = resolveVisitCoordinates(visit, dest);
+    if (!resolved || !isValidCoordPair(resolved.latitude, resolved.longitude)) continue;
+    const radiusM =
+      resolved.radius_m && resolved.radius_m > 0
+        ? resolved.radius_m
+        : dest
+          ? resolveEffectiveRadiusMeters(dest).radiusM
+          : DEFAULT_PLACE_RADIUS_BY_CATEGORY.other;
+    const distanceM = haversineDistanceMeters(lat, lng, resolved.latitude, resolved.longitude);
     if (distanceM <= radiusM) {
-      matchedVisitSpotIds.add(spot.id);
+      matchedVisitDestIds.add(visit.destination);
       matches.push({
         kind: 'visit',
         visitId: visit.id,
-        spotId: spot.id,
         lodgingId: null,
-        destinationId: spot.destination || null,
-        label: spot.name,
+        destinationId: visit.destination,
+        label: dest?.name ?? 'Visit',
         distanceM,
         effectiveRadiusM: radiusM,
         dateMatches: Boolean(refDate && visit.date && visit.date === refDate),
@@ -192,13 +187,14 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
   // 2. Trip Lodgings (non-cancelled)
   for (const lodging of input.lodgings) {
     if (lodging.status === 'cancelled') continue;
-    const resolved = resolveLodgingCoordinates(lodging, spotsById, destsById);
+    const resolved = resolveLodgingCoordinates(lodging, destsById);
     if (!resolved || !isValidCoordPair(resolved.latitude, resolved.longitude)) continue;
 
-    const linkedSpot = lodging.spot ? spotsById.get(lodging.spot) : undefined;
-    const radiusM = linkedSpot
-      ? resolveEffectiveRadiusMeters({ kind: 'spot', entity: linkedSpot }).radiusM
-      : DEFAULT_SPOT_RADIUS_BY_CATEGORY.lodging;
+    const linkedDest = lodging.destination ? destsById.get(lodging.destination) : undefined;
+    const radiusM =
+      linkedDest && linkedDest.category !== 'area'
+        ? resolveEffectiveRadiusMeters(linkedDest).radiusM
+        : DEFAULT_PLACE_RADIUS_BY_CATEGORY.lodging;
     const distanceM = haversineDistanceMeters(lat, lng, resolved.latitude, resolved.longitude);
     if (distanceM <= radiusM) {
       const dateMatches = Boolean(
@@ -211,9 +207,8 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
       matches.push({
         kind: 'lodging',
         visitId: null,
-        spotId: linkedSpot?.id ?? null,
         lodgingId: lodging.id,
-        destinationId: lodging.destination ?? linkedSpot?.destination ?? null,
+        destinationId: lodging.destination ?? null,
         label: lodging.name,
         distanceM,
         effectiveRadiusM: radiusM,
@@ -222,45 +217,25 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
     }
   }
 
-  // 3. Other linked Destination Spots & Destinations via matchPointToGeoZones
+  // 3. Other saved Places via matchPointToGeoZones
   const zoneCandidates: GeoZoneCandidate[] = [];
-  for (const spot of input.spots) {
-    if (matchedVisitSpotIds.has(spot.id)) continue;
-    if (tripDestSet && !tripDestSet.has(spot.destination)) continue;
-    zoneCandidates.push({ kind: 'spot', entity: spot });
-  }
   for (const dest of input.destinations) {
-    if (tripDestSet && !tripDestSet.has(dest.id)) continue;
-    zoneCandidates.push({ kind: 'destination', entity: dest });
+    if (matchedVisitDestIds.has(dest.id)) continue;
+    zoneCandidates.push({ entity: dest });
   }
 
   const zoneMatches = matchPointToGeoZones(lat, lng, zoneCandidates);
   for (const zm of zoneMatches) {
-    if (zm.candidate.kind === 'spot') {
-      matches.push({
-        kind: 'spot',
-        visitId: null,
-        spotId: zm.candidate.entity.id,
-        lodgingId: null,
-        destinationId: zm.candidate.entity.destination || null,
-        label: zm.candidate.entity.name,
-        distanceM: zm.distanceM,
-        effectiveRadiusM: zm.effectiveRadiusM,
-        dateMatches: false,
-      });
-    } else {
-      matches.push({
-        kind: 'destination',
-        visitId: null,
-        spotId: null,
-        lodgingId: null,
-        destinationId: zm.candidate.entity.id,
-        label: zm.candidate.entity.name,
-        distanceM: zm.distanceM,
-        effectiveRadiusM: zm.effectiveRadiusM,
-        dateMatches: false,
-      });
-    }
+    matches.push({
+      kind: 'destination',
+      visitId: null,
+      lodgingId: null,
+      destinationId: zm.candidate.entity.id,
+      label: zm.candidate.entity.name,
+      distanceM: zm.distanceM,
+      effectiveRadiusM: zm.effectiveRadiusM,
+      dateMatches: false,
+    });
   }
 
   matches.sort((a, b) => {
@@ -275,19 +250,17 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
   });
 
   const bestMatch = matches[0] ?? null;
-  const hasSpotLevelMatch = matches.some(
-    (m) => m.kind === 'visit' || m.kind === 'lodging' || m.kind === 'spot',
-  );
+  const hasSpecificPlaceMatch = matches.some((m) => {
+    if (m.kind === 'visit' || m.kind === 'lodging') return true;
+    const d = m.destinationId ? destsById.get(m.destinationId) : undefined;
+    return d ? d.category !== 'area' : false;
+  });
 
-  // Determine nearest Destination for impromptu Spot prefill
   let nearestDestinationId: string | null =
     matches.find((m) => m.destinationId)?.destinationId ?? null;
   if (!nearestDestinationId) {
-    const candidateDests = tripDestSet
-      ? input.destinations.filter((d) => tripDestSet.has(d.id))
-      : input.destinations;
     let bestDist = Infinity;
-    for (const d of candidateDests) {
+    for (const d of input.destinations) {
       if (!isValidCoordPair(d.latitude, d.longitude)) continue;
       const dist = haversineDistanceMeters(lat, lng, d.latitude!, d.longitude!);
       if (dist < bestDist) {
@@ -296,7 +269,7 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
       }
     }
     if (!nearestDestinationId) {
-      nearestDestinationId = candidateDests[0]?.id ?? input.destinations[0]?.id ?? null;
+      nearestDestinationId = input.destinations[0]?.id ?? null;
     }
   }
 
@@ -304,6 +277,6 @@ export function matchPhotoToTripEntities(input: MatchPhotoToTripInput): PhotoTri
     bestMatch,
     allMatches: matches,
     nearestDestinationId,
-    outsideAllSpots: !hasSpotLevelMatch,
+    outsideAllPlaces: !hasSpecificPlaceMatch,
   };
 }

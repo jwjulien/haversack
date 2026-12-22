@@ -58,7 +58,6 @@ import {
   type Destination,
   type JournalEntry,
   type Lodging,
-  type Spot,
   type Transit,
   type TripDocument,
   type TripEntry,
@@ -77,7 +76,6 @@ export interface TodayModeViewProps {
   lodgings: Lodging[];
   transits: Transit[];
   visits: Visit[];
-  spots: Spot[];
   destinations: Destination[];
   documents: TripDocument[];
   entries: TripEntry[];
@@ -149,7 +147,7 @@ export function TodayModeView(props: TodayModeViewProps) {
     buildRecapDays({
       trip: props.trip,
       visits: props.visits,
-      spots: props.spots,
+      destinations: props.destinations,
       journalEntries: props.journalEntries,
       photos: props.photos,
       todayIso,
@@ -184,7 +182,6 @@ export function TodayModeView(props: TodayModeViewProps) {
       lodgings: props.lodgings,
       transits: props.transits,
       visits: props.visits,
-      spots: props.spots,
       destinations: props.destinations,
       documents: props.documents,
       entries: props.entries,
@@ -772,9 +769,9 @@ export function TodayModeView(props: TodayModeViewProps) {
                             )}
                           </Show>
                           <strong class="list-row-title">
-                            {item.spot?.name ?? 'Scheduled Stop'}
+                            {item.destination?.name ?? 'Scheduled Stop'}
                           </strong>
-                          <Show when={item.spot?.category}>
+                          <Show when={item.destination?.category}>
                             {(cat) => <span class="pill pill-warm">{cat()}</span>}
                           </Show>
                           <Show when={isVisited()}>
@@ -784,7 +781,7 @@ export function TodayModeView(props: TodayModeViewProps) {
                             <span class="pill">Pending sync</span>
                           </Show>
                         </div>
-                        <Show when={item.spot?.address}>
+                        <Show when={item.destination?.address}>
                           {(addr) => <div class="list-row-sub">{addr()}</div>}
                         </Show>
                         <Show when={item.visit.notes.trim()}>
@@ -997,7 +994,6 @@ export function TodayModeView(props: TodayModeViewProps) {
           targetDate={targetDate()}
           todayVisits={snapshot().visits}
           allVisits={props.visits}
-          spots={props.spots}
           destinations={props.destinations}
           lodgings={props.lodgings}
           isOnline={props.isOnline}
@@ -1010,7 +1006,6 @@ export function TodayModeView(props: TodayModeViewProps) {
         <QuickAddStopModal
           trip={props.trip}
           destinations={props.destinations}
-          spots={props.spots}
           targetDate={targetDate()}
           onClose={() => setActiveModal(null)}
           onSaved={props.onRefresh}
@@ -1024,7 +1019,6 @@ export function TodayModeView(props: TodayModeViewProps) {
             initialDate={date()}
             todayIso={todayIso}
             visits={props.visits}
-            spots={props.spots}
             destinations={props.destinations}
             lodgings={props.lodgings}
             journalEntries={props.journalEntries}

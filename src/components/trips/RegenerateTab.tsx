@@ -7,11 +7,11 @@ import {
   generateTripEntries,
   isSuggestionApplied,
   type AnswersMap,
+  type Destination,
   type GenerationCatalog,
   type ItinerarySuggestion,
   type Lodging,
   type RegenerateDiff,
-  type Spot,
   type Transit,
   type TripClimateCache,
   type TripEntry,
@@ -28,7 +28,7 @@ export interface RegenerateTabProps {
   lodgings?: Lodging[];
   transits?: Transit[];
   visits?: Visit[];
-  spots?: Spot[];
+  destinations?: Destination[];
   climate?: TripClimateCache | null;
   climateHasCoords?: boolean;
   climateLoading?: boolean;
@@ -86,7 +86,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
       lodgings: props.lodgings ?? [],
       transits: props.transits ?? [],
       visits: props.visits ?? [],
-      spots: props.spots ?? [],
+      destinations: props.destinations ?? [],
       climate: props.climate ?? null,
     }),
   );

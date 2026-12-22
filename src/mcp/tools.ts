@@ -200,89 +200,62 @@ export function createHaversackMcpTools(
       },
     },
 
-    // 4. list_destinations_and_spots
+    // 4. list_destinations_and_spots (unified Places list)
     {
       name: 'list_destinations_and_spots',
       description:
-        'Browse or search saved destinations and their spots (campgrounds, activities, restaurants, notes, attributes, and visit counts).',
+        'Browse or search saved Places (areas, campgrounds, activities, restaurants, notes, tags, attributes, and visit counts).',
       inputSchema: {
-        query: z.string().optional().describe('Optional substring filter against destination or spot names/notes.'),
+        query: z.string().optional().describe('Optional substring filter against place name, tags, notes, or attributes.'),
         category: z
-          .enum(['activity', 'restaurant', 'lodging', 'park', 'shop', 'tip', 'other'])
+          .enum(['area', 'activity', 'restaurant', 'lodging', 'park', 'shop', 'tip', 'other'])
           .optional()
-          .describe('Optional spot category filter.'),
+          .describe('Optional place category filter.'),
       },
       handler: async (args: { query?: string; category?: string }) => {
-        const [destinations, spots, visits] = await Promise.all([
+        const [destinations, visits] = await Promise.all([
           ds.listDestinations(),
-          ds.listSpots(),
           ds.listAllVisits(),
         ]);
 
         const q = args.query?.trim().toLowerCase() ?? '';
-        const visitCountBySpot = new Map<string, number>();
+        const visitCountByDest = new Map<string, number>();
         for (const v of visits) {
           if (v.status === 'visited') {
-            visitCountBySpot.set(v.spot, (visitCountBySpot.get(v.spot) ?? 0) + 1);
+            visitCountByDest.set(v.destination, (visitCountByDest.get(v.destination) ?? 0) + 1);
           }
         }
 
-        const spotsByDest = new Map<string, typeof spots>();
-        for (const s of spots) {
-          if (args.category && s.category !== args.category) continue;
-          const arr = spotsByDest.get(s.destination) ?? [];
-          arr.push(s);
-          spotsByDest.set(s.destination, arr);
-        }
-
         const results = destinations
-          .map((d) => {
-            const destSpots = (spotsByDest.get(d.id) ?? []).map((s) => ({
-              id: s.id,
-              name: s.name,
-              category: s.category,
-              stance: s.stance,
-              address: s.address,
-              url: s.url,
-              latitude: s.latitude,
-              longitude: s.longitude,
-              estimated_cost: s.estimated_cost,
-              estimated_cost_currency: s.estimated_cost_currency,
-              estimated_cost_unit: s.estimated_cost_unit,
-              attributes: s.attributes,
-              notes: s.notes,
-              visited_count: visitCountBySpot.get(s.id) ?? 0,
-            }));
-
-            const destMatch =
-              !q ||
+          .filter((d) => {
+            if (args.category && d.category !== args.category) return false;
+            if (!q) return true;
+            return (
               d.name.toLowerCase().includes(q) ||
-              d.notes.toLowerCase().includes(q);
-            const matchedSpots = destMatch
-              ? destSpots
-              : destSpots.filter(
-                  (s) =>
-                    s.name.toLowerCase().includes(q) ||
-                    s.notes.toLowerCase().includes(q) ||
-                    Object.entries(s.attributes).some(
-                      ([k, v]) =>
-                        k.toLowerCase().includes(q) || v.toLowerCase().includes(q),
-                    ),
-                );
-
-            if (!destMatch && matchedSpots.length === 0) return null;
-            if (args.category && matchedSpots.length === 0) return null;
-
-            return {
-              id: d.id,
-              name: d.name,
-              latitude: d.latitude,
-              longitude: d.longitude,
-              notes: d.notes,
-              spots: matchedSpots,
-            };
+              d.notes.toLowerCase().includes(q) ||
+              (d.tags ?? []).some((t) => t.toLowerCase().includes(q)) ||
+              Object.entries(d.attributes ?? {}).some(
+                ([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q),
+              )
+            );
           })
-          .filter(Boolean);
+          .map((d) => ({
+            id: d.id,
+            name: d.name,
+            category: d.category,
+            stance: d.stance,
+            tags: d.tags ?? [],
+            address: d.address,
+            url: d.url,
+            latitude: d.latitude,
+            longitude: d.longitude,
+            estimated_cost: d.estimated_cost,
+            estimated_cost_currency: d.estimated_cost_currency,
+            estimated_cost_unit: d.estimated_cost_unit,
+            attributes: d.attributes,
+            notes: d.notes,
+            visited_count: visitCountByDest.get(d.id) ?? 0,
+          }));
 
         return okJson({ count: results.length, destinations: results });
       },
@@ -291,42 +264,53 @@ export function createHaversackMcpTools(
     // 5. list_trips
     {
       name: 'list_trips',
-      description: 'List trips with dates, status, linked destination names, and order-form answers.',
+      description: 'List trips with dates, status, visited place names, and order-form answers.',
       inputSchema: {
-        status: z.enum(['planning', 'packing', 'active', 'done']).optional(),
+        status: z.enum(['idea', 'planning', 'active', 'done']).optional(),
         query: z.string().optional().describe('Optional substring filter on trip name or notes.'),
       },
       handler: async (args: { status?: string; query?: string }) => {
-        const [trips, destinations, users] = await Promise.all([
+        const [trips, destinations, visits, users] = await Promise.all([
           ds.listTrips(),
           ds.listDestinations(),
+          ds.listAllVisits(),
           ds.listUsers(),
         ]);
         const destById = new Map(destinations.map((d) => [d.id, d.name]));
         const userById = new Map(users.map((u) => [u.id, u.name]));
+        const destIdsByTrip = new Map<string, string[]>();
+        for (const v of visits) {
+          const arr = destIdsByTrip.get(v.trip) ?? [];
+          if (!arr.includes(v.destination)) arr.push(v.destination);
+          destIdsByTrip.set(v.trip, arr);
+        }
         const q = args.query?.trim().toLowerCase() ?? '';
 
         const filtered = trips
           .filter((t) => {
             if (args.status && t.status !== args.status) return false;
             if (!q) return true;
+            const tripDestIds = destIdsByTrip.get(t.id) ?? [];
             return (
               t.name.toLowerCase().includes(q) ||
               t.notes.toLowerCase().includes(q) ||
-              t.destinations.some((id) => (destById.get(id) ?? '').toLowerCase().includes(q))
+              tripDestIds.some((id) => (destById.get(id) ?? '').toLowerCase().includes(q))
             );
           })
-          .map((t) => ({
-            id: t.id,
-            name: t.name,
-            status: t.status,
-            start: t.start,
-            end: t.end,
-            destinations: t.destinations.map((id) => ({ id, name: destById.get(id) ?? id })),
-            members: t.members.map((id) => ({ id, name: userById.get(id) ?? id })),
-            answers: t.answers,
-            setup: t.setup,
-          }));
+          .map((t) => {
+            const tripDestIds = destIdsByTrip.get(t.id) ?? [];
+            return {
+              id: t.id,
+              name: t.name,
+              status: t.status,
+              start: t.start,
+              end: t.end,
+              destinations: tripDestIds.map((id) => ({ id, name: destById.get(id) ?? id })),
+              members: t.members.map((id) => ({ id, name: userById.get(id) ?? id })),
+              answers: t.answers,
+              setup: t.setup,
+            };
+          });
 
         return okJson({ count: filtered.length, trips: filtered });
       },
@@ -341,17 +325,15 @@ export function createHaversackMcpTools(
         trip_id: z.string().min(1).describe('PocketBase ID of the trip.'),
       },
       handler: async (args: { trip_id: string }) => {
-        const [detail, destinations, spots] = await Promise.all([
+        const [detail, destinations] = await Promise.all([
           ds.getTripDetail(args.trip_id),
           ds.listDestinations(),
-          ds.listSpots(),
         ]);
         if (!detail) {
           return errText(`Trip "${args.trip_id}" not found.`);
         }
 
         const destById = new Map(destinations.map((d) => [d.id, d.name]));
-        const spotById = new Map(spots.map((s) => [s.id, s]));
 
         const packEntries = detail.entries.filter((e) => e.kind === 'pack');
         const taskEntries = detail.entries.filter((e) => e.kind === 'task');
@@ -367,10 +349,12 @@ export function createHaversackMcpTools(
           derived,
         );
 
+        const uniqueDestIds = Array.from(new Set(detail.visits.map((v) => v.destination)));
+
         return okJson({
           trip: {
             ...detail.trip,
-            destination_names: detail.trip.destinations.map((id) => destById.get(id) ?? id),
+            destination_names: uniqueDestIds.map((id) => destById.get(id) ?? id),
           },
           packing_summary: {
             total: packEntries.length,
@@ -388,7 +372,7 @@ export function createHaversackMcpTools(
           transits: detail.transits,
           visits: detail.visits.map((v) => ({
             ...v,
-            spot_name: spotById.get(v.spot)?.name ?? v.spot,
+            destination_name: destById.get(v.destination)?.toString() ?? v.destination,
           })),
           budget: {
             projected_total: budgetSummary.projectedTotal,

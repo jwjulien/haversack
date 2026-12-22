@@ -18,7 +18,6 @@ import type {
   RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
-  SpotCreatePayload,
   TransitCreateCommandPayload,
   TransitUpdateCommandPayload,
   TripCreatePayload,
@@ -42,7 +41,6 @@ import {
   type QuestionType,
   type Rule,
   type Setup,
-  type Spot,
   type Transit,
   type TripDocument,
 } from '@/engine';
@@ -301,8 +299,22 @@ export async function fetchCatalogData(): Promise<{
       destinations: destinations.map((d) => ({
         id: d.id,
         name: String(d.name ?? ''),
+        category: (typeof d.category === 'string' && d.category ? d.category : 'area') as Destination['category'],
+        stance: (typeof d.stance === 'string' && d.stance ? d.stance : 'recommended') as Destination['stance'],
+        tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
+        recommended_by: typeof d.recommended_by === 'string' ? d.recommended_by : '',
+        url: typeof d.url === 'string' ? d.url : '',
+        address: typeof d.address === 'string' ? d.address : '',
         latitude: typeof d.latitude === 'number' ? d.latitude : null,
         longitude: typeof d.longitude === 'number' ? d.longitude : null,
+        radius_m: typeof d.radius_m === 'number' && d.radius_m > 0 ? d.radius_m : null,
+        estimated_cost: typeof d.estimated_cost === 'number' && d.estimated_cost > 0 ? d.estimated_cost : null,
+        estimated_cost_currency: typeof d.estimated_cost_currency === 'string' ? d.estimated_cost_currency : 'USD',
+        estimated_cost_unit: (d.estimated_cost_unit || null) as Destination['estimated_cost_unit'],
+        attributes:
+          d.attributes && typeof d.attributes === 'object' && !Array.isArray(d.attributes)
+            ? (d.attributes as Record<string, string>)
+            : {},
         notes: typeof d.notes === 'string' ? d.notes : '',
       })),
     },
@@ -517,35 +529,15 @@ export const pbCatalogGateway: CatalogGateway = {
     const rec = await pb.collection('destinations').create({
       household,
       name: payload.name.trim(),
-      latitude: payload.latitude ?? null,
-      longitude: payload.longitude ?? null,
-      notes: payload.notes?.trim() ?? '',
-    });
-    return {
-      id: rec.id,
-      household: String(rec.household ?? household),
-      name: String(rec.name ?? ''),
-      latitude: typeof rec.latitude === 'number' ? rec.latitude : null,
-      longitude: typeof rec.longitude === 'number' ? rec.longitude : null,
-      notes: typeof rec.notes === 'string' ? rec.notes : '',
-    };
-  },
-
-  async deleteDestination(id: string): Promise<void> {
-    await pb.collection('destinations').delete(id, { requestKey: null });
-  },
-
-  async createSpot(payload: SpotCreatePayload): Promise<Spot> {
-    const rec = await pb.collection('spots').create({
-      destination: payload.destination,
-      name: payload.name.trim(),
-      category: payload.category,
+      category: payload.category ?? 'activity',
       stance: payload.stance ?? 'recommended',
+      tags: payload.tags ?? [],
       recommended_by: payload.recommended_by?.trim() ?? '',
       url: payload.url?.trim() ?? '',
       address: payload.address?.trim() ?? '',
       latitude: payload.latitude ?? null,
       longitude: payload.longitude ?? null,
+      radius_m: payload.radius_m ?? 0,
       estimated_cost: payload.estimated_cost ?? null,
       estimated_cost_currency: payload.estimated_cost_currency?.trim() || 'USD',
       estimated_cost_unit: payload.estimated_cost_unit ?? '',
@@ -554,19 +546,21 @@ export const pbCatalogGateway: CatalogGateway = {
     });
     return {
       id: rec.id,
-      destination: String(rec.destination ?? ''),
+      household: String(rec.household ?? household),
       name: String(rec.name ?? ''),
-      category: rec.category,
-      stance: rec.stance,
+      category: (rec.category || 'activity') as Destination['category'],
+      stance: (rec.stance || 'recommended') as Destination['stance'],
+      tags: Array.isArray(rec.tags) ? rec.tags.map(String) : [],
       recommended_by: typeof rec.recommended_by === 'string' ? rec.recommended_by : '',
       url: typeof rec.url === 'string' ? rec.url : '',
       address: typeof rec.address === 'string' ? rec.address : '',
       latitude: typeof rec.latitude === 'number' ? rec.latitude : null,
       longitude: typeof rec.longitude === 'number' ? rec.longitude : null,
+      radius_m: typeof rec.radius_m === 'number' && rec.radius_m > 0 ? rec.radius_m : null,
       estimated_cost: typeof rec.estimated_cost === 'number' ? rec.estimated_cost : null,
       estimated_cost_currency:
         typeof rec.estimated_cost_currency === 'string' ? rec.estimated_cost_currency : 'USD',
-      estimated_cost_unit: rec.estimated_cost_unit || null,
+      estimated_cost_unit: (rec.estimated_cost_unit || null) as Destination['estimated_cost_unit'],
       attributes:
         rec.attributes && typeof rec.attributes === 'object'
           ? (rec.attributes as Record<string, string>)
@@ -575,8 +569,8 @@ export const pbCatalogGateway: CatalogGateway = {
     };
   },
 
-  async deleteSpot(id: string): Promise<void> {
-    await pb.collection('spots').delete(id, { requestKey: null });
+  async deleteDestination(id: string): Promise<void> {
+    await pb.collection('destinations').delete(id, { requestKey: null });
   },
 
   async createTrip(
@@ -613,7 +607,6 @@ export const pbCatalogGateway: CatalogGateway = {
         name: payload.name.trim(),
         start: start ?? '',
         end: end ?? '',
-        destinations: payload.destinations ?? [],
         members,
         answers,
         setup: generated?.setupId ?? payload.setup ?? '',
@@ -677,7 +670,6 @@ export const pbCatalogGateway: CatalogGateway = {
   async createLodging(payload: LodgingCreateCommandPayload): Promise<Lodging> {
     return createLodging({
       trip: payload.trip,
-      spot: payload.spot ?? null,
       destination: payload.destination ?? null,
       name: payload.name.trim(),
       kind: payload.kind,

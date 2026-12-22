@@ -59,14 +59,6 @@ function substituteTempIds(
           include_item: resolveTempId(command.payload.include_item, tempMap),
         },
       };
-    case 'spot.create':
-      return {
-        ...command,
-        payload: {
-          ...command.payload,
-          destination: resolveTempId(command.payload.destination, tempMap)!,
-        },
-      };
     case 'trip.create':
       return {
         ...command,
@@ -83,7 +75,6 @@ function substituteTempIds(
         payload: {
           ...command.payload,
           trip: resolveTempId(command.payload.trip, tempMap)!,
-          spot: resolveTempId(command.payload.spot ?? null, tempMap),
           destination: resolveTempId(command.payload.destination ?? null, tempMap),
         },
       };
@@ -191,8 +182,19 @@ function projectCommandIntoSnapshot(
           {
             id: createdId ?? p.tempId ?? `virtual_dest_${existing.length}`,
             name: p.name.trim(),
+            category: p.category ?? 'activity',
+            stance: p.stance ?? 'recommended',
+            tags: p.tags ?? [],
+            recommended_by: p.recommended_by?.trim() ?? '',
+            url: p.url?.trim() ?? '',
+            address: p.address?.trim() ?? '',
             latitude: p.latitude ?? null,
             longitude: p.longitude ?? null,
+            radius_m: p.radius_m ?? null,
+            estimated_cost: p.estimated_cost ?? null,
+            estimated_cost_currency: p.estimated_cost_currency ?? 'USD',
+            estimated_cost_unit: p.estimated_cost_unit ?? null,
+            attributes: p.attributes ?? {},
             notes: p.notes?.trim() ?? '',
           },
         ],
@@ -271,7 +273,6 @@ export async function applyChangeSet(
               if (
                 (resolved.type === 'item.create' ||
                   resolved.type === 'destination.create' ||
-                  resolved.type === 'spot.create' ||
                   resolved.type === 'trip.create' ||
                   resolved.type === 'lodging.create' ||
                   resolved.type === 'transit.create') &&
@@ -302,11 +303,6 @@ export async function applyChangeSet(
                 case 'destination.create':
                   if (gateway.deleteDestination) {
                     rollbacks.push(() => gateway.deleteDestination!(createdId));
-                  }
-                  break;
-                case 'spot.create':
-                  if (gateway.deleteSpot) {
-                    rollbacks.push(() => gateway.deleteSpot!(createdId));
                   }
                   break;
                 case 'trip.create':
@@ -563,9 +559,7 @@ export async function applyChangeSet(
           case 'rule.delete':
             return 'Delete Rule';
           case 'destination.create':
-            return 'Create Destination';
-          case 'spot.create':
-            return 'Create Spot';
+            return 'Create Place';
           case 'trip.create':
             return 'Create Trip';
           case 'lodging.create':
@@ -653,21 +647,21 @@ export async function applyChangeSet(
           case 'destination.create': {
             const p = command.payload;
             const lines = [`Name: ${p.name}`];
-            if (p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null) {
-              lines.push(`Coordinates: ${p.latitude}, ${p.longitude}`);
-            }
-            if (p.notes) lines.push(`Notes: ${p.notes}`);
-            return lines;
-          }
-          case 'spot.create': {
-            const p = command.payload;
-            const destName = destById.get(p.destination) ?? p.destination;
-            const lines = [`Name: ${p.name}`, `Destination: ${destName}`, `Category: ${p.category}`];
+            if (p.category) lines.push(`Category: ${p.category}`);
             if (p.stance) lines.push(`Stance: ${p.stance}`);
+            if (p.tags && p.tags.length > 0) lines.push(`Tags: ${p.tags.join(', ')}`);
             if (p.address) lines.push(`Address: ${p.address}`);
             if (p.url) lines.push(`URL: ${p.url}`);
             if (p.estimated_cost !== undefined && p.estimated_cost !== null) {
               lines.push(`Est. cost: ${p.estimated_cost_currency ?? 'USD'} ${p.estimated_cost}`);
+            }
+            if (
+              p.latitude !== undefined &&
+              p.latitude !== null &&
+              p.longitude !== undefined &&
+              p.longitude !== null
+            ) {
+              lines.push(`Coordinates: ${p.latitude}, ${p.longitude}`);
             }
             if (p.notes) lines.push(`Notes: ${p.notes}`);
             return lines;

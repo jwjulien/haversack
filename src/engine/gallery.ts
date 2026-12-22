@@ -1,5 +1,4 @@
-import { resolveSpotCoordinates } from './map';
-import type { Destination, Spot, Visit } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
 import type { TripPhoto } from './timeline';
 
 export interface GalleryTripInput {
@@ -7,7 +6,6 @@ export interface GalleryTripInput {
   name: string;
   start: string | null;
   end: string | null;
-  destinations: string[];
 }
 
 export interface EnrichedGalleryPhoto {
@@ -21,13 +19,11 @@ export interface EnrichedGalleryPhoto {
   /** 4-digit year string (e.g. '2024') or 'Undated' */
   year: string;
   visitId: string | null;
-  spotId: string | null;
-  spotName: string | null;
   destinationId: string | null;
   destinationName: string | null;
   latitude: number | null;
   longitude: number | null;
-  coordSource: 'photo' | 'spot' | 'destination' | null;
+  coordSource: 'photo' | 'visit' | 'destination' | null;
 }
 
 export interface GalleryFilterOptions {
@@ -60,7 +56,6 @@ export interface PhotoMapLocation {
   latitude: number;
   longitude: number;
   destinationId: string | null;
-  spotId: string | null;
   tripIds: string[];
   tripNames: string[];
   coverPhoto: EnrichedGalleryPhoto;
@@ -103,39 +98,47 @@ function formatMonthLabel(ym: string): string {
 }
 
 /**
- * Enriches raw `TripPhoto` records with trip, visit, spot, destination, date, and
- * resolved coordinates (Spot → parent Destination → sole Trip Destination → null).
+ * Enriches raw `TripPhoto` records with trip, visit, destination, date, and
+ * resolved coordinates (photo EXIF/pin → Visit pin override → Place → null).
  */
 export function enrichGalleryPhotos(
   photos: TripPhoto[],
   trips: GalleryTripInput[],
   visits: Visit[],
-  spots: Spot[],
   destinations: Destination[],
 ): EnrichedGalleryPhoto[] {
   const tripsById = new Map(trips.map((t) => [t.id, t]));
   const visitsById = new Map(visits.map((v) => [v.id, v]));
-  const spotsById = new Map(spots.map((s) => [s.id, s]));
   const destinationsById = new Map(destinations.map((d) => [d.id, d]));
+
+  // Pre-compute sole visited Place per Trip for trip-level photo fallback
+  const tripDestIds = new Map<string, Set<string>>();
+  for (const v of visits) {
+    if (!v.trip || !v.destination) continue;
+    const set = tripDestIds.get(v.trip) ?? new Set<string>();
+    set.add(v.destination);
+    tripDestIds.set(v.trip, set);
+  }
 
   const enriched: EnrichedGalleryPhoto[] = [];
 
   for (const photo of photos) {
     const trip = tripsById.get(photo.trip);
     const visit = photo.visit ? visitsById.get(photo.visit) ?? null : null;
-    const spot = visit ? spotsById.get(visit.spot) ?? null : null;
-
-    let destination: Destination | null = spot
-      ? destinationsById.get(spot.destination) ?? null
+    let destination: Destination | null = visit
+      ? destinationsById.get(visit.destination) ?? null
       : null;
+    if (!destination && !visit) {
+      const destSet = tripDestIds.get(photo.trip);
+      if (destSet && destSet.size === 1) {
+        const [soleDestId] = destSet;
+        destination = destinationsById.get(soleDestId) ?? null;
+      }
+    }
 
-    // Coordinate resolution cascade:
-    // 1. Exact photo coordinates (EXIF GPS or manual Location Picker override)
-    // 2. Visit's Spot (with Destination fallback via resolveSpotCoordinates)
-    // 3. If trip-level photo and trip has exactly 1 linked Destination with coordinates, use that
     let latitude: number | null = null;
     let longitude: number | null = null;
-    let coordSource: 'photo' | 'spot' | 'destination' | null = null;
+    let coordSource: 'photo' | 'visit' | 'destination' | null = null;
 
     if (
       typeof photo.latitude === 'number' &&
@@ -147,26 +150,23 @@ export function enrichGalleryPhotos(
       latitude = photo.latitude;
       longitude = photo.longitude;
       coordSource = 'photo';
-      if (!destination && trip && trip.destinations.length === 1) {
-        destination = destinationsById.get(trip.destinations[0]) ?? null;
-      }
-    } else if (spot) {
-      const resolved = resolveSpotCoordinates(spot, destinationsById);
+    } else if (visit) {
+      const resolved = resolveVisitCoordinates(visit, destination);
       if (resolved) {
         latitude = resolved.latitude;
         longitude = resolved.longitude;
-        coordSource = resolved.inheritedFromDestination ? 'destination' : 'spot';
+        coordSource = resolved.isOverride ? 'visit' : 'destination';
       }
-    } else if (trip && trip.destinations.length === 1) {
-      const soleDest = destinationsById.get(trip.destinations[0]) ?? null;
-      if (soleDest) {
-        destination = soleDest;
-        if (soleDest.latitude !== null && soleDest.longitude !== null) {
-          latitude = soleDest.latitude;
-          longitude = soleDest.longitude;
-          coordSource = 'destination';
-        }
-      }
+    } else if (
+      destination &&
+      typeof destination.latitude === 'number' &&
+      typeof destination.longitude === 'number' &&
+      Number.isFinite(destination.latitude) &&
+      Number.isFinite(destination.longitude)
+    ) {
+      latitude = destination.latitude;
+      longitude = destination.longitude;
+      coordSource = 'destination';
     }
 
     const date =
@@ -185,8 +185,6 @@ export function enrichGalleryPhotos(
       date,
       year,
       visitId: visit?.id ?? null,
-      spotId: spot?.id ?? null,
-      spotName: spot?.name ?? null,
       destinationId: destination?.id ?? null,
       destinationName: destination?.name ?? null,
       latitude,
@@ -237,7 +235,6 @@ export function filterGalleryPhotos(
       const haystack = [
         item.photo.caption,
         item.tripName,
-        item.spotName ?? '',
         item.destinationName ?? '',
         item.date ?? '',
       ]
@@ -324,30 +321,20 @@ export function buildPhotoMapLocations(items: EnrichedGalleryPhoto[]): PhotoMapP
 
     mappedPhotoCount++;
 
-    // Key by exact photo coords (when photo has own pin), else spot, else destination, else rounded coords
     const locKey =
       item.coordSource === 'photo'
         ? `photo:${item.latitude.toFixed(4)},${item.longitude.toFixed(4)}`
-        : item.coordSource === 'spot' && item.spotId
-          ? `spot:${item.spotId}`
+        : item.coordSource === 'visit' && item.visitId
+          ? `visit:${item.visitId}`
           : item.destinationId
             ? `dest:${item.destinationId}`
             : `coord:${item.latitude.toFixed(4)},${item.longitude.toFixed(4)}`;
 
     let loc = locMap.get(locKey);
     if (!loc) {
-      const label =
-        item.coordSource === 'photo'
-          ? item.spotName ?? item.destinationName ?? item.tripName
-          : item.coordSource === 'spot' && item.spotName && item.spotName !== item.destinationName
-            ? item.spotName
-            : item.destinationName ?? item.spotName ?? item.tripName;
+      const label = item.destinationName ?? item.tripName;
       const subtitle =
-        (item.coordSource === 'spot' || item.coordSource === 'photo') &&
-        item.destinationName &&
-        item.destinationName !== label
-          ? item.destinationName
-          : item.tripName;
+        item.destinationName && item.destinationName !== item.tripName ? item.tripName : '';
 
       loc = {
         key: locKey,
@@ -356,7 +343,6 @@ export function buildPhotoMapLocations(items: EnrichedGalleryPhoto[]): PhotoMapP
         latitude: item.latitude,
         longitude: item.longitude,
         destinationId: item.destinationId,
-        spotId: item.coordSource === 'spot' ? item.spotId : null,
         tripIds: [],
         tripNames: [],
         coverPhoto: item,

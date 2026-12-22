@@ -96,7 +96,6 @@ function mapLodging(rec: RecordModel): Lodging {
   return {
     id: rec.id,
     trip: String(rec.trip ?? ''),
-    spot: typeof rec.spot === 'string' && rec.spot ? rec.spot : null,
     destination: typeof rec.destination === 'string' && rec.destination ? rec.destination : null,
     name: String(rec.name ?? ''),
     kind: (LODGING_KINDS.includes(rec.kind as LodgingKind) ? rec.kind : 'hotel') as LodgingKind,
@@ -213,7 +212,6 @@ export async function createLodging(payload: Omit<Lodging, 'id'>): Promise<Lodgi
   const rec = await pb.collection('lodgings').create(
     {
       trip: payload.trip,
-      spot: payload.spot ?? '',
       destination: payload.destination ?? '',
       name,
       kind: payload.kind,
@@ -278,7 +276,6 @@ export async function updateLodging(
   }
 
   const body: Record<string, unknown> = {};
-  if (patch.spot !== undefined) body.spot = patch.spot ?? '';
   if (patch.destination !== undefined) body.destination = patch.destination ?? '';
   if (patch.name !== undefined) {
     const trimmed = patch.name.trim();

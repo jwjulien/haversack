@@ -103,17 +103,10 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
       {(item) => {
         const placeHref = () => {
           const destId = item().destinationId;
-          if (!destId) return null;
-          const spotId = item().spotId;
-          return spotId ? `/destinations/${destId}?spot=${spotId}` : `/destinations/${destId}`;
+          return destId ? `/destinations/${destId}` : null;
         };
 
-        const placeLabel = () => {
-          const s = item().spotName;
-          const d = item().destinationName;
-          if (s && d && s !== d) return `${s} (${d})`;
-          return d ?? s ?? null;
-        };
+        const placeLabel = () => item().destinationName ?? null;
 
         return (
           <div class="lightbox-backdrop" role="dialog" aria-modal="true" onClick={close}>
@@ -211,7 +204,7 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
 
                 <img
                   src={getPhotoUrl(item().photo, props.fileToken, '1200x0')}
-                  alt={item().photo.caption || item().spotName || item().tripName}
+                  alt={item().photo.caption || item().destinationName || item().tripName}
                   class="lightbox-img"
                 />
 
@@ -244,7 +237,7 @@ export function GalleryLightbox(props: GalleryLightboxProps) {
             <Show when={showLocationPicker()}>
               <PhotoLocationPickerModal
                 previewUrl={getPhotoUrl(item().photo, props.fileToken, '300x300')}
-                caption={item().photo.caption || item().spotName || item().tripName}
+                caption={item().photo.caption || item().destinationName || item().tripName}
                 latitude={item().photo.latitude ?? null}
                 longitude={item().photo.longitude ?? null}
                 fallbackCoords={

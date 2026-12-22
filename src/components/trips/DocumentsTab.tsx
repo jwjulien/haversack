@@ -26,7 +26,6 @@ import {
   type EmergencyProfile,
   type Destination,
   type Lodging,
-  type Spot,
   type Transit,
   type TripDocument,
   type TripDocumentCategory,
@@ -53,8 +52,7 @@ export interface DocumentsTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   visits: Visit[];
-  spots: Spot[];
-  destinations?: Destination[];
+  destinations: Destination[];
   fileToken: string;
   isOnline: boolean;
   canEditTrip?: boolean;
@@ -86,7 +84,7 @@ export function DocumentsTab(props: DocumentsTabProps) {
   const [copiedId, setCopiedId] = createSignal<string | null>(null);
   const [preview, setPreview] = createSignal<{ url: string; title: string } | null>(null);
 
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const destinationsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
   const lodgingsById = createMemo(() => new Map(props.lodgings.map((l) => [l.id, l])));
   const transitsById = createMemo(() => new Map(props.transits.map((t) => [t.id, t])));
   const visitsById = createMemo(() => new Map(props.visits.map((v) => [v.id, v])));
@@ -124,8 +122,8 @@ export function DocumentsTab(props: DocumentsTabProps) {
     }
     for (const vid of doc.visits) {
       const v = visitsById().get(vid);
-      const sp = v ? spotsById().get(v.spot) : undefined;
-      parts.push(sp ? `Visit: ${sp.name}` : 'Visit');
+      const dest = v ? destinationsById().get(v.destination) : undefined;
+      parts.push(dest ? `Visit: ${dest.name}` : 'Visit');
     }
     if (parts.length === 0) return null;
     if (parts.length <= 2) return parts.join(' · ');
@@ -382,10 +380,10 @@ export function DocumentsTab(props: DocumentsTabProps) {
               <optgroup label="Visits">
                 <For each={props.visits}>
                   {(v) => {
-                    const sp = spotsById().get(v.spot);
+                    const dest = destinationsById().get(v.destination);
                     return (
                       <option value={`visit:${v.id}`}>
-                        {sp?.name ?? 'Visit'}
+                        {dest?.name ?? 'Visit'}
                         {v.date ? ` (${v.date})` : ''}
                       </option>
                     );
@@ -662,7 +660,7 @@ export function DocumentsTab(props: DocumentsTabProps) {
         <EmergencyVaultView
           trip={props.trip}
           lodgings={props.lodgings}
-          spots={props.spots}
+          visits={props.visits}
           destinations={props.destinations}
           allHouseholdProfiles={props.allEmergencyProfiles ?? []}
           attachments={props.emergencyAttachments ?? []}

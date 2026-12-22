@@ -2,37 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DESTINATION_RADIUS_M,
   formatRadiusLabel,
-  getDefaultSpotRadiusMeters,
+  getDefaultPlaceRadiusMeters,
   haversineDistanceMeters,
   matchPointToGeoZones,
   resolveEffectiveRadiusMeters,
   validateRadiusMeters,
   type Destination,
   type GeoZoneCandidate,
-  type Spot,
 } from './index';
 
-const DEST_BURT: Destination = {
+const PLACE_BURT_AREA: Destination = {
   id: 'd1',
   name: 'Burt Lake, MI',
-  latitude: 45.4744,
-  longitude: -84.6669,
-  radius_m: null,
-  notes: '',
-};
-
-const SPOT_PARK: Spot = {
-  id: 's-park',
-  destination: 'd1',
-  name: 'Burt Lake State Park',
-  category: 'park',
+  category: 'area',
   stance: 'recommended',
+  tags: [],
   recommended_by: '',
   url: '',
   address: '',
   latitude: 45.4744,
   longitude: -84.6669,
-  radius_m: 1_500,
+  radius_m: null,
   estimated_cost: null,
   estimated_cost_currency: 'USD',
   estimated_cost_unit: null,
@@ -40,9 +30,17 @@ const SPOT_PARK: Spot = {
   notes: '',
 };
 
-const SPOT_CAFE: Spot = {
-  ...SPOT_PARK,
-  id: 's-cafe',
+const PLACE_PARK: Destination = {
+  ...PLACE_BURT_AREA,
+  id: 'p-park',
+  name: 'Burt Lake State Park',
+  category: 'park',
+  radius_m: 1_500,
+};
+
+const PLACE_CAFE: Destination = {
+  ...PLACE_BURT_AREA,
+  id: 'p-cafe',
   name: 'Lakeside Coffee',
   category: 'restaurant',
   radius_m: null, // defaults to 150 m
@@ -50,16 +48,16 @@ const SPOT_CAFE: Spot = {
 
 describe('geo-zones defaults & validation', () => {
   it('resolves explicit radius_m and falls back to category defaults when unset', () => {
-    expect(resolveEffectiveRadiusMeters({ kind: 'destination', entity: DEST_BURT })).toEqual({
+    expect(resolveEffectiveRadiusMeters(PLACE_BURT_AREA)).toEqual({
       radiusM: DEFAULT_DESTINATION_RADIUS_M,
       isDefault: true,
     });
-    expect(resolveEffectiveRadiusMeters({ kind: 'spot', entity: SPOT_PARK })).toEqual({
+    expect(resolveEffectiveRadiusMeters(PLACE_PARK)).toEqual({
       radiusM: 1_500,
       isDefault: false,
     });
-    expect(resolveEffectiveRadiusMeters({ kind: 'spot', entity: SPOT_CAFE })).toEqual({
-      radiusM: getDefaultSpotRadiusMeters('restaurant'),
+    expect(resolveEffectiveRadiusMeters(PLACE_CAFE)).toEqual({
+      radiusM: getDefaultPlaceRadiusMeters('restaurant'),
       isDefault: true,
     });
   });
@@ -82,26 +80,26 @@ describe('geo-zones defaults & validation', () => {
 
 describe('matchPointToGeoZones', () => {
   const candidates: GeoZoneCandidate[] = [
-    { kind: 'destination', entity: DEST_BURT },
-    { kind: 'spot', entity: SPOT_PARK },
-    { kind: 'spot', entity: SPOT_CAFE },
+    { entity: PLACE_BURT_AREA },
+    { entity: PLACE_PARK },
+    { entity: PLACE_CAFE },
   ];
 
-  it('ranks narrow Spot over broader Spot and parent Destination', () => {
-    // Point ~50 m north of shared center: inside Cafe (150m), Park (1500m), and Destination (10km)
+  it('ranks narrow Place over broader Place and area Place', () => {
+    // Point ~50 m north of shared center: inside Cafe (150m), Park (1500m), and Area (10km)
     const matches = matchPointToGeoZones(45.47485, -84.6669, candidates);
-    expect(matches.map((m) => m.candidate.entity.id)).toEqual(['s-cafe', 's-park', 'd1']);
+    expect(matches.map((m) => m.candidate.entity.id)).toEqual(['p-cafe', 'p-park', 'd1']);
   });
 
-  it('matches broader Park when outside Cafe radius, still ahead of Destination', () => {
-    // Point ~600 m north: outside Cafe (150m), inside Park (1500m) and Destination (10km)
+  it('matches broader Park when outside Cafe radius, still ahead of Area', () => {
+    // Point ~600 m north: outside Cafe (150m), inside Park (1500m) and Area (10km)
     const lat = 45.4744 + 0.0054;
     const dist = haversineDistanceMeters(45.4744, -84.6669, lat, -84.6669);
     expect(dist).toBeGreaterThan(500);
     expect(dist).toBeLessThan(700);
 
     const matches = matchPointToGeoZones(lat, -84.6669, candidates);
-    expect(matches.map((m) => m.candidate.entity.id)).toEqual(['s-park', 'd1']);
+    expect(matches.map((m) => m.candidate.entity.id)).toEqual(['p-park', 'd1']);
   });
 
   it('matches only parent Destination when outside all Spot zones, and returns [] when far away', () => {

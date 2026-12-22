@@ -7,14 +7,13 @@ import {
   type Lodging,
   type Transit,
 } from './logistics';
-import type { Destination, Spot } from './places';
+import type { Destination } from './places';
 
 function makeLodging(
   overrides: Partial<Lodging> & Pick<Lodging, 'id' | 'name' | 'check_in' | 'check_out'>,
 ): Lodging {
   return {
     trip: 't1',
-    spot: null,
     destination: null,
     kind: 'hotel',
     status: 'booked',
@@ -161,19 +160,16 @@ describe('logistics engine (lodging & transit coverage)', () => {
     expect(covFull.missingReturnTransit).toBe(false);
   });
 
-  it('resolves lodging coordinates and transit endpoints with lodging/spot/destination fallbacks', () => {
+  it('resolves lodging coordinates and transit endpoints with lodging/destination fallbacks', () => {
     const dests = new Map<string, Destination>([
-      ['d1', { id: 'd1', name: 'Islamorada', latitude: 24.92, longitude: -80.62, notes: '' }],
-    ]);
-    const spots = new Map<string, Spot>([
       [
-        's1',
+        'd1',
         {
-          id: 's1',
-          destination: 'd1',
+          id: 'd1',
           name: 'Caloosa Cove',
           category: 'lodging',
           stance: 'recommended',
+          tags: ['Islamorada'],
           recommended_by: '',
           url: '',
           address: '',
@@ -191,14 +187,14 @@ describe('logistics engine (lodging & transit coverage)', () => {
     const stay = makeLodging({
       id: 'l1',
       name: 'Caloosa Cove Resort',
-      spot: 's1',
+      destination: 'd1',
       check_in: '2027-02-26',
       check_out: '2027-03-06',
     });
-    expect(resolveLodgingCoordinates(stay, spots, dests)).toEqual({
+    expect(resolveLodgingCoordinates(stay, dests)).toEqual({
       latitude: 24.85,
       longitude: -80.74,
-      source: 'spot',
+      source: 'destination',
     });
 
     const leg = makeTransit({
@@ -210,7 +206,7 @@ describe('logistics engine (lodging & transit coverage)', () => {
       origin_lng: -80.15,
       to_lodging: 'l1',
     });
-    const endpoints = resolveTransitEndpoints(leg, new Map([['l1', stay]]), spots, dests);
+    const endpoints = resolveTransitEndpoints(leg, new Map([['l1', stay]]), dests);
     expect(endpoints.origin).toEqual({ name: 'FLL', latitude: 26.07, longitude: -80.15 });
     expect(endpoints.destination).toEqual({
       name: 'Caloosa Cove Resort',

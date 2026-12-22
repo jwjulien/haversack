@@ -232,19 +232,17 @@ export function GalleryPage() {
                               <button
                                 type="button"
                                 class="gallery-tile"
-                                title={item.photo.caption || item.spotName || item.tripName}
+                                title={item.photo.caption || item.destinationName || item.tripName}
                                 onClick={() => openLightboxForList(group.photos, idx())}
                               >
                                 <img
                                   src={getPhotoUrl(item.photo, loaded().fileToken, '300x300')}
-                                  alt={item.photo.caption || item.spotName || item.tripName}
+                                  alt={item.photo.caption || item.destinationName || item.tripName}
                                   loading="lazy"
                                   class="gallery-tile-img"
                                 />
-                                <Show when={item.spotName || item.destinationName}>
-                                  <span class="gallery-tile-label">
-                                    {item.spotName ?? item.destinationName}
-                                  </span>
+                                <Show when={item.destinationName}>
+                                  <span class="gallery-tile-label">{item.destinationName}</span>
                                 </Show>
                               </button>
                             )}
@@ -276,17 +274,17 @@ export function GalleryPage() {
                               <button
                                 type="button"
                                 class="gallery-tile"
-                                title={item.photo.caption || item.spotName || item.tripName}
+                                title={item.photo.caption || item.destinationName || item.tripName}
                                 onClick={() => openLightboxForList(group.photos, idx())}
                               >
                                 <img
                                   src={getPhotoUrl(item.photo, loaded().fileToken, '300x300')}
-                                  alt={item.photo.caption || item.spotName || item.tripName}
+                                  alt={item.photo.caption || item.destinationName || item.tripName}
                                   loading="lazy"
                                   class="gallery-tile-img"
                                 />
                                 <span class="gallery-tile-label">
-                                  {item.spotName ?? item.destinationName ?? item.tripName}
+                                  {item.destinationName ?? item.tripName}
                                 </span>
                               </button>
                             )}

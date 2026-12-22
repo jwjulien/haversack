@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import {
   buildRecapDays,
   buildRecapSavePlan,
@@ -9,12 +9,12 @@ import {
 } from './recap';
 import type { JournalEntry } from './timeline';
 
-const SPOT_A: Spot = {
-  id: 'spot-a',
-  destination: 'dest-1',
+const PLACE_A: Destination = {
+  id: 'dest-a',
   name: 'Tahquamenon Falls',
   category: 'park',
   stance: 'recommended',
+  tags: [],
   recommended_by: '',
   url: '',
   address: '',
@@ -27,9 +27,9 @@ const SPOT_A: Spot = {
   notes: '',
 };
 
-const SPOT_B: Spot = {
-  ...SPOT_A,
-  id: 'spot-b',
+const PLACE_B: Destination = {
+  ...PLACE_A,
+  id: 'dest-b',
   name: 'Oswalds Bear Ranch',
   category: 'activity',
 };
@@ -38,7 +38,7 @@ function makeVisit(overrides: Partial<Visit> = {}): Visit {
   return {
     id: 'v1',
     trip: 'trip-1',
-    spot: 'spot-a',
+    destination: 'dest-a',
     status: 'planned',
     date: '2026-07-10',
     time: '10:00',
@@ -67,7 +67,7 @@ describe('buildRecapDays & catch-up detection', () => {
     const days = buildRecapDays({
       trip: { start: '2026-07-10', end: '2026-07-14', status: 'active' },
       visits,
-      spots: [SPOT_A, SPOT_B],
+      destinations: [PLACE_A, PLACE_B],
       journalEntries: [],
       photos: [],
       todayIso: '2026-07-13',
@@ -95,7 +95,7 @@ describe('buildRecapDays & catch-up detection', () => {
     const days = buildRecapDays({
       trip: { start: '2026-07-10', end: '2026-07-12', status: 'done' },
       visits: [],
-      spots: [],
+      destinations: [],
       journalEntries: [],
       photos: [],
       todayIso: '2026-07-10',
@@ -114,7 +114,7 @@ describe('buildRecapDays & catch-up detection', () => {
     const days = buildRecapDays({
       trip: { start: '2026-07-10', end: '2026-07-13', status: 'done' },
       visits,
-      spots: [SPOT_A],
+      destinations: [PLACE_A],
       journalEntries: [],
       photos: [],
       todayIso: '2026-07-14',
@@ -248,7 +248,7 @@ describe('computeVisitRecapPatch & buildRecapSavePlan', () => {
     const days = buildRecapDays({
       trip: { start: '2026-07-10', end: '2026-07-10', status: 'active' },
       visits: [],
-      spots: [],
+      destinations: [],
       journalEntries: entries,
       photos: [],
       todayIso: '2026-07-10',

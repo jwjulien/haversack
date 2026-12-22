@@ -1,11 +1,11 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
 import type { Lodging, LodgingStatus, Transit, TransitStatus } from './logistics';
-import type { Spot, Visit, VisitStatus } from './places';
+import type { Destination, Visit, VisitStatus } from './places';
 import type { BookingSourceKind, TripEntry, TripEntryState } from './types';
 
 export type BookingLeadUnit = 'days' | 'months';
 
-export interface SpotBookingFields {
+export interface PlaceBookingFields {
   requires_reservation?: boolean;
   booking_lead_value?: number | null;
   booking_lead_unit?: BookingLeadUnit | null;
@@ -155,7 +155,7 @@ export function formatLeadTimeSummary(
  */
 export function resolveBookingConfig(
   entity: TripBookingFields & { url?: string },
-  spot?: Spot | null,
+  place?: Destination | null,
 ): ResolvedBookingConfig {
   const entityBookBy = entity.book_by && parseIsoDateUtc(entity.book_by) !== null ? entity.book_by : null;
   const entityLeadValue =
@@ -169,31 +169,31 @@ export function resolveBookingConfig(
       ? entity.booking_lead_unit
       : null;
 
-  const spotLeadValue =
-    typeof spot?.booking_lead_value === 'number' &&
-    Number.isFinite(spot.booking_lead_value) &&
-    spot.booking_lead_value > 0
-      ? Math.trunc(spot.booking_lead_value)
+  const placeLeadValue =
+    typeof place?.booking_lead_value === 'number' &&
+    Number.isFinite(place.booking_lead_value) &&
+    place.booking_lead_value > 0
+      ? Math.trunc(place.booking_lead_value)
       : null;
-  const spotLeadUnit: BookingLeadUnit | null =
-    spotLeadValue !== null && (spot?.booking_lead_unit === 'days' || spot?.booking_lead_unit === 'months')
-      ? spot.booking_lead_unit
+  const placeLeadUnit: BookingLeadUnit | null =
+    placeLeadValue !== null && (place?.booking_lead_unit === 'days' || place?.booking_lead_unit === 'months')
+      ? place.booking_lead_unit
       : null;
 
   const hasEntityLead = entityLeadValue !== null && entityLeadUnit !== null;
-  const leadValue = hasEntityLead ? entityLeadValue : spotLeadValue;
-  const leadUnit = hasEntityLead ? entityLeadUnit : spotLeadUnit;
+  const leadValue = hasEntityLead ? entityLeadValue : placeLeadValue;
+  const leadUnit = hasEntityLead ? entityLeadUnit : placeLeadUnit;
 
-  const openTime = entity.booking_open_time?.trim() || spot?.booking_open_time?.trim() || null;
+  const openTime = entity.booking_open_time?.trim() || place?.booking_open_time?.trim() || null;
   const bookingUrl =
-    entity.url?.trim() || spot?.booking_url?.trim() || spot?.url?.trim() || '';
-  const bookingNotes = spot?.booking_notes?.trim() || '';
+    entity.url?.trim() || place?.booking_url?.trim() || place?.url?.trim() || '';
+  const bookingNotes = place?.booking_notes?.trim() || '';
 
   const entityExplicit =
     Boolean(entity.requires_reservation) || Boolean(entityBookBy) || hasEntityLead;
-  const spotRequires = Boolean(spot?.requires_reservation);
-  const requiresReservation = entityExplicit || spotRequires;
-  const inheritedFromSpot = !entityExplicit && spotRequires;
+  const placeRequires = Boolean(place?.requires_reservation);
+  const requiresReservation = entityExplicit || placeRequires;
+  const inheritedFromSpot = !entityExplicit && placeRequires;
 
   return {
     requiresReservation,
@@ -248,7 +248,7 @@ export function computeBookingReminderSuggestions(
   lodgings: Lodging[],
   transits: Transit[],
   visits: Visit[],
-  spotsById: Map<string, Spot>,
+  destinationsById: Map<string, Destination>,
   entries: TripEntry[],
 ): BookingReminderSuggestion[] {
   const linkedKeys = new Set<string>();
@@ -313,8 +313,8 @@ export function computeBookingReminderSuggestions(
 
   for (const l of lodgings) {
     if (l.status !== 'planned') continue;
-    const spot = l.spot ? spotsById.get(l.spot) ?? null : null;
-    const config = resolveBookingConfig(l, spot);
+    const place = l.destination ? destinationsById.get(l.destination) ?? null : null;
+    const config = resolveBookingConfig(l, place);
     const anchorDate = l.check_in || trip.start || null;
     pushIfEligible('lodging', l.id, l.name, anchorDate, l.booking_reminder_dismissed, config);
   }
@@ -328,11 +328,11 @@ export function computeBookingReminderSuggestions(
 
   for (const v of visits) {
     if (v.status !== 'planned') continue;
-    const spot = spotsById.get(v.spot) ?? null;
-    if (!spot) continue;
-    const config = resolveBookingConfig(v, spot);
+    const place = destinationsById.get(v.destination) ?? null;
+    if (!place) continue;
+    const config = resolveBookingConfig(v, place);
     const anchorDate = v.date || trip.start || null;
-    pushIfEligible('visit', v.id, spot.name, anchorDate, v.booking_reminder_dismissed, config);
+    pushIfEligible('visit', v.id, place.name, anchorDate, v.booking_reminder_dismissed, config);
   }
 
   // Sort by soonest due date first (items without dueDate last), then alphabetically.

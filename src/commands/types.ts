@@ -10,8 +10,8 @@ import type {
   QuestionOption,
   QuestionSuggestionRule,
   QuestionType,
-  SpotCategory,
-  SpotStance,
+  PlaceCategory,
+  PlaceStance,
   TransitMode,
   TransitStatus,
   TripDocumentCategory,
@@ -142,26 +142,18 @@ export interface RuleDeletePayload {
 }
 
 export interface DestinationCreatePayload {
-  /** Optional temporary ID (e.g. "$dest_1") referenced by subsequent spot.create or trip.create commands. */
+  /** Optional temporary ID (e.g. "$dest_1") referenced by subsequent trip.create or lodging.create commands. */
   tempId?: string;
   name: string;
-  latitude?: number | null;
-  longitude?: number | null;
-  notes?: string;
-}
-
-export interface SpotCreatePayload {
-  /** Optional temporary ID (e.g. "$spot_1") for chaining. */
-  tempId?: string;
-  destination: string;
-  name: string;
-  category: SpotCategory;
-  stance?: SpotStance;
+  category?: PlaceCategory;
+  stance?: PlaceStance;
+  tags?: string[];
   recommended_by?: string;
   url?: string;
   address?: string;
   latitude?: number | null;
   longitude?: number | null;
+  radius_m?: number | null;
   estimated_cost?: number | null;
   estimated_cost_currency?: string;
   estimated_cost_unit?: EstimatedCostUnit | null;
@@ -200,7 +192,6 @@ export interface LodgingCreateCommandPayload {
   /** Optional temporary ID (e.g. "$lodging_1") for chaining transit or tripDocument commands. */
   tempId?: string;
   trip: string;
-  spot?: string | null;
   destination?: string | null;
   name: string;
   kind: LodgingKind;
@@ -223,7 +214,6 @@ export interface LodgingCreateCommandPayload {
 export interface LodgingUpdateCommandPayload {
   id: string;
   trip?: string;
-  spot?: string | null;
   destination?: string | null;
   name?: string;
   kind?: LodgingKind;
@@ -337,7 +327,6 @@ export type CatalogCommand =
   | { type: 'rule.update'; payload: RuleUpdatePayload; summary: string }
   | { type: 'rule.delete'; payload: RuleDeletePayload; summary: string }
   | { type: 'destination.create'; payload: DestinationCreatePayload; summary: string }
-  | { type: 'spot.create'; payload: SpotCreatePayload; summary: string }
   | { type: 'trip.create'; payload: TripCreatePayload; summary: string }
   | { type: 'lodging.create'; payload: LodgingCreateCommandPayload; summary: string }
   | { type: 'lodging.update'; payload: LodgingUpdateCommandPayload; summary: string }

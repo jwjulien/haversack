@@ -2,7 +2,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
-import type { SpotStance } from '@/engine';
+import type { PlaceStance } from '@/engine';
 import { cacheTileResponse, getCachedTileBlob } from '@/lib/offline-tiles';
 
 export type MapTileStyle = 'themed' | 'osm';
@@ -111,7 +111,7 @@ export function createDestinationPinIcon(isVisited: boolean): L.DivIcon {
   });
 }
 
-export function createSpotPinIcon(stance: SpotStance): L.DivIcon {
+export function createSpotPinIcon(stance: PlaceStance): L.DivIcon {
   const cls =
     stance === 'avoid'
       ? 'hs-pin hs-pin-avoid'

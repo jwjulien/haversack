@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildItineraryByBase, buildItineraryByDay } from './itinerary';
 import type { Lodging, Transit } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 
 function makeLodging(
   overrides: Partial<Lodging> & Pick<Lodging, 'id' | 'name' | 'check_in' | 'check_out'>,
 ): Lodging {
   return {
     trip: 't1',
-    spot: null,
     destination: null,
     kind: 'hotel',
     status: 'booked',
@@ -55,22 +54,19 @@ function makeTransit(overrides: Partial<Transit> & Pick<Transit, 'id' | 'title' 
 
 describe('itinerary projections (by-day and by-base)', () => {
   const destsById = new Map<string, Destination>([
-    ['d1', { id: 'd1', name: 'Islamorada', latitude: 24.92, longitude: -80.62, notes: '' }],
-  ]);
-  const spotsById = new Map<string, Spot>([
     [
-      's1',
+      'd1',
       {
-        id: 's1',
-        destination: 'd1',
+        id: 'd1',
         name: 'Robbies Marina',
         category: 'activity',
         stance: 'recommended',
+        tags: ['Islamorada'],
         recommended_by: '',
         url: '',
         address: '',
-        latitude: null,
-        longitude: null,
+        latitude: 24.92,
+        longitude: -80.62,
         estimated_cost: null,
         estimated_cost_currency: 'USD',
         estimated_cost_unit: null,
@@ -131,7 +127,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       {
         id: 'v1',
         trip: 't1',
-        spot: 's1',
+        destination: 'd1',
         status: 'planned',
         date: '2027-02-27',
         time: '10:00',
@@ -142,7 +138,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       {
         id: 'v_unsched',
         trip: 't1',
-        spot: 's1',
+        destination: 'd1',
         status: 'planned',
         date: null,
         time: null,
@@ -152,7 +148,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       },
     ];
 
-    const byBase = buildItineraryByBase(trip, [stay], transits, visits, spotsById, destsById);
+    const byBase = buildItineraryByBase(trip, [stay], transits, visits, destsById);
     expect(byBase.chapters.map((c) => c.kind)).toEqual([
       'arrival',
       'stay',
@@ -170,7 +166,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       expect(stayChapter.days.map((d) => d.date)).toEqual(['2027-02-27']);
     }
 
-    const byDay = buildItineraryByDay(trip, [stay], transits, visits, spotsById, destsById);
+    const byDay = buildItineraryByDay(trip, [stay], transits, visits, destsById);
     expect(byDay.days.map((d) => d.date)).toEqual([
       '2027-02-26',
       '2027-02-27',
@@ -201,7 +197,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       check_out: '2027-05-05',
     });
 
-    const byBase = buildItineraryByBase(trip, [l1, l2], [], [], spotsById, destsById);
+    const byBase = buildItineraryByBase(trip, [l1, l2], [], [], destsById);
     expect(byBase.chapters.map((c) => c.kind)).toEqual([
       'arrival',
       'stay',
@@ -218,7 +214,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       nights: 1,
     });
 
-    const byDay = buildItineraryByDay(trip, [l1, l2], [], [], spotsById, destsById);
+    const byDay = buildItineraryByDay(trip, [l1, l2], [], [], destsById);
     expect(byDay.days[1].date).toBe('2027-05-02');
     expect(byDay.days[1].missingLodging).toBe(true);
     expect(byDay.days[1].interStayGaps).toHaveLength(1);
@@ -248,7 +244,7 @@ describe('itinerary projections (by-day and by-base)', () => {
       arrival_time: '12:00',
     });
 
-    const byBase = buildItineraryByBase(trip, [l1, l2], [rentalCar], [], spotsById, destsById);
+    const byBase = buildItineraryByBase(trip, [l1, l2], [rentalCar], [], destsById);
     expect(byBase.coverage.interStayGaps).toHaveLength(0);
     expect(byBase.chapters.map((c) => c.kind)).toEqual(['spanning', 'stay', 'stay']);
     const spanning = byBase.chapters[0];

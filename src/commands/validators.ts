@@ -471,40 +471,19 @@ export function validateCatalogCommand(
       return;
 
     case 'destination.create': {
-      const name = command.payload.name.trim();
-      if (!name) throw new CommandValidationError('Destination name is required.');
-      const coordErr = validateCoordinates(
-        command.payload.latitude ?? null,
-        command.payload.longitude ?? null,
-      );
-      if (coordErr) throw new CommandValidationError(coordErr);
-      const dup = (snapshot.destinations ?? []).find(
-        (d) => d.name.trim().toLowerCase() === name.toLowerCase(),
-      );
-      if (dup) {
-        throw new CommandValidationError(`A destination named "${name}" already exists.`);
-      }
-      return;
-    }
-
-    case 'spot.create': {
       const p = command.payload;
-      if (!p.name.trim()) throw new CommandValidationError('Spot name is required.');
-      if (!p.destination.trim()) {
-        throw new CommandValidationError('Spot must reference a destination.');
-      }
-      if (snapshot.destinations) {
-        const destExists = snapshot.destinations.some((d) => d.id === p.destination);
-        if (!destExists) {
-          throw new CommandValidationError(
-            `Destination "${p.destination}" does not exist.`,
-          );
-        }
-      }
+      const name = p.name.trim();
+      if (!name) throw new CommandValidationError('Place name is required.');
       const coordErr = validateCoordinates(p.latitude ?? null, p.longitude ?? null);
       if (coordErr) throw new CommandValidationError(coordErr);
       if (p.estimated_cost !== undefined && p.estimated_cost !== null && p.estimated_cost < 0) {
         throw new CommandValidationError('Estimated cost cannot be negative.');
+      }
+      const dup = (snapshot.destinations ?? []).find(
+        (d) => d.name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (dup) {
+        throw new CommandValidationError(`A place named "${name}" already exists.`);
       }
       return;
     }

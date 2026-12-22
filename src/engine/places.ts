@@ -1,4 +1,5 @@
-export type SpotCategory =
+export type PlaceCategory =
+  | 'area'
   | 'activity'
   | 'restaurant'
   | 'lodging'
@@ -7,7 +8,7 @@ export type SpotCategory =
   | 'tip'
   | 'other';
 
-export type SpotStance = 'recommended' | 'avoid' | 'neutral';
+export type PlaceStance = 'recommended' | 'avoid' | 'neutral';
 
 export type EstimatedCostUnit = 'total' | 'per_person' | 'per_night';
 
@@ -23,18 +24,9 @@ export interface Destination {
   shared_editors?: string[];
   shared_viewers?: string[];
   name: string;
-  latitude: number | null;
-  longitude: number | null;
-  radius_m?: number | null;
-  notes: string;
-}
-
-export interface Spot {
-  id: string;
-  destination: string;
-  name: string;
-  category: SpotCategory;
-  stance: SpotStance;
+  category: PlaceCategory;
+  stance: PlaceStance;
+  tags: string[];
   recommended_by: string;
   url: string;
   address: string;
@@ -57,12 +49,15 @@ export interface Spot {
 export interface Visit {
   id: string;
   trip: string;
-  spot: string;
+  destination: string;
   status: VisitStatus;
   date: string | null;
   time: string | null;
   sort_order: number;
   verdict: VisitVerdict | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  radius_m?: number | null;
   notes: string;
   requires_reservation?: boolean;
   booking_lead_value?: number | null;
@@ -72,27 +67,60 @@ export interface Visit {
   booking_reminder_dismissed?: boolean;
 }
 
-export type SpotHistoryGroupKey = 'favorites' | 'untried' | 'done_once' | 'warnings';
+export type PlaceHistoryGroupKey = 'favorites' | 'untried' | 'done_once' | 'warnings';
 
-export interface SpotWithHistory {
-  spot: Spot;
+export interface PlaceWithHistory {
+  destination: Destination;
   priorVisits: Visit[];
   latestVerdict: VisitVerdict | null;
-  group: SpotHistoryGroupKey;
+  group: PlaceHistoryGroupKey;
+}
+
+export interface ResolvedVisitCoordinates {
+  latitude: number;
+  longitude: number;
+  radius_m: number | null;
+  isOverride: boolean;
 }
 
 /**
- * Builds the in-app Places route for a Destination detail page.
+ * Resolves effective coordinates for a Visit: uses the Visit's optional overriding
+ * `latitude`/`longitude`/`radius_m` when set (e.g. a specific campsite pin),
+ * falling back to the linked Destination's coordinates and radius otherwise.
+ */
+export function resolveVisitCoordinates(
+  visit: Pick<Visit, 'latitude' | 'longitude' | 'radius_m'>,
+  destination: Pick<Destination, 'latitude' | 'longitude' | 'radius_m'> | null | undefined,
+): ResolvedVisitCoordinates | null {
+  if (
+    visit.latitude !== undefined &&
+    visit.latitude !== null &&
+    visit.longitude !== undefined &&
+    visit.longitude !== null
+  ) {
+    return {
+      latitude: visit.latitude,
+      longitude: visit.longitude,
+      radius_m: visit.radius_m ?? null,
+      isOverride: true,
+    };
+  }
+  if (destination && destination.latitude !== null && destination.longitude !== null) {
+    return {
+      latitude: destination.latitude,
+      longitude: destination.longitude,
+      radius_m: destination.radius_m ?? null,
+      isOverride: false,
+    };
+  }
+  return null;
+}
+
+/**
+ * Builds the in-app Places route for a Destination (Place) detail page.
  */
 export function destinationHref(destinationId: string): string {
   return `/destinations/${encodeURIComponent(destinationId)}`;
-}
-
-/**
- * Builds the in-app Places deep link to a specific Spot under its Destination.
- */
-export function spotHref(destinationId: string, spotId: string): string {
-  return `${destinationHref(destinationId)}?spot=${encodeURIComponent(spotId)}`;
 }
 
 /**
@@ -134,16 +162,38 @@ export function parseCoordinatePair(
 }
 
 /**
- * Suggests existing attribute keys used across Spots, prioritizing keys used in the
+ * Normalizes a comma-separated tag string or array into clean, deduplicated tags.
+ */
+export function normalizePlaceTags(raw: string | readonly string[] | null | undefined): string[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const trimmed = String(item ?? '').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Suggests existing attribute keys used across Destinations, prioritizing keys used in the
  * same `category` first.
  */
-export function suggestAttributeKeys(spots: Spot[], category?: SpotCategory): string[] {
+export function suggestAttributeKeys(
+  destinations: Destination[],
+  category?: PlaceCategory,
+): string[] {
   const sameCategoryCounts = new Map<string, number>();
   const otherCounts = new Map<string, number>();
 
-  for (const spot of spots) {
-    const targetMap = category && spot.category === category ? sameCategoryCounts : otherCounts;
-    for (const key of Object.keys(spot.attributes ?? {})) {
+  for (const dest of destinations) {
+    const targetMap = category && dest.category === category ? sameCategoryCounts : otherCounts;
+    for (const key of Object.keys(dest.attributes ?? {})) {
       const trimmed = key.trim();
       if (!trimmed) continue;
       targetMap.set(trimmed, (targetMap.get(trimmed) ?? 0) + 1);
@@ -164,42 +214,42 @@ export function suggestAttributeKeys(spots: Spot[], category?: SpotCategory): st
 }
 
 /**
- * Categorizes Spots for a trip's Destinations using prior Visit history:
+ * Categorizes Places using prior Visit history:
  * - Warnings: stance === 'avoid' OR latest verdict === 'skip_next_time'
  * - Favorites: latest verdict === 'repeat'
  * - Done Once: latest verdict === 'once' (or visited previously without verdict)
  * - Untried: no prior visited records
  */
-export function categorizeDestinationSpots(
-  spots: Spot[],
+export function categorizeDestinations(
+  destinations: Destination[],
   priorVisits: Visit[],
-): Record<SpotHistoryGroupKey, SpotWithHistory[]> {
-  const visitsBySpot = new Map<string, Visit[]>();
+): Record<PlaceHistoryGroupKey, PlaceWithHistory[]> {
+  const visitsByDest = new Map<string, Visit[]>();
   for (const visit of priorVisits) {
-    const arr = visitsBySpot.get(visit.spot) ?? [];
+    const arr = visitsByDest.get(visit.destination) ?? [];
     arr.push(visit);
-    visitsBySpot.set(visit.spot, arr);
+    visitsByDest.set(visit.destination, arr);
   }
 
-  for (const list of visitsBySpot.values()) {
+  for (const list of visitsByDest.values()) {
     list.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   }
 
-  const result: Record<SpotHistoryGroupKey, SpotWithHistory[]> = {
+  const result: Record<PlaceHistoryGroupKey, PlaceWithHistory[]> = {
     favorites: [],
     untried: [],
     done_once: [],
     warnings: [],
   };
 
-  for (const spot of [...spots].sort((a, b) => a.name.localeCompare(b.name))) {
-    const history = visitsBySpot.get(spot.id) ?? [];
+  for (const dest of [...destinations].sort((a, b) => a.name.localeCompare(b.name))) {
+    const history = visitsByDest.get(dest.id) ?? [];
     const visitedHistory = history.filter((v) => v.status === 'visited');
     const latestWithVerdict = visitedHistory.find((v) => v.verdict !== null);
     const latestVerdict = latestWithVerdict?.verdict ?? null;
 
-    let group: SpotHistoryGroupKey = 'untried';
-    if (spot.stance === 'avoid' || latestVerdict === 'skip_next_time') {
+    let group: PlaceHistoryGroupKey = 'untried';
+    if (dest.stance === 'avoid' || latestVerdict === 'skip_next_time') {
       group = 'warnings';
     } else if (latestVerdict === 'repeat') {
       group = 'favorites';
@@ -208,7 +258,7 @@ export function categorizeDestinationSpots(
     }
 
     result[group].push({
-      spot,
+      destination: dest,
       priorVisits: history,
       latestVerdict,
       group,
@@ -233,28 +283,22 @@ export interface TripForLastVisited {
   start: string | null;
   end: string | null;
   status: string;
-  destinations: string[];
 }
 
 export interface LodgingForLastVisited {
   destination: string | null;
-  spot: string | null;
   status: string;
   check_in: string;
   check_out: string;
 }
 
 /**
- * Computes the most recent and earliest visited dates (or ranges) for each Destination from:
- * - `visited` Visits on any Spot belonging to that Destination
- * - `stayed` Lodgings linked to that Destination (directly or via Spot)
- * - `done` or `active` Trips linked to that Destination
- *
- * Returns a map keyed by Destination ID. Destinations with none have `visited: false`.
+ * Computes the most recent and earliest visited dates (or ranges) for each Place from:
+ * - `visited` Visits referencing that Place
+ * - `stayed` Lodgings referencing that Place
  */
 export function computeDestinationLastVisited(
   destinations: Destination[],
-  spots: Spot[],
   visits: Visit[],
   trips: TripForLastVisited[],
   lodgings: LodgingForLastVisited[] = [],
@@ -268,11 +312,6 @@ export function computeDestinationLastVisited(
       firstStartDate: null,
       firstEndDate: null,
     });
-  }
-
-  const spotDestById = new Map<string, string>();
-  for (const s of spots) {
-    spotDestById.set(s.id, s.destination);
   }
 
   const tripsById = new Map<string, TripForLastVisited>();
@@ -330,37 +369,26 @@ export function computeDestinationLastVisited(
     });
   };
 
-  for (const trip of trips) {
-    if (trip.status !== 'done' && trip.status !== 'active') continue;
-    for (const destId of trip.destinations) {
-      recordCandidate(destId, trip.start, trip.end);
-    }
-  }
-
   for (const visit of visits) {
     if (visit.status !== 'visited') continue;
-    const destId = spotDestById.get(visit.spot);
-    if (!destId) continue;
     const trip = tripsById.get(visit.trip);
     const startDate = visit.date ?? trip?.start ?? null;
     const endDate = visit.date ? null : (trip?.end ?? null);
-    recordCandidate(destId, startDate, endDate);
+    recordCandidate(visit.destination, startDate, endDate);
   }
 
   for (const lodging of lodgings) {
-    if (lodging.status !== 'stayed') continue;
-    const destId = lodging.destination ?? (lodging.spot ? spotDestById.get(lodging.spot) : undefined);
-    if (!destId) continue;
-    recordCandidate(destId, lodging.check_in || null, lodging.check_out || null);
+    if (lodging.status !== 'stayed' || !lodging.destination) continue;
+    recordCandidate(lodging.destination, lodging.check_in || null, lodging.check_out || null);
   }
 
   return result;
 }
 
 /**
- * Sorts destinations alphabetically (`name`), by most recent visit (`last_visited`, descending),
- * or by earliest visit (`first_visited`, ascending). Undated visited destinations sort after
- * dated ones, and unvisited destinations sort last (alphabetically within each tier).
+ * Sorts Places alphabetically (`name`), by most recent visit (`last_visited`, descending),
+ * or by earliest visit (`first_visited`, ascending). Undated visited Places sort after
+ * dated ones, and unvisited Places sort last (alphabetically within each tier).
  */
 export function sortDestinations(
   destinations: Destination[],
@@ -392,4 +420,52 @@ export function sortDestinations(
     }
     return a.name.localeCompare(b.name);
   });
+}
+
+export interface TripPlaceQuickSearchResult {
+  matches: Array<{
+    destination: Destination;
+    alreadyOnTrip: boolean;
+  }>;
+  exactMatchExists: boolean;
+}
+
+/**
+ * Unified 1-click search across all saved Places (matching name, tags, category, or notes),
+ * prioritizing unadded Places and prefix matches.
+ */
+export function searchDestinationsForTrip(
+  query: string,
+  allDestinations: readonly Destination[],
+  tripVisitDestIds: ReadonlySet<string>,
+  maxResults = 10,
+): TripPlaceQuickSearchResult {
+  const q = query.trim().toLowerCase();
+  const exactMatchExists =
+    !q || allDestinations.some((d) => d.name.trim().toLowerCase() === q);
+
+  const matches = allDestinations
+    .filter((d) => {
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q) ||
+        (d.tags ?? []).some((t) => t.toLowerCase().includes(q)) ||
+        d.notes.toLowerCase().includes(q)
+      );
+    })
+    .map((destination) => ({
+      destination,
+      alreadyOnTrip: tripVisitDestIds.has(destination.id),
+      startsWith: q ? destination.name.toLowerCase().startsWith(q) : false,
+    }))
+    .sort((a, b) => {
+      if (a.alreadyOnTrip !== b.alreadyOnTrip) return a.alreadyOnTrip ? 1 : -1;
+      if (a.startsWith !== b.startsWith) return a.startsWith ? -1 : 1;
+      return a.destination.name.localeCompare(b.destination.name);
+    })
+    .slice(0, maxResults)
+    .map(({ destination, alreadyOnTrip }) => ({ destination, alreadyOnTrip }));
+
+  return { matches, exactMatchExists };
 }

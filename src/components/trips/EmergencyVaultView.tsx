@@ -29,9 +29,9 @@ import {
   type EmergencyFacilityKind,
   type EmergencyProfile,
   type Lodging,
-  type Spot,
   type TripDocument,
   type TripEmergencyAttachment,
+  type Visit,
 } from '@/engine';
 import {
   createEmergencyFacility,
@@ -44,7 +44,7 @@ import type { TripRecord } from '@/lib/pb-trips';
 export interface EmergencyVaultViewProps {
   trip: TripRecord;
   lodgings: Lodging[];
-  spots?: Spot[];
+  visits?: Visit[];
   destinations?: Destination[];
   allHouseholdProfiles: EmergencyProfile[];
   attachments: TripEmergencyAttachment[];
@@ -87,7 +87,6 @@ export function EmergencyVaultView(props: EmergencyVaultViewProps) {
   const attachedProfileIds = createMemo(() => new Set(attachedProfiles().map((p) => p.id)));
   const hasPetAttached = createMemo(() => attachedProfiles().some((p) => p.kind === 'pet'));
   const sortedFacilities = createMemo(() => sortFacilitiesByDistance(props.facilities));
-  const spotsById = createMemo(() => new Map((props.spots ?? []).map((s) => [s.id, s])));
   const destinationsById = createMemo(
     () => new Map((props.destinations ?? []).map((d) => [d.id, d])),
   );
@@ -97,7 +96,7 @@ export function EmergencyVaultView(props: EmergencyVaultViewProps) {
       .filter((l) => l.status !== 'cancelled')
       .map((lodging) => ({
         lodging,
-        coords: resolveLodgingCoordinates(lodging, spotsById(), destinationsById()),
+        coords: resolveLodgingCoordinates(lodging, destinationsById()),
         facilities: sortedFacilities().filter((f) => f.lodging === lodging.id),
       })),
   );
@@ -204,16 +203,21 @@ export function EmergencyVaultView(props: EmergencyVaultViewProps) {
         }
       }
 
-      // Fall back to the trip's mapped Destinations if no Lodging has coordinates yet
+      // Fall back to the trip's mapped Places (via Visits) if no Lodging has coordinates yet
       if (!onlyLodgingId && targets.length === 0) {
-        for (const destId of props.trip.destinations) {
-          const dest = destinationsById().get(destId);
-          if (dest && dest.latitude !== null && dest.longitude !== null) {
+        const seenDestIds = new Set<string>();
+        for (const visit of props.visits ?? []) {
+          if (seenDestIds.has(visit.destination)) continue;
+          seenDestIds.add(visit.destination);
+          const dest = destinationsById().get(visit.destination);
+          const lat = visit.latitude ?? dest?.latitude ?? null;
+          const lng = visit.longitude ?? dest?.longitude ?? null;
+          if (lat !== null && lng !== null) {
             targets.push({
               id: null,
-              label: dest.name,
-              latitude: dest.latitude,
-              longitude: dest.longitude,
+              label: dest?.name ?? 'Place',
+              latitude: lat,
+              longitude: lng,
             });
           }
         }
@@ -608,7 +612,7 @@ export function EmergencyVaultView(props: EmergencyVaultViewProps) {
                       <div class="muted" style={{ 'font-size': '0.78rem' }}>
                         <Show
                           when={group.coords}
-                          fallback={<span>No coordinates set (set on Lodging, Spot, or Destination)</span>}
+                          fallback={<span>No coordinates set (set on Lodging or Place)</span>}
                         >
                           {(c) => (
                             <span>

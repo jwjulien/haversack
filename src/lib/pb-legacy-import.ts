@@ -2,10 +2,8 @@ import type { LegacyImportPlan } from '@/engine';
 import { listTripPhotos, uploadTripPhoto } from './pb-journal';
 import {
   createDestination,
-  createSpot,
   createVisit,
   listDestinations,
-  listSpots,
   listVisits,
 } from './pb-places';
 import { createTripWithEntries, listTrips } from './pb-trips';
@@ -27,14 +25,12 @@ export interface ExecuteLegacyImportOptions {
 export interface LegacyImportResult {
   created: {
     destinations: number;
-    spots: number;
     trips: number;
     visits: number;
     photos: number;
   };
   skippedExisting: {
     destinations: number;
-    spots: number;
     trips: number;
     visits: number;
     photos: number;
@@ -87,7 +83,6 @@ export async function executeLegacyImport(
 
   const totalOps =
     plan.destinations.length +
-    plan.spots.length +
     plan.trips.length +
     plan.visits.length +
     photoWorkCount;
@@ -103,23 +98,22 @@ export async function executeLegacyImport(
     total: Math.max(1, totalOps),
   });
 
-  const [existingDests, existingSpots, existingTrips, existingVisits, existingPhotos] =
+  const [existingDests, existingTrips, existingVisits, existingPhotos] =
     await Promise.all([
       listDestinations(),
-      listSpots(),
       listTrips(),
       listVisits(),
       hasPhotoFolder ? listTripPhotos() : Promise.resolve([]),
     ]);
 
   const result: LegacyImportResult = {
-    created: { destinations: 0, spots: 0, trips: 0, visits: 0, photos: 0 },
-    skippedExisting: { destinations: 0, spots: 0, trips: 0, visits: 0, photos: 0 },
+    created: { destinations: 0, trips: 0, visits: 0, photos: 0 },
+    skippedExisting: { destinations: 0, trips: 0, visits: 0, photos: 0 },
     missingPhotoFiles: 0,
     failedPhotos: [],
   };
 
-  // 1. Destinations
+  // 1. Places (Destinations)
   const destIdByKey = new Map<string, string>();
   const existingDestByName = new Map(existingDests.map((d) => [d.name.trim().toLowerCase(), d.id]));
 
@@ -132,60 +126,23 @@ export async function executeLegacyImport(
     } else {
       const created = await createDestination({
         name: d.name,
+        category: d.category,
+        stance: 'recommended',
+        tags: d.tags,
+        recommended_by: 'Legacy Places import',
         latitude: d.latitude,
         longitude: d.longitude,
+        attributes: d.attributes,
         notes: d.notes,
       });
       destIdByKey.set(d.key, created.id);
       existingDestByName.set(norm, created.id);
       result.created.destinations++;
     }
-    tick(`Destinations (${d.name})`);
+    tick(`Places (${d.name})`);
   }
 
-  // 2. Spots
-  const spotIdByKey = new Map<string, string>();
-  const existingSpotByDestAndName = new Map(
-    existingSpots.map((s) => [`${s.destination}::${s.name.trim().toLowerCase()}`, s.id]),
-  );
-
-  for (const s of plan.spots) {
-    const destId = destIdByKey.get(s.destinationKey);
-    if (!destId) {
-      tick(`Spots (${s.name})`);
-      continue;
-    }
-
-    const lookupKey = `${destId}::${s.name.trim().toLowerCase()}`;
-    const existingId = existingSpotByDestAndName.get(lookupKey);
-    if (existingId) {
-      spotIdByKey.set(s.key, existingId);
-      result.skippedExisting.spots++;
-    } else {
-      const created = await createSpot({
-        destination: destId,
-        name: s.name,
-        category: s.category,
-        stance: 'recommended',
-        recommended_by: 'Legacy Places import',
-        url: '',
-        address: '',
-        latitude: s.latitude,
-        longitude: s.longitude,
-        estimated_cost: null,
-        estimated_cost_currency: 'USD',
-        estimated_cost_unit: null,
-        attributes: s.attributes,
-        notes: s.notes,
-      });
-      spotIdByKey.set(s.key, created.id);
-      existingSpotByDestAndName.set(lookupKey, created.id);
-      result.created.spots++;
-    }
-    tick(`Spots (${s.name})`);
-  }
-
-  // 3. Trips
+  // 2. Trips
   const tripIdByKey = new Map<string, string>();
   const existingTripByKey = new Map(
     existingTrips.map((t) => [`${t.name.trim().toLowerCase()}::${t.start ?? ''}`, t.id]),
@@ -198,16 +155,11 @@ export async function executeLegacyImport(
       tripIdByKey.set(t.key, existingId);
       result.skippedExisting.trips++;
     } else {
-      const destIds = t.destinationKeys
-        .map((k) => destIdByKey.get(k))
-        .filter((id): id is string => Boolean(id));
-
       const created = await createTripWithEntries(
         {
           name: t.name,
           start: t.start,
           end: t.end,
-          destinations: destIds,
           members: memberIds,
           answers: {},
           setup: null,
@@ -223,21 +175,21 @@ export async function executeLegacyImport(
     tick(`Trips (${t.name})`);
   }
 
-  // 4. Visits
+  // 3. Visits
   const visitIdByKey = new Map<string, string>();
   const existingVisitIdByDedupe = new Map(
-    existingVisits.map((v) => [`${v.trip}::${v.spot}::${v.date ?? ''}::${v.sort_order}`, v.id]),
+    existingVisits.map((v) => [`${v.trip}::${v.destination}::${v.date ?? ''}::${v.sort_order}`, v.id]),
   );
 
   for (const v of plan.visits) {
     const tripId = tripIdByKey.get(v.tripKey);
-    const spotId = spotIdByKey.get(v.spotKey);
-    if (!tripId || !spotId) {
+    const destId = destIdByKey.get(v.destinationKey);
+    if (!tripId || !destId) {
       tick('Visits');
       continue;
     }
 
-    const dedupeKey = `${tripId}::${spotId}::${v.date ?? ''}::${v.sort_order}`;
+    const dedupeKey = `${tripId}::${destId}::${v.date ?? ''}::${v.sort_order}`;
     const existingId = existingVisitIdByDedupe.get(dedupeKey);
     if (existingId) {
       visitIdByKey.set(v.key, existingId);
@@ -245,11 +197,13 @@ export async function executeLegacyImport(
     } else {
       const created = await createVisit({
         trip: tripId,
-        spot: spotId,
+        destination: destId,
         status: 'visited',
         date: v.date,
         time: v.time,
         sort_order: v.sort_order,
+        latitude: v.latitude,
+        longitude: v.longitude,
         verdict: null,
         notes: v.notes,
       });

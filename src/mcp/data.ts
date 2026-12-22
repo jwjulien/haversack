@@ -26,7 +26,6 @@ import type {
   QuestionType,
   Rule,
   Setup,
-  Spot,
   Transit,
   TripDocument,
   TripEntry,
@@ -39,7 +38,6 @@ export interface McpTripRecord {
   name: string;
   start: string | null;
   end: string | null;
-  destinations: string[];
   members: string[];
   answers: Record<string, AnswerValue>;
   setup: string | null;
@@ -83,7 +81,6 @@ export interface HaversackDataSource {
   getCatalogSnapshot(): Promise<CatalogSnapshot>;
   listUsers(): Promise<McpUser[]>;
   listDestinations(): Promise<Destination[]>;
-  listSpots(): Promise<Spot[]>;
   listTrips(): Promise<McpTripRecord[]>;
   listAllTripEntries(): Promise<TripEntry[]>;
   listAllVisits(): Promise<Visit[]>;
@@ -216,27 +213,19 @@ function mapDestination(r: RecordModel): Destination {
   return {
     id: r.id,
     name: asString(r.name),
-    latitude: asNullableNumber(r.latitude),
-    longitude: asNullableNumber(r.longitude),
-    notes: asString(r.notes),
-  };
-}
-
-function mapSpot(r: RecordModel): Spot {
-  return {
-    id: r.id,
-    destination: asString(r.destination),
-    name: asString(r.name),
-    category: (r.category as Spot['category']) || 'other',
-    stance: (r.stance as Spot['stance']) || 'neutral',
+    category: (r.category as Destination['category']) || 'area',
+    stance: (r.stance as Destination['stance']) || 'recommended',
+    tags: asStringArray(r.tags),
     recommended_by: asString(r.recommended_by),
     url: asString(r.url),
     address: asString(r.address),
     latitude: asNullableNumber(r.latitude),
     longitude: asNullableNumber(r.longitude),
+    radius_m: asNullableNumber(r.radius_m),
     estimated_cost: asNullableNumber(r.estimated_cost),
     estimated_cost_currency: asString(r.estimated_cost_currency, 'USD'),
-    estimated_cost_unit: (asNullableString(r.estimated_cost_unit) as Spot['estimated_cost_unit']) ?? null,
+    estimated_cost_unit:
+      (asNullableString(r.estimated_cost_unit) as Destination['estimated_cost_unit']) ?? null,
     attributes: asRecord(r.attributes) as Record<string, string>,
     notes: asString(r.notes),
   };
@@ -248,7 +237,6 @@ function mapTrip(r: RecordModel): McpTripRecord {
     name: asString(r.name),
     start: asNullableString(r.start),
     end: asNullableString(r.end),
-    destinations: asStringArray(r.destinations),
     members: asStringArray(r.members),
     answers: asRecord(r.answers) as Record<string, AnswerValue>,
     setup: asNullableString(r.setup),
@@ -281,12 +269,15 @@ function mapVisit(r: RecordModel): Visit {
   return {
     id: r.id,
     trip: asString(r.trip),
-    spot: asString(r.spot),
+    destination: asString(r.destination),
     status: (r.status as Visit['status']) || 'planned',
     date: asNullableString(r.date),
     time: asNullableString(r.time),
     sort_order: typeof r.sort_order === 'number' ? r.sort_order : 0,
     verdict: (asNullableString(r.verdict) as Visit['verdict']) ?? null,
+    latitude: asNullableNumber(r.latitude),
+    longitude: asNullableNumber(r.longitude),
+    radius_m: asNullableNumber(r.radius_m),
     notes: asString(r.notes),
   };
 }
@@ -295,7 +286,6 @@ function mapLodging(r: RecordModel): Lodging {
   return {
     id: r.id,
     trip: asString(r.trip),
-    spot: asNullableString(r.spot),
     destination: asNullableString(r.destination),
     name: asString(r.name),
     kind: (r.kind as Lodging['kind']) || 'other',
@@ -495,11 +485,6 @@ export function createPocketBaseDataSource(
     async listDestinations(): Promise<Destination[]> {
       const rows = await safeList(pb, 'destinations', { sort: 'name' });
       return rows.map(mapDestination);
-    },
-
-    async listSpots(): Promise<Spot[]> {
-      const rows = await safeList(pb, 'spots', { sort: 'name' });
-      return rows.map(mapSpot);
     },
 
     async listTrips(): Promise<McpTripRecord[]> {

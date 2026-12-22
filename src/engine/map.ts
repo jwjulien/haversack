@@ -7,7 +7,7 @@ import {
   type Lodging,
   type Transit,
 } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
 import type { TripStatus } from './types';
 
 export const DAY_ROUTE_COLORS = [
@@ -22,7 +22,6 @@ export const DAY_ROUTE_COLORS = [
 
 export interface BaseStayPin {
   lodging: Lodging;
-  spot: Spot | null;
   destination: Destination | null;
   latitude: number;
   longitude: number;
@@ -67,11 +66,10 @@ export interface ResolvedCoordinates {
 export interface MappedRouteStop {
   stopNumber: number;
   visit: Visit;
-  spot: Spot;
-  destination: Destination | null;
+  destination: Destination;
   latitude: number;
   longitude: number;
-  inheritedFromDestination: boolean;
+  isVisitOverride: boolean;
 }
 
 export interface TripRouteProjection {
@@ -85,58 +83,23 @@ export interface TripSummaryForMap {
   start: string | null;
   end: string | null;
   status: TripStatus;
-  destinations: string[];
 }
 
 export interface DestinationMapPin {
   destination: Destination;
   latitude: number;
   longitude: number;
-  spotCount: number;
+  visitCount: number;
   linkedTrips: TripSummaryForMap[];
   isVisited: boolean;
 }
 
-export interface SpotMapPin {
-  spot: Spot;
-  latitude: number;
-  longitude: number;
-}
-
-/**
- * Resolves coordinates for a Spot, falling back to its parent Destination's coordinates if unset.
- */
-export function resolveSpotCoordinates(
-  spot: Spot,
-  destinationsById: Map<string, Destination>,
-): ResolvedCoordinates | null {
-  if (spot.latitude !== null && spot.longitude !== null) {
-    return {
-      latitude: spot.latitude,
-      longitude: spot.longitude,
-      inheritedFromDestination: false,
-    };
-  }
-
-  const dest = destinationsById.get(spot.destination);
-  if (dest && dest.latitude !== null && dest.longitude !== null) {
-    return {
-      latitude: dest.latitude,
-      longitude: dest.longitude,
-      inheritedFromDestination: true,
-    };
-  }
-
-  return null;
-}
-
 /**
  * Projects a trip's Visits into chronologically ordered mapped route stops (excluding `skipped`
- * visits by default) plus a list of unmapped Visits that lack coordinates on both Spot and Destination.
+ * visits by default) using each Visit's optional pin override or linked Place coordinates.
  */
 export function buildTripRouteStops(
   visits: Visit[],
-  spotsById: Map<string, Spot>,
   destinationsById: Map<string, Destination>,
   includeSkipped = false,
 ): TripRouteProjection {
@@ -153,13 +116,13 @@ export function buildTripRouteStops(
   const unmappedVisits: Visit[] = [];
 
   for (const visit of ordered) {
-    const spot = spotsById.get(visit.spot);
-    if (!spot) {
+    const destination = destinationsById.get(visit.destination);
+    if (!destination) {
       unmappedVisits.push(visit);
       continue;
     }
 
-    const coords = resolveSpotCoordinates(spot, destinationsById);
+    const coords = resolveVisitCoordinates(visit, destination);
     if (!coords) {
       unmappedVisits.push(visit);
       continue;
@@ -168,11 +131,10 @@ export function buildTripRouteStops(
     mappedStops.push({
       stopNumber: mappedStops.length + 1,
       visit,
-      spot,
-      destination: destinationsById.get(spot.destination) ?? null,
+      destination,
       latitude: coords.latitude,
       longitude: coords.longitude,
-      inheritedFromDestination: coords.inheritedFromDestination,
+      isVisitOverride: coords.isOverride,
     });
   }
 
@@ -180,16 +142,19 @@ export function buildTripRouteStops(
 }
 
 /**
- * Builds global map pin metadata for all Destinations that have coordinates.
+ * Builds global map pin metadata for all Places that have coordinates.
  */
 export function buildDestinationMapPins(
   destinations: Destination[],
-  spots: Spot[],
+  visits: Visit[],
   trips: TripSummaryForMap[],
 ): DestinationMapPin[] {
-  const spotCounts = new Map<string, number>();
-  for (const s of spots) {
-    spotCounts.set(s.destination, (spotCounts.get(s.destination) ?? 0) + 1);
+  const tripsById = new Map(trips.map((t) => [t.id, t]));
+  const visitsByDest = new Map<string, Visit[]>();
+  for (const v of visits) {
+    const arr = visitsByDest.get(v.destination) ?? [];
+    arr.push(v);
+    visitsByDest.set(v.destination, arr);
   }
 
   const pins: DestinationMapPin[] = [];
@@ -197,40 +162,31 @@ export function buildDestinationMapPins(
   for (const dest of destinations) {
     if (dest.latitude === null || dest.longitude === null) continue;
 
-    const linkedTrips = trips
-      .filter((t) => t.destinations.includes(dest.id))
-      .sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''));
+    const destVisits = visitsByDest.get(dest.id) ?? [];
+    const linkedTripMap = new Map<string, TripSummaryForMap>();
+    for (const v of destVisits) {
+      const t = tripsById.get(v.trip);
+      if (t) linkedTripMap.set(t.id, t);
+    }
+    const linkedTrips = Array.from(linkedTripMap.values()).sort((a, b) =>
+      (b.start ?? '').localeCompare(a.start ?? ''),
+    );
 
-    const isVisited = linkedTrips.some((t) => t.status === 'done' || t.status === 'active');
+    const isVisited =
+      destVisits.some((v) => v.status === 'visited') ||
+      linkedTrips.some((t) => t.status === 'done' || t.status === 'active');
 
     pins.push({
       destination: dest,
       latitude: dest.latitude,
       longitude: dest.longitude,
-      spotCount: spotCounts.get(dest.id) ?? 0,
+      visitCount: destVisits.length,
       linkedTrips,
       isVisited,
     });
   }
 
   return pins;
-}
-
-/**
- * Returns map pins for Spots belonging to a Destination that have their own coordinates.
- */
-export function buildDestinationSpotPins(destinationId: string, spots: Spot[]): SpotMapPin[] {
-  const pins: SpotMapPin[] = [];
-  for (const spot of spots) {
-    if (spot.destination !== destinationId) continue;
-    if (spot.latitude === null || spot.longitude === null) continue;
-    pins.push({
-      spot,
-      latitude: spot.latitude,
-      longitude: spot.longitude,
-    });
-  }
-  return pins.sort((a, b) => a.spot.name.localeCompare(b.spot.name));
 }
 
 function compareByTimeAndOrder(
@@ -264,7 +220,6 @@ function pushPointIfDistinct(
  */
 export function buildTripDayRoutes(
   visits: Visit[],
-  spotsById: Map<string, Spot>,
   destinationsById: Map<string, Destination>,
   lodgings: Lodging[] = [],
   transits: Transit[] = [],
@@ -283,11 +238,9 @@ export function buildTripDayRoutes(
   for (const lodging of activeLodgings) {
     lodgingsById.set(lodging.id, lodging);
     if (!lodging.check_in) continue;
-    const coords = resolveLodgingCoordinates(lodging, spotsById, destinationsById);
+    const coords = resolveLodgingCoordinates(lodging, destinationsById);
     if (!coords) continue;
-    const spot = lodging.spot ? (spotsById.get(lodging.spot) ?? null) : null;
-    const destId = lodging.destination ?? spot?.destination ?? null;
-    const destination = destId ? (destinationsById.get(destId) ?? null) : null;
+    const destination = lodging.destination ? (destinationsById.get(lodging.destination) ?? null) : null;
     const checkoutDate =
       lodging.check_out && lodging.check_out > lodging.check_in
         ? lodging.check_out
@@ -295,7 +248,6 @@ export function buildTripDayRoutes(
 
     bases.push({
       lodging,
-      spot,
       destination,
       latitude: coords.latitude,
       longitude: coords.longitude,
@@ -308,7 +260,7 @@ export function buildTripDayRoutes(
   const transitLegs: MappedTransitLeg[] = [];
   for (const transit of activeTransits) {
     if (transit.mode === 'parking') continue;
-    const endpoints = resolveTransitEndpoints(transit, lodgingsById, spotsById, destinationsById);
+    const endpoints = resolveTransitEndpoints(transit, lodgingsById, destinationsById);
     if (endpoints.origin && endpoints.destination) {
       const polyline: Array<[number, number]> = [];
       pushPointIfDistinct(polyline, endpoints.origin.latitude, endpoints.origin.longitude);
@@ -326,49 +278,44 @@ export function buildTripDayRoutes(
 
   const datedDayVisits: Array<{
     visit: Visit;
-    spot: Spot;
-    destination: Destination | null;
+    destination: Destination;
     latitude: number;
     longitude: number;
-    inheritedFromDestination: boolean;
+    isVisitOverride: boolean;
   }> = [];
   const undatedStops: MappedRouteStop[] = [];
   const unmappedVisits: Visit[] = [];
 
   for (const visit of activeVisits) {
-    const spot = spotsById.get(visit.spot);
-    if (!spot) {
+    const destination = destinationsById.get(visit.destination);
+    if (!destination) {
       unmappedVisits.push(visit);
       continue;
     }
-    const coords = resolveSpotCoordinates(spot, destinationsById);
+    const coords = resolveVisitCoordinates(visit, destination);
     if (!coords) {
       unmappedVisits.push(visit);
       continue;
     }
 
-    const destination = destinationsById.get(spot.destination) ?? null;
-
     if (!visit.date) {
       undatedStops.push({
         stopNumber: undatedStops.length + 1,
         visit,
-        spot,
         destination,
         latitude: coords.latitude,
         longitude: coords.longitude,
-        inheritedFromDestination: coords.inheritedFromDestination,
+        isVisitOverride: coords.isOverride,
       });
       continue;
     }
 
     datedDayVisits.push({
       visit,
-      spot,
       destination,
       latitude: coords.latitude,
       longitude: coords.longitude,
-      inheritedFromDestination: coords.inheritedFromDestination,
+      isVisitOverride: coords.isOverride,
     });
   }
 
@@ -440,11 +387,10 @@ export function buildTripDayRoutes(
     const stops: MappedRouteStop[] = rawDayStops.map((dv, idx) => ({
       stopNumber: idx + 1,
       visit: dv.visit,
-      spot: dv.spot,
       destination: dv.destination,
       latitude: dv.latitude,
       longitude: dv.longitude,
-      inheritedFromDestination: dv.inheritedFromDestination,
+      isVisitOverride: dv.isVisitOverride,
     }));
 
     const polyline: Array<[number, number]> = [];

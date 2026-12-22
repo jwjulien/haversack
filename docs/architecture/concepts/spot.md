@@ -5,12 +5,14 @@ created_by: jared
 created_on: "2026-12-04T15:46:00-05:00"
 id: 19bab819-dd2f-404f-ba42-8f473bd9e190
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
-status: completed
+modified_on: "2026-12-21T21:30:00-05:00"
+status: deprecated
 title: Spot
 ---
 
-# Spot
+# Spot (Merged into Destination)
+
+> **Superseded by ADR:** *Unified Flat Places and Visit Pin Overrides*. All Spot fields (`category`, `stance`, `recommended_by`, `url`, `address`, `estimated_cost`, `attributes`, booking defaults) now live directly on **Destination** (displayed as **Place** in the UI), and visit-specific tighter pins (such as individual campsites) live as optional `latitude`/`longitude`/`radius_m` overrides on **Visit**.
 
 ## Definition
 

@@ -2,17 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { Lodging, Transit } from './logistics';
 import {
   buildDestinationMapPins,
-  buildDestinationSpotPins,
   buildTripDayRoutes,
   buildTripRouteStops,
-  resolveSpotCoordinates,
 } from './map';
-import type { Destination, Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 
-function makeSpot(overrides: Partial<Spot> & Pick<Spot, 'id' | 'name' | 'destination'>): Spot {
+function makePlace(overrides: Partial<Destination> & Pick<Destination, 'id' | 'name'>): Destination {
   return {
     category: 'activity',
     stance: 'recommended',
+    tags: [],
     recommended_by: '',
     url: '',
     address: '',
@@ -29,66 +28,53 @@ function makeSpot(overrides: Partial<Spot> & Pick<Spot, 'id' | 'name' | 'destina
 
 describe('map projection helpers', () => {
   const destinations: Destination[] = [
-    { id: 'd_islay', name: 'Islay', latitude: 55.7558, longitude: -6.2872, notes: '' },
-    { id: 'd_burt', name: 'Burt Lake', latitude: 45.4744, longitude: -84.6669, notes: '' },
-    { id: 'd_unpinned', name: 'Mystery Park', latitude: null, longitude: null, notes: '' },
-  ];
-
-  const spots: Spot[] = [
-    makeSpot({
-      id: 's_ardbeg',
+    makePlace({
+      id: 'd_ardbeg',
       name: 'Ardbeg Distillery',
-      destination: 'd_islay',
       latitude: 55.6406,
       longitude: -6.1084,
     }),
-    makeSpot({
-      id: 's_bowmore',
+    makePlace({
+      id: 'd_bowmore',
       name: 'Bowmore Town',
-      destination: 'd_islay',
-      // inherits Islay coords
+      latitude: 55.7558,
+      longitude: -6.2872,
     }),
-    makeSpot({
-      id: 's_secret',
+    makePlace({
+      id: 'd_burt',
+      name: 'Burt Lake',
+      latitude: 45.4744,
+      longitude: -84.6669,
+    }),
+    makePlace({
+      id: 'd_secret',
       name: 'Secret Trail',
-      destination: 'd_unpinned',
+      latitude: null,
+      longitude: null,
     }),
   ];
 
   const destsById = new Map(destinations.map((d) => [d.id, d]));
-  const spotsById = new Map(spots.map((s) => [s.id, s]));
 
-  it('resolves spot coordinates with fallback to parent destination', () => {
-    expect(resolveSpotCoordinates(spots[0], destsById)).toEqual({
-      latitude: 55.6406,
-      longitude: -6.1084,
-      inheritedFromDestination: false,
-    });
-    expect(resolveSpotCoordinates(spots[1], destsById)).toEqual({
-      latitude: 55.7558,
-      longitude: -6.2872,
-      inheritedFromDestination: true,
-    });
-    expect(resolveSpotCoordinates(spots[2], destsById)).toBeNull();
-  });
-
-  it('orders trip route stops chronologically, excludes skipped visits, and separates unmapped visits', () => {
+  it('orders trip route stops chronologically, respects Visit pin overrides, excludes skipped visits, and separates unmapped visits', () => {
     const visits: Visit[] = [
       {
         id: 'v2',
         trip: 't1',
-        spot: 's_bowmore',
+        destination: 'd_bowmore',
         status: 'planned',
         date: '2026-09-24',
         time: null,
         sort_order: 2,
+        latitude: 55.76,
+        longitude: -6.29,
         verdict: null,
         notes: '',
       },
       {
         id: 'v1',
         trip: 't1',
-        spot: 's_ardbeg',
+        destination: 'd_ardbeg',
         status: 'visited',
         date: '2026-09-23',
         time: null,
@@ -99,7 +85,7 @@ describe('map projection helpers', () => {
       {
         id: 'v_skip',
         trip: 't1',
-        spot: 's_ardbeg',
+        destination: 'd_ardbeg',
         status: 'skipped',
         date: '2026-09-25',
         time: null,
@@ -110,7 +96,7 @@ describe('map projection helpers', () => {
       {
         id: 'v_unmapped',
         trip: 't1',
-        spot: 's_secret',
+        destination: 'd_secret',
         status: 'planned',
         date: '2026-09-26',
         time: null,
@@ -120,87 +106,94 @@ describe('map projection helpers', () => {
       },
     ];
 
-    const projection = buildTripRouteStops(visits, spotsById, destsById);
-    expect(projection.mappedStops.map((s) => `${s.stopNumber}:${s.spot.id}`)).toEqual([
-      '1:s_ardbeg',
-      '2:s_bowmore',
+    const projection = buildTripRouteStops(visits, destsById);
+    expect(projection.mappedStops.map((s) => `${s.stopNumber}:${s.destination.id}`)).toEqual([
+      '1:d_ardbeg',
+      '2:d_bowmore',
     ]);
-    expect(projection.mappedStops[1].inheritedFromDestination).toBe(true);
+    expect(projection.mappedStops[0].isVisitOverride).toBe(false);
+    expect(projection.mappedStops[1].isVisitOverride).toBe(true);
+    expect(projection.mappedStops[1].latitude).toBe(55.76);
     expect(projection.unmappedVisits.map((v) => v.id)).toEqual(['v_unmapped']);
   });
 
-  it('builds global destination pins distinguishing visited vs wishlist and filters distinct spot pins', () => {
-    const pins = buildDestinationMapPins(destinations, spots, [
-      {
-        id: 't_done',
-        name: '2024 Scotland',
-        start: '2024-09-20',
-        end: '2024-09-28',
-        status: 'done',
-        destinations: ['d_islay'],
-      },
-      {
-        id: 't_plan',
-        name: '2027 Burt Lake',
-        start: '2027-07-10',
-        end: '2027-07-14',
-        status: 'planning',
-        destinations: ['d_burt'],
-      },
-    ]);
+  it('builds global destination pins distinguishing visited vs wishlist', () => {
+    const pins = buildDestinationMapPins(
+      destinations,
+      [
+        {
+          id: 'v_done',
+          trip: 't_done',
+          destination: 'd_ardbeg',
+          status: 'visited',
+          date: '2024-09-22',
+          time: null,
+          sort_order: 1,
+          verdict: 'repeat',
+          notes: '',
+        },
+      ],
+      [
+        {
+          id: 't_done',
+          name: '2024 Scotland',
+          start: '2024-09-20',
+          end: '2024-09-28',
+          status: 'done',
+        },
+        {
+          id: 't_plan',
+          name: '2027 Burt Lake',
+          start: '2027-07-10',
+          end: '2027-07-14',
+          status: 'planning',
+        },
+      ],
+    );
 
-    expect(pins).toHaveLength(2);
-    expect(pins[0]).toMatchObject({
-      destination: { id: 'd_islay' },
-      spotCount: 2,
+    expect(pins).toHaveLength(3);
+    expect(pins.find((p) => p.destination.id === 'd_ardbeg')).toMatchObject({
+      visitCount: 1,
       isVisited: true,
     });
-    expect(pins[1]).toMatchObject({
-      destination: { id: 'd_burt' },
-      spotCount: 0,
+    expect(pins.find((p) => p.destination.id === 'd_burt')).toMatchObject({
+      visitCount: 0,
       isVisited: false,
     });
-
-    const spotPins = buildDestinationSpotPins('d_islay', spots);
-    expect(spotPins.map((p) => p.spot.id)).toEqual(['s_ardbeg']);
   });
 
   it('builds per-day home-base loops, respects check-in time, and handles transfer days', () => {
-    const extraSpots: Spot[] = [
-      ...spots,
-      makeSpot({
-        id: 's_hotel_a',
+    const extraPlaces: Destination[] = [
+      ...destinations,
+      makePlace({
+        id: 'd_hotel_a',
         name: 'Hotel A',
-        destination: 'd_islay',
         category: 'lodging',
         latitude: 55.7,
         longitude: -6.2,
       }),
-      makeSpot({
-        id: 's_hotel_b',
+      makePlace({
+        id: 'd_hotel_b',
         name: 'Hotel B',
-        destination: 'd_burt',
         category: 'lodging',
         latitude: 45.5,
         longitude: -84.7,
       }),
-      makeSpot({
-        id: 's_pub',
+      makePlace({
+        id: 'd_pub',
         name: 'Evening Pub',
-        destination: 'd_islay',
         latitude: 55.71,
         longitude: -6.21,
       }),
     ];
-    const sMap = new Map(extraSpots.map((s) => [s.id, s]));
+    const dMap = new Map(extraPlaces.map((d) => [d.id, d]));
 
     const lodgings: Lodging[] = [
       // Stay at Hotel A from Sep 20 to Sep 22 (check-in at 15:00)
       {
         id: 'l_ha',
         trip: 't1',
-        spot: 's_hotel_a',
-        destination: 'd_islay',
+        destination: 'd_hotel_a',
         name: 'Hotel A',
         kind: 'hotel',
         status: 'stayed',
@@ -221,8 +214,7 @@ describe('map projection helpers', () => {
       {
         id: 'l_hb',
         trip: 't1',
-        spot: 's_hotel_b',
-        destination: 'd_burt',
+        destination: 'd_hotel_b',
         name: 'Hotel B',
         kind: 'hotel',
         status: 'planned',
@@ -275,7 +267,7 @@ describe('map projection helpers', () => {
       {
         id: 'v_d1_am',
         trip: 't1',
-        spot: 's_ardbeg',
+        destination: 'd_ardbeg',
         status: 'visited',
         date: '2026-09-20',
         time: '11:00',
@@ -287,7 +279,7 @@ describe('map projection helpers', () => {
       {
         id: 'v_d1_pm',
         trip: 't1',
-        spot: 's_pub',
+        destination: 'd_pub',
         status: 'visited',
         date: '2026-09-20',
         time: '19:00',
@@ -299,7 +291,7 @@ describe('map projection helpers', () => {
       {
         id: 'v_d2',
         trip: 't1',
-        spot: 's_bowmore',
+        destination: 'd_bowmore',
         status: 'visited',
         date: '2026-09-21',
         time: '10:00',
@@ -309,7 +301,7 @@ describe('map projection helpers', () => {
       },
     ];
 
-    const routes = buildTripDayRoutes(visits, sMap, destsById, lodgings, transits);
+    const routes = buildTripDayRoutes(visits, dMap, lodgings, transits);
     expect(routes.bases.map((b) => b.lodging.id)).toEqual(['l_ha', 'l_hb']);
     expect(routes.transitLegs).toHaveLength(1);
     expect(routes.transitLegs[0].polyline).toEqual([

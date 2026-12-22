@@ -1,10 +1,11 @@
-import type { Destination, Spot, SpotCategory } from './places';
+import type { Destination, PlaceCategory } from './places';
 
 export type DistanceUnitSystem = 'imperial' | 'metric';
 
 export const DEFAULT_DESTINATION_RADIUS_M = 10_000;
 
-export const DEFAULT_SPOT_RADIUS_BY_CATEGORY: Record<SpotCategory, number> = {
+export const DEFAULT_PLACE_RADIUS_BY_CATEGORY: Record<PlaceCategory, number> = {
+  area: 10_000,
   restaurant: 150,
   shop: 150,
   tip: 250,
@@ -14,20 +15,20 @@ export const DEFAULT_SPOT_RADIUS_BY_CATEGORY: Record<SpotCategory, number> = {
   park: 1_000,
 };
 
-export const SPOT_RADIUS_PRESETS_M = [100, 250, 500, 1_000, 2_000] as const;
-export const DESTINATION_RADIUS_PRESETS_M = [2_000, 5_000, 10_000, 25_000] as const;
+export const PLACE_RADIUS_PRESETS_M = [100, 250, 500, 1_000, 2_000, 5_000, 10_000] as const;
+export const VISIT_RADIUS_PRESETS_M = [50, 100, 250, 500, 1_000] as const;
 
 const EARTH_RADIUS_M = 6_371_000;
 const METERS_PER_FOOT = 0.3048;
 const METERS_PER_MILE = 1_609.344;
 
-export function getDefaultSpotRadiusMeters(category: SpotCategory): number {
-  return DEFAULT_SPOT_RADIUS_BY_CATEGORY[category] ?? 250;
+export function getDefaultPlaceRadiusMeters(category: PlaceCategory): number {
+  return DEFAULT_PLACE_RADIUS_BY_CATEGORY[category] ?? 250;
 }
 
-export type GeoZoneCandidate =
-  | { kind: 'destination'; entity: Destination }
-  | { kind: 'spot'; entity: Spot };
+export interface GeoZoneCandidate {
+  entity: Destination;
+}
 
 export interface GeoZoneMatch {
   candidate: GeoZoneCandidate;
@@ -37,23 +38,22 @@ export interface GeoZoneMatch {
 }
 
 /**
- * Returns the effective zone radius in meters for a Destination or Spot:
+ * Returns the effective zone radius in meters for a Place:
  * uses the explicit positive `radius_m` when set, otherwise falls back to
- * category-appropriate defaults.
+ * category-appropriate defaults (`area` = 10 km, `park` = 1 km, `restaurant` = 150 m, etc.).
  */
-export function resolveEffectiveRadiusMeters(candidate: GeoZoneCandidate): {
+export function resolveEffectiveRadiusMeters(
+  entity: Pick<Destination, 'radius_m' | 'category'>,
+): {
   radiusM: number;
   isDefault: boolean;
 } {
-  const raw = candidate.entity.radius_m;
+  const raw = entity.radius_m;
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
     return { radiusM: Math.round(raw), isDefault: false };
   }
-  if (candidate.kind === 'destination') {
-    return { radiusM: DEFAULT_DESTINATION_RADIUS_M, isDefault: true };
-  }
   return {
-    radiusM: getDefaultSpotRadiusMeters(candidate.entity.category),
+    radiusM: getDefaultPlaceRadiusMeters(entity.category),
     isDefault: true,
   };
 }
@@ -121,11 +121,10 @@ export function haversineDistanceMeters(
 }
 
 /**
- * Checks Haversine containment of `(lat, lng)` against all mapped Destination and Spot
- * candidates (using explicit `radius_m` or category defaults) and ranks matches by specificity:
- * 1. Spots beat Destinations
- * 2. Narrower `effectiveRadiusM` wins
- * 3. Closest center (`distanceM`) breaks ties
+ * Checks Haversine containment of `(lat, lng)` against all mapped Place candidates
+ * (using explicit `radius_m` or category defaults) and ranks matches by specificity:
+ * 1. Narrower `effectiveRadiusM` wins (e.g. a 150m restaurant beats a 10km area)
+ * 2. Closest center (`distanceM`) breaks ties
  */
 export function matchPointToGeoZones(
   lat: number,
@@ -148,7 +147,7 @@ export function matchPointToGeoZones(
       continue;
     }
 
-    const { radiusM, isDefault } = resolveEffectiveRadiusMeters(candidate);
+    const { radiusM, isDefault } = resolveEffectiveRadiusMeters(candidate.entity);
     const distanceM = haversineDistanceMeters(lat, lng, cLat, cLng);
     if (distanceM <= radiusM) {
       matches.push({
@@ -161,15 +160,9 @@ export function matchPointToGeoZones(
   }
 
   return matches.sort((a, b) => {
-    // Spots are more specific than parent Destinations
-    if (a.candidate.kind !== b.candidate.kind) {
-      return a.candidate.kind === 'spot' ? -1 : 1;
-    }
-    // Narrower radius wins
     if (a.effectiveRadiusM !== b.effectiveRadiusM) {
       return a.effectiveRadiusM - b.effectiveRadiusM;
     }
-    // Closest center breaks ties
     return a.distanceM - b.distanceM;
   });
 }

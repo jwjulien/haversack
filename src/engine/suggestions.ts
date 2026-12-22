@@ -1,6 +1,6 @@
 import type { TripClimateCache } from './climate';
 import { resolveLodgingAttributes, type Lodging, type Transit } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import type {
   AnswersMap,
   AnswerValue,
@@ -14,7 +14,7 @@ export interface TripItineraryContext {
   lodgings: Lodging[];
   transits: Transit[];
   visits: Visit[];
-  spots: Spot[];
+  destinations: Destination[];
   climate?: TripClimateCache | null;
 }
 
@@ -88,7 +88,7 @@ function climateOpSymbol(op: ClimateCompareOp): string {
 function evaluateRuleMatches(
   rule: QuestionSuggestionRule,
   activeLodgings: Array<{ lodging: Lodging; attrs: Record<string, string> }>,
-  activeVisits: Array<{ visit: Visit; spot: Spot }>,
+  activeVisits: Array<{ visit: Visit; destination: Destination }>,
   activeTransits: Transit[],
   climate: TripClimateCache | null | undefined,
 ): string[] {
@@ -105,10 +105,10 @@ function evaluateRuleMatches(
     }
 
     if (rule.scope === 'any' || rule.scope === 'visit') {
-      for (const { spot } of activeVisits) {
-        const entry = findAttributeEntry(spot.attributes ?? {}, rule.key);
+      for (const { destination } of activeVisits) {
+        const entry = findAttributeEntry(destination.attributes ?? {}, rule.key);
         if (entry && matchesAttributeValue(entry.value, rule.op, rule.match)) {
-          reasons.push(`${spot.name} (${entry.key}: ${entry.value})`);
+          reasons.push(`${destination.name} (${entry.key}: ${entry.value})`);
         }
       }
     }
@@ -169,25 +169,28 @@ export function computeItinerarySuggestions(
   questions: Question[],
   itinerary: TripItineraryContext,
 ): ItinerarySuggestion[] {
-  const spotsById = new Map<string, Spot>();
-  for (const spot of itinerary.spots) {
-    spotsById.set(spot.id, spot);
+  const destsById = new Map<string, Destination>();
+  for (const dest of itinerary.destinations) {
+    destsById.set(dest.id, dest);
   }
 
   const activeLodgings = itinerary.lodgings
     .filter((l) => l.status !== 'cancelled')
     .map((lodging) => ({
       lodging,
-      attrs: resolveLodgingAttributes(lodging, lodging.spot ? spotsById.get(lodging.spot) : null),
+      attrs: resolveLodgingAttributes(
+        lodging,
+        lodging.destination ? destsById.get(lodging.destination) : null,
+      ),
     }));
 
   const activeVisits = itinerary.visits
     .filter((v) => v.status !== 'skipped')
     .map((visit) => {
-      const spot = spotsById.get(visit.spot);
-      return spot ? { visit, spot } : null;
+      const destination = destsById.get(visit.destination);
+      return destination ? { visit, destination } : null;
     })
-    .filter((entry): entry is { visit: Visit; spot: Spot } => entry !== null);
+    .filter((entry): entry is { visit: Visit; destination: Destination } => entry !== null);
 
   const activeTransits = itinerary.transits.filter((t) => t.status !== 'cancelled');
 

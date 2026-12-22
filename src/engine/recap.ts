@@ -1,13 +1,13 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
 import type { OfflineVisitPatch } from './offline';
-import type { Spot, Visit, VisitStatus, VisitVerdict } from './places';
+import type { Destination, Visit, VisitStatus, VisitVerdict } from './places';
 import type { JournalEntry, TripPhoto } from './timeline';
 import { getLocalTodayIso } from './today';
 import type { TripStatus } from './types';
 
 export interface RecapVisitItem {
   visit: Visit;
-  spot: Spot | null;
+  destination: Destination | null;
 }
 
 export interface RecapDaySummary {
@@ -40,7 +40,7 @@ export interface BuildRecapDaysInput {
     status: TripStatus;
   };
   visits: readonly Visit[];
-  spots: readonly Spot[];
+  destinations: readonly Destination[];
   journalEntries: readonly JournalEntry[];
   photos: readonly TripPhoto[];
   todayIso?: string;
@@ -107,7 +107,7 @@ export function isVisitUnrecapped(visit: Pick<Visit, 'status' | 'verdict' | 'not
 export function buildRecapDays(input: BuildRecapDaysInput): RecapDaySummary[] {
   const { trip } = input;
   const todayIso = input.todayIso ?? getLocalTodayIso();
-  const spotsById = new Map<string, Spot>(input.spots.map((s) => [s.id, s]));
+  const destsById = new Map<string, Destination>(input.destinations.map((d) => [d.id, d]));
 
   const dateSet = new Set<string>();
 
@@ -181,13 +181,13 @@ export function buildRecapDays(input: BuildRecapDaysInput): RecapDaySummary[] {
         const tb = b.time?.trim() || '99:99';
         if (ta !== tb) return ta.localeCompare(tb);
         if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-        const na = spotsById.get(a.spot)?.name ?? '';
-        const nb = spotsById.get(b.spot)?.name ?? '';
+        const na = destsById.get(a.destination)?.name ?? '';
+        const nb = destsById.get(b.destination)?.name ?? '';
         return na.localeCompare(nb);
       })
       .map((visit) => ({
         visit,
-        spot: spotsById.get(visit.spot) ?? null,
+        destination: destsById.get(visit.destination) ?? null,
       }));
 
     let plannedVisitCount = 0;

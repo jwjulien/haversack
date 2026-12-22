@@ -1,6 +1,6 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
 import type { Lodging, Transit } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 
 export interface JournalEntry {
   id: string;
@@ -35,14 +35,14 @@ export type TimelineItem =
       time: string | null;
       sort_order: number;
       visit: Visit;
-      spot: Spot | null;
+      destination: Destination | null;
     }
   | {
       kind: 'lodging';
       time: string | null;
       sort_order: number;
       lodging: Lodging;
-      spot: Spot | null;
+      destination: Destination | null;
     }
   | {
       kind: 'transit';
@@ -63,7 +63,7 @@ export interface TimelineDay {
   /** 1-based day index relative to trip.start when within/after trip.start, else null. */
   dayNumber: number | null;
   /** Lodging stays spanning this day (after check-in day). */
-  stayingAt: Array<{ lodging: Lodging; spot: Spot | null }>;
+  stayingAt: Array<{ lodging: Lodging; destination: Destination | null }>;
   items: TimelineItem[];
 }
 
@@ -95,7 +95,7 @@ function compareTimelineItems(a: TimelineItem, b: TimelineItem): number {
 export function buildTripTimeline(
   trip: { start: string | null; end: string | null },
   visits: Visit[],
-  spotsById: Map<string, Spot>,
+  destsById: Map<string, Destination>,
   journalEntries: JournalEntry[],
   lodgings: Lodging[] = [],
   transits: Transit[] = [],
@@ -164,13 +164,13 @@ export function buildTripTimeline(
   const undatedItems: TimelineItem[] = [];
 
   for (const visit of visits) {
-    const spot = spotsById.get(visit.spot) ?? null;
+    const destination = destsById.get(visit.destination) ?? null;
     const item: TimelineItem = {
       kind: 'visit',
       time: visit.time,
       sort_order: visit.sort_order,
       visit,
-      spot,
+      destination,
     };
 
     if (!visit.date) {
@@ -186,13 +186,13 @@ export function buildTripTimeline(
 
   for (const lodging of lodgings) {
     if (lodging.status === 'cancelled') continue;
-    const spot = lodging.spot ? (spotsById.get(lodging.spot) ?? null) : null;
+    const destination = lodging.destination ? (destsById.get(lodging.destination) ?? null) : null;
     const item: TimelineItem = {
       kind: 'lodging',
       time: lodging.check_in_time,
       sort_order: 0,
       lodging,
-      spot,
+      destination,
     };
 
     if (!lodging.check_in) {
@@ -214,7 +214,7 @@ export function buildTripTimeline(
           const spannedDate = addDaysIso(lodging.check_in, i);
           const spannedDay = spannedDate ? daysByDate.get(spannedDate) : undefined;
           if (spannedDay) {
-            spannedDay.stayingAt.push({ lodging, spot });
+            spannedDay.stayingAt.push({ lodging, destination });
           }
         }
       }

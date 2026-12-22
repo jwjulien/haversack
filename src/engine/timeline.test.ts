@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Lodging, Transit } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import { buildTripTimeline, type JournalEntry } from './timeline';
 
 describe('buildTripTimeline', () => {
-  const spotsById = new Map<string, Spot>([
+  const destsById = new Map<string, Destination>([
     [
-      's_camp',
+      'd_camp',
       {
-        id: 's_camp',
-        destination: 'd1',
+        id: 'd_camp',
         name: 'Burt Lake Campground',
         category: 'lodging',
         stance: 'recommended',
+        tags: [],
         recommended_by: '',
         url: '',
         address: '',
@@ -26,13 +26,13 @@ describe('buildTripTimeline', () => {
       },
     ],
     [
-      's_kayak',
+      'd_kayak',
       {
-        id: 's_kayak',
-        destination: 'd1',
+        id: 'd_kayak',
         name: 'Sturgeon River',
         category: 'activity',
         stance: 'recommended',
+        tags: [],
         recommended_by: '',
         url: '',
         address: '',
@@ -52,8 +52,7 @@ describe('buildTripTimeline', () => {
       {
         id: 'l_camp',
         trip: 't1',
-        spot: 's_camp',
-        destination: 'd1',
+        destination: 'd_camp',
         name: 'Burt Lake Campground',
         kind: 'campground',
         status: 'stayed',
@@ -105,7 +104,7 @@ describe('buildTripTimeline', () => {
       {
         id: 'v_kayak',
         trip: 't1',
-        spot: 's_kayak',
+        destination: 'd_kayak',
         status: 'visited',
         date: '2026-07-25',
         time: '10:30',
@@ -116,7 +115,7 @@ describe('buildTripTimeline', () => {
       {
         id: 'v_undated',
         trip: 't1',
-        spot: 's_kayak',
+        destination: 'd_kayak',
         status: 'planned',
         date: null,
         time: null,
@@ -152,7 +151,7 @@ describe('buildTripTimeline', () => {
     const days = buildTripTimeline(
       { start: '2026-07-24', end: '2026-07-26' },
       visits,
-      spotsById,
+      destsById,
       journal,
       lodgings,
       transits,

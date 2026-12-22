@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Lodging } from './logistics';
-import type { Destination, Spot } from './places';
+import type { Destination, Visit } from './places';
 import {
   buildPackingClimateTags,
   computeArchiveYearRange,
@@ -91,18 +91,61 @@ describe('climate engine', () => {
     expect(monthly[6]).toEqual({ month: 7, avgHighF: 85, avgLowF: 65, rainDayPct: 50 });
   });
 
-  it('resolves climate targets preferring mapped lodgings over destinations and invalidates fingerprint on change', () => {
+  it('resolves climate targets preferring mapped lodgings over visited places and invalidates fingerprint on change', () => {
     const dests: Destination[] = [
-      { id: 'd1', name: 'Islay', latitude: 55.75, longitude: -6.28, notes: '' },
-      { id: 'd2', name: 'Edinburgh', latitude: 55.95, longitude: -3.19, notes: '' },
+      {
+        id: 'd1',
+        name: 'Islay',
+        category: 'area',
+        stance: 'recommended',
+        tags: [],
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: 55.75,
+        longitude: -6.28,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      },
+      {
+        id: 'd2',
+        name: 'Edinburgh',
+        category: 'area',
+        stance: 'recommended',
+        tags: [],
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: 55.95,
+        longitude: -3.19,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      },
     ];
-    const spots: Spot[] = [];
+    const visits: Visit[] = [
+      {
+        id: 'v1',
+        trip: 't1',
+        destination: 'd1',
+        status: 'planned',
+        date: '2026-09-20',
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+    ];
     const lodgings: Lodging[] = [
       {
         id: 'l1',
         trip: 't1',
         destination: 'd1',
-        spot: null,
         name: 'Bowmore Cottage',
         kind: 'rental',
         status: 'booked',
@@ -124,7 +167,6 @@ describe('climate engine', () => {
         id: 'l2',
         trip: 't1',
         destination: 'd2',
-        spot: null,
         name: 'Cancelled Stay',
         kind: 'hotel',
         status: 'cancelled',
@@ -145,9 +187,9 @@ describe('climate engine', () => {
     ];
 
     const targets = resolveClimateBaseTargets(
-      { start: '2026-09-19', end: '2026-09-24', destinations: ['d1', 'd2'] },
+      { start: '2026-09-19', end: '2026-09-24' },
       lodgings,
-      spots,
+      visits,
       dests,
     );
     expect(targets).toHaveLength(1);

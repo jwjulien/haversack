@@ -5343,3 +5343,64 @@ input:focus-visible {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+/* Unified Places & Visits Quick-Add */
+.quick-place-add {
+  margin-top: 4px;
+}
+
+.quick-place-dropdown {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.quick-place-group-label {
+  padding: 6px 12px 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.quick-place-option {
+  flex-wrap: wrap;
+}
+
+.quick-place-option-name {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linked-destinations-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+
+.saved-spots-shelf {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.saved-spots-shelf-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.saved-spots-shelf-toggle:hover {
+  color: var(--text-primary);
+}

@@ -12,16 +12,16 @@ import {
   subtractMonthsIso,
 } from './booking';
 import type { Lodging, Transit } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import type { TripEntry } from './types';
 
-function makeSpot(overrides: Partial<Spot> = {}): Spot {
+function makePlace(overrides: Partial<Destination> = {}): Destination {
   return {
-    id: 'spot_1',
-    destination: 'dest_1',
+    id: 'dest_1',
     name: 'Burt Lake State Park',
     category: 'lodging',
     stance: 'recommended',
+    tags: [],
     recommended_by: '',
     url: 'https://midnrreservations.com',
     address: '',
@@ -46,7 +46,6 @@ function makeLodging(overrides: Partial<Lodging> = {}): Lodging {
   return {
     id: 'lodg_1',
     trip: 'trip_1',
-    spot: 'spot_1',
     destination: 'dest_1',
     name: 'Burt Lake State Park – Site 64W',
     kind: 'campground',
@@ -105,7 +104,7 @@ function makeVisit(overrides: Partial<Visit> = {}): Visit {
   return {
     id: 'vis_1',
     trip: 'trip_1',
-    spot: 'spot_2',
+    destination: 'dest_2',
     status: 'planned',
     date: '2026-07-25',
     time: '18:00',
@@ -170,10 +169,10 @@ describe('booking date math', () => {
 });
 
 describe('resolveBookingConfig & computeBookingDueDate', () => {
-  it('inherits evergreen Spot booking hints onto Lodging and allows explicit book_by override', () => {
-    const spot = makeSpot();
+  it('inherits evergreen Place booking hints onto Lodging and allows explicit book_by override', () => {
+    const place = makePlace();
     const lodging = makeLodging();
-    const resolved = resolveBookingConfig(lodging, spot);
+    const resolved = resolveBookingConfig(lodging, place);
 
     expect(resolved.requiresReservation).toBe(true);
     expect(resolved.inheritedFromSpot).toBe(true);
@@ -185,7 +184,7 @@ describe('resolveBookingConfig & computeBookingDueDate', () => {
 
     const overridden = resolveBookingConfig(
       makeLodging({ book_by: '2026-01-15', booking_open_time: '09:00' }),
-      spot,
+      place,
     );
     expect(overridden.inheritedFromSpot).toBe(false);
     expect(computeBookingDueDate('2026-07-24', overridden)).toBe('2026-01-15');
@@ -195,9 +194,9 @@ describe('resolveBookingConfig & computeBookingDueDate', () => {
 
 describe('computeBookingReminderSuggestions', () => {
   it('surfaces eligible planned items and excludes booked, dismissed, or already-linked items', () => {
-    const spot1 = makeSpot();
-    const spot2 = makeSpot({
-      id: 'spot_2',
+    const place1 = makePlace();
+    const place2 = makePlace({
+      id: 'dest_2',
       name: 'Alcatraz Night Tour',
       category: 'activity',
       booking_lead_value: 90,
@@ -205,9 +204,9 @@ describe('computeBookingReminderSuggestions', () => {
       booking_open_time: null,
       booking_url: 'https://www.cityexperiences.com/alcatraz',
     });
-    const spotsById = new Map([
-      [spot1.id, spot1],
-      [spot2.id, spot2],
+    const destsById = new Map([
+      [place1.id, place1],
+      [place2.id, place2],
     ]);
 
     const lodgings = [
@@ -217,7 +216,7 @@ describe('computeBookingReminderSuggestions', () => {
       makeLodging({ id: 'lodg_linked' }),
     ];
     const transits = [makeTransit({ id: 'tr_planned' })];
-    const visits = [makeVisit({ id: 'vis_planned', spot: 'spot_2', date: '2026-07-25' })];
+    const visits = [makeVisit({ id: 'vis_planned', destination: 'dest_2', date: '2026-07-25' })];
     const entries = [makeEntry({ booking_source_kind: 'lodging', booking_source_id: 'lodg_linked' })];
 
     const suggestions = computeBookingReminderSuggestions(
@@ -225,7 +224,7 @@ describe('computeBookingReminderSuggestions', () => {
       lodgings,
       transits,
       visits,
-      spotsById,
+      destsById,
       entries,
     );
 

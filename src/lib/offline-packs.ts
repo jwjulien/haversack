@@ -8,7 +8,6 @@ import {
   type EmergencyProfile,
   type OfflinePackSummary,
   type OfflineTripPack,
-  type Spot,
   type TripDocument,
   type TripPhoto,
   type Visit,
@@ -40,7 +39,7 @@ import {
   listTripPhotos,
 } from './pb-journal';
 import { listLodgings, listTransits } from './pb-logistics';
-import { listDestinations, listSpots, listTripVisitVotes, listVisits } from './pb-places';
+import { listDestinations, listTripVisitVotes, listVisits } from './pb-places';
 import { getTrip, listTripEntries, type TripRecord } from './pb-trips';
 
 const [packSummaries, setPackSummaries] = createSignal<OfflinePackSummary[]>([]);
@@ -154,7 +153,6 @@ export async function saveTripOffline(
     entries,
     catalogData,
     allDestinations,
-    allSpots,
     allVisits,
     visitVotes,
     lodgings,
@@ -172,7 +170,6 @@ export async function saveTripOffline(
     listTripEntries(tripId),
     fetchCatalogData(),
     listDestinations().catch(() => []),
-    listSpots().catch(() => []),
     listVisits().catch(() => []),
     listTripVisitVotes(tripId).catch(() => []),
     listLodgings(tripId).catch(() => []),
@@ -197,24 +194,16 @@ export async function saveTripOffline(
 
   const tripVisits = allVisits.filter((v) => v.trip === tripId);
 
-  // Collect all Destination IDs referenced by trip.destinations, lodgings, or visited spots
-  const spotById = new Map(allSpots.map((s) => [s.id, s]));
-  const destIdSet = new Set<string>(trip.destinations);
+  // Collect all Destination (Place) IDs referenced by lodgings or trip visits
+  const destIdSet = new Set<string>();
   for (const l of lodgings) {
     if (l.destination) destIdSet.add(l.destination);
-    if (l.spot) {
-      const sp = spotById.get(l.spot);
-      if (sp) destIdSet.add(sp.destination);
-    }
   }
   for (const v of tripVisits) {
-    const sp = spotById.get(v.spot);
-    if (sp) destIdSet.add(sp.destination);
+    destIdSet.add(v.destination);
   }
 
   const destinations = allDestinations.filter((d) => destIdSet.has(d.id));
-  // Include ALL spots belonging to the trip's destinations so the traveler can explore nearby spots offline
-  const spots = allSpots.filter((s) => destIdSet.has(s.destination));
 
   let mediaBytes = 0;
   const wantDocs = options.includeDocuments !== false;
@@ -302,7 +291,12 @@ export async function saveTripOffline(
   let tileUrls: string[] = [];
   let tileBytes = 0;
   if (options.includeMaps) {
-    const geoPoints = collectTripGeoPoints({ destinations, spots, lodgings, transits });
+    const geoPoints = collectTripGeoPoints({
+      destinations,
+      visits: tripVisits,
+      lodgings,
+      transits,
+    });
     const plan = computeTripTilePlan(geoPoints, {
       minZoom: 10,
       maxZoom: options.includeZoom15 ? 15 : 14,
@@ -353,7 +347,6 @@ export async function saveTripOffline(
     budgetCategories,
     expenses,
     destinations,
-    spots,
     users: catalogData.users,
   };
   const jsonBytes = new Blob([JSON.stringify(jsonPayload)]).size;
@@ -397,29 +390,21 @@ export async function refreshOfflinePackSnapshotIfPinned(
     budgetCategories: OfflineTripPack['budgetCategories'];
     expenses: OfflineTripPack['expenses'];
     allDestinations: Destination[];
-    allSpots: Spot[];
     users: OfflineTripPack['users'];
   },
 ): Promise<void> {
   const existing = await dbGetTripPack(tripId);
   if (!existing) return;
 
-  const spotById = new Map(fresh.allSpots.map((s) => [s.id, s]));
-  const destIdSet = new Set<string>(fresh.trip.destinations);
+  const destIdSet = new Set<string>();
   for (const l of fresh.lodgings) {
     if (l.destination) destIdSet.add(l.destination);
-    if (l.spot) {
-      const sp = spotById.get(l.spot);
-      if (sp) destIdSet.add(sp.destination);
-    }
   }
   for (const v of fresh.visits) {
-    const sp = spotById.get(v.spot);
-    if (sp) destIdSet.add(sp.destination);
+    destIdSet.add(v.destination);
   }
 
   const destinations = fresh.allDestinations.filter((d) => destIdSet.has(d.id));
-  const spots = fresh.allSpots.filter((s) => destIdSet.has(s.destination));
 
   const updated: OfflineTripPack = {
     ...existing,
@@ -438,7 +423,6 @@ export async function refreshOfflinePackSnapshotIfPinned(
     budgetCategories: fresh.budgetCategories,
     expenses: fresh.expenses,
     destinations,
-    spots,
     users: fresh.users,
   };
 
@@ -474,14 +458,12 @@ export async function listOfflineTripRecords(): Promise<TripRecord[]> {
 
 export async function listOfflinePlacesData(): Promise<{
   destinations: Destination[];
-  spots: Spot[];
   visits: Visit[];
   trips: TripRecord[];
   photos: TripPhoto[];
 }> {
   const packs = await dbListTripPacks();
   const destMap = new Map<string, Destination>();
-  const spotMap = new Map<string, Spot>();
   const visitMap = new Map<string, Visit>();
   const tripMap = new Map<string, TripRecord>();
   const photoMap = new Map<string, TripPhoto>();
@@ -489,14 +471,12 @@ export async function listOfflinePlacesData(): Promise<{
   for (const pack of packs) {
     tripMap.set(pack.trip.id, pack.trip);
     for (const d of pack.destinations) destMap.set(d.id, d);
-    for (const s of pack.spots) spotMap.set(s.id, s);
     for (const v of pack.visits) visitMap.set(v.id, v);
     for (const ph of pack.tripPhotos) photoMap.set(ph.id, ph);
   }
 
   return {
     destinations: [...destMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    spots: [...spotMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
     visits: [...visitMap.values()],
     trips: [...tripMap.values()],
     photos: [...photoMap.values()],

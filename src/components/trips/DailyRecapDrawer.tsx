@@ -39,7 +39,6 @@ import {
   type Lodging,
   type PhotoTripMatchResult,
   type RecapPhotoDraft,
-  type Spot,
   type TripPhoto,
   type Visit,
   type VisitRecapDraft,
@@ -89,8 +88,7 @@ export interface DailyRecapDrawerProps {
   initialDate: string;
   todayIso?: string;
   visits: Visit[];
-  spots: Spot[];
-  destinations?: Destination[];
+  destinations: Destination[];
   lodgings?: Lodging[];
   journalEntries: JournalEntry[];
   photos: TripPhoto[];
@@ -133,7 +131,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
   const [savedToast, setSavedToast] = createSignal<string | null>(null);
   const [pickingLocationPhotoIdx, setPickingLocationPhotoIdx] = createSignal<number | null>(null);
   const [impromptuPhotoIdx, setImpromptuPhotoIdx] = createSignal<number | null>(null);
-  const [extraVisits, setExtraVisits] = createSignal<Array<{ visit: Visit; spot: Spot }>>([]);
+  const [extraVisits, setExtraVisits] = createSignal<Array<{ visit: Visit; destination: Destination }>>([]);
   const [unsavedPrompt, setUnsavedPrompt] = createSignal<
     { kind: 'close' } | { kind: 'switch-day'; nextDate: string } | null
   >(null);
@@ -144,7 +142,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     buildRecapDays({
       trip: props.trip,
       visits: props.visits,
-      spots: props.spots,
+      destinations: props.destinations,
       journalEntries: props.journalEntries,
       photos: props.photos,
       todayIso: todayIso(),
@@ -233,11 +231,11 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     return [...base, ...extras];
   });
 
-  const allTripVisitsWithSpots = createMemo(() => {
-    const spotsById = new Map(props.spots.map((s) => [s.id, s]));
+  const allTripVisitsWithPlaces = createMemo(() => {
+    const destsById = new Map(props.destinations.map((d) => [d.id, d]));
     const base = props.visits.map((visit) => ({
       visit,
-      spot: spotsById.get(visit.spot) ?? null,
+      destination: destsById.get(visit.destination) ?? null,
     }));
     const seen = new Set(base.map((v) => v.visit.id));
     const extras = extraVisits().filter((ev) => !seen.has(ev.visit.id));
@@ -249,7 +247,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
     if (!day) return null;
     return buildRecapSavePlan({
       date: day.date,
-      originalVisits: allTripVisitsWithSpots().map((v) => v.visit),
+      originalVisits: allTripVisitsWithPlaces().map((v) => v.visit),
       visitDrafts: visitDrafts(),
       highlightTitle: highlightTitle(),
       highlightBody: highlightBody(),
@@ -305,11 +303,9 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
       longitude,
       takenAt,
       selectedDate: selectedDate(),
-      tripDestinationIds: props.trip.destinations,
-      visits: allTripVisitsWithSpots().map((v) => v.visit),
-      spots: [...props.spots, ...extraVisits().map((ev) => ev.spot)],
+      visits: allTripVisitsWithPlaces().map((v) => v.visit),
       lodgings: props.lodgings ?? [],
-      destinations: props.destinations ?? [],
+      destinations: [...props.destinations, ...extraVisits().map((ev) => ev.destination)],
     });
   };
 
@@ -669,7 +665,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
                               aria-hidden="true"
                               style={{ color: 'var(--accent-primary)' }}
                             />
-                            <strong>{item.spot?.name ?? 'Scheduled Stop'}</strong>
+                            <strong>{item.destination?.name ?? 'Scheduled Stop'}</strong>
                             <Show when={item.visit.time}>
                               {(t) => (
                                 <span class="pill">
@@ -808,11 +804,11 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
                   {(photo, idx) => {
                     const formattedTime = () => formatExifTimestamp(photo().takenAt);
                     const bestMatch = () => photo().matchResult?.bestMatch ?? null;
-                    const outsideAllSpots = () =>
+                    const outsideAllPlaces = () =>
                       Boolean(
                         photo().latitude !== null &&
                           photo().longitude !== null &&
-                          photo().matchResult?.outsideAllSpots,
+                          photo().matchResult?.outsideAllPlaces,
                       );
                     return (
                       <div class="recap-photo-card">
@@ -859,14 +855,14 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
                           </div>
                         </Show>
 
-                        <Show when={outsideAllSpots() && props.isOnline}>
+                        <Show when={outsideAllPlaces() && props.isOnline}>
                           <button
                             type="button"
                             class="btn btn-sm exif-impromptu-btn"
                             onClick={() => setImpromptuPhotoIdx(idx)}
                           >
                             <Plus size={12} aria-hidden="true" />
-                            Create Spot Here
+                            Create Place Here
                           </button>
                         </Show>
 
@@ -889,7 +885,7 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
                                 value={v.visit.id}
                                 selected={photo().target === v.visit.id}
                               >
-                                Stop: {v.spot?.name ?? 'Scheduled Stop'}
+                                Stop: {v.destination?.name ?? 'Scheduled Stop'}
                               </option>
                             )}
                           </For>
@@ -901,14 +897,14 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
                             }
                           >
                             {(() => {
-                              const match = allTripVisitsWithSpots().find(
+                              const match = allTripVisitsWithPlaces().find(
                                 (v) => v.visit.id === photo().target,
                               );
                               return (
                                 <option value={photo().target} selected={true}>
                                   Stop:{' '}
                                   {photo().customVisitLabel ??
-                                    match?.spot?.name ??
+                                    match?.destination?.name ??
                                     'Matched Stop'}
                                 </option>
                               );
@@ -1017,34 +1013,30 @@ export function DailyRecapDrawer(props: DailyRecapDrawerProps) {
         return (
           <ImpromptuSpotModal
             tripId={props.trip.id}
-            tripDestinationIds={props.trip.destinations}
-            destinations={props.destinations ?? []}
             latitude={photo.latitude}
             longitude={photo.longitude}
-            defaultDestinationId={photo.matchResult?.nearestDestinationId ?? null}
             defaultDate={exifDate ?? selectedDate()}
             defaultTime={exifTime}
             onClose={() => setImpromptuPhotoIdx(null)}
-            onCreated={async ({ spot, visit }) => {
-              setExtraVisits((prev) => [...prev, { visit, spot }]);
+            onCreated={async ({ destination, visit }) => {
+              setExtraVisits((prev) => [...prev, { visit, destination }]);
               updateQueuedPhoto(idx, {
                 target: visit.id,
-                customVisitLabel: spot.name,
+                customVisitLabel: destination.name,
                 matchResult: {
                   bestMatch: {
                     kind: 'visit',
                     visitId: visit.id,
-                    spotId: spot.id,
                     lodgingId: null,
-                    destinationId: spot.destination,
-                    label: spot.name,
+                    destinationId: destination.id,
+                    label: destination.name,
                     distanceM: 0,
                     effectiveRadiusM: 300,
                     dateMatches: true,
                   },
                   allMatches: [],
-                  nearestDestinationId: spot.destination,
-                  outsideAllSpots: false,
+                  nearestDestinationId: destination.id,
+                  outsideAllPlaces: false,
                 },
               });
               await props.onSaved();

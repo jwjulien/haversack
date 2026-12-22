@@ -21,6 +21,7 @@ import {
   computeBudgetSummary,
   computeDerivedVariables,
   computePastDestinationSpend,
+  destinationHref,
   exportExpensesToCsv,
   formatCurrency,
   formatMoneyInput,
@@ -29,14 +30,13 @@ import {
   normalizeCurrency,
   parseMoneyInput,
   resolveExpenseHomeAmount,
-  spotHref,
   type AllowanceMode,
   type BudgetCategory,
+  type Destination,
   type Expense,
   type ExpenseStatus,
   type Lodging,
   type PastTripSpendSummary,
-  type Spot,
   type Transit,
   type Visit,
 } from '@/engine';
@@ -70,9 +70,10 @@ export interface BudgetTabProps {
   allCategories: BudgetCategory[];
   allExpenses: Expense[];
   visits: Visit[];
+  allVisits?: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
-  spots: Spot[];
+  destinations: Destination[];
   fileToken: string;
   pendingIds?: Set<string>;
   onRefresh: () => Promise<void>;
@@ -170,20 +171,26 @@ export function BudgetTab(props: BudgetTabProps) {
   );
 
   const pastSpends = createMemo(() =>
-    computePastDestinationSpend(props.trip, props.allTrips, props.allCategories, props.allExpenses),
+    computePastDestinationSpend(
+      props.trip,
+      props.allTrips,
+      props.allCategories,
+      props.allExpenses,
+      props.allVisits ?? props.visits,
+    ),
   );
 
   const categoriesById = createMemo(() => new Map(props.categories.map((c) => [c.id, c])));
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
+  const destinationsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
   const visitsById = createMemo(() => new Map(props.visits.map((v) => [v.id, v])));
   const lodgingsById = createMemo(() => new Map(props.lodgings.map((l) => [l.id, l])));
   const transitsById = createMemo(() => new Map(props.transits.map((t) => [t.id, t])));
   const visitNamesById = createMemo(() => {
     const map = new Map<string, string>();
-    const sMap = spotsById();
+    const dMap = destinationsById();
     for (const v of props.visits) {
-      const spotName = sMap.get(v.spot)?.name ?? 'Visit';
-      map.set(v.id, v.date ? `${spotName} (${v.date})` : spotName);
+      const placeName = dMap.get(v.destination)?.name ?? 'Visit';
+      map.set(v.id, v.date ? `${placeName} (${v.date})` : placeName);
     }
     return map;
   });
@@ -1408,10 +1415,10 @@ export function BudgetTab(props: BudgetTabProps) {
                 const visitLabel = () => (exp.visit ? visitNamesById().get(exp.visit) : null);
                 const linkedLodging = () => (exp.lodging ? lodgingsById().get(exp.lodging) : undefined);
                 const linkedTransit = () => (exp.transit ? transitsById().get(exp.transit) : undefined);
-                const linkedSpot = () => {
+                const linkedDestination = () => {
                   if (!exp.visit) return undefined;
                   const visit = visitsById().get(exp.visit);
-                  return visit ? spotsById().get(visit.spot) : undefined;
+                  return visit ? destinationsById().get(visit.destination) : undefined;
                 };
                 const resolved = () =>
                   resolveExpenseHomeAmount(exp, summary().homeCurrency, props.trip.exchange_rates);
@@ -1444,14 +1451,14 @@ export function BudgetTab(props: BudgetTabProps) {
                         <Show when={visitLabel()}>
                           {(vl) => (
                             <Show
-                              when={linkedSpot()}
+                              when={linkedDestination()}
                               fallback={<span class="pill">Visit: {vl()}</span>}
                             >
-                              {(s) => (
+                              {(d) => (
                                 <A
-                                  href={spotHref(s().destination, s().id)}
+                                  href={destinationHref(d().id)}
                                   class="pill pill-link"
-                                  title={`Open ${s().name} in Places`}
+                                  title={`Open ${d().name} in Places`}
                                 >
                                   Visit: {vl()}
                                 </A>

@@ -282,9 +282,9 @@ export function SettingsPage() {
                         onChange={(e) => setGroupAuSableSites(e.currentTarget.checked)}
                       />
                       <span>
-                        Group <code>Au Sable Camping - &lt;site&gt;</code> places as Spots under one{' '}
-                        <strong>Au Sable Camping</strong> Destination (extracting campsite
-                        attributes)
+                        Group <code>Au Sable Camping - &lt;site&gt;</code> places under one{' '}
+                        <strong>Au Sable Camping</strong> Place (saving campsite coordinates on each
+                        Visit)
                       </span>
                     </label>
 
@@ -394,8 +394,7 @@ export function SettingsPage() {
                 <div class="editor-section">
                   <div class="section-label">Dry-Run Preview</div>
                   <div class="chip-list">
-                    <span class="pill pill-warm">{p().destinations.length} Destinations</span>
-                    <span class="pill">{p().spots.length} Spots</span>
+                    <span class="pill pill-warm">{p().destinations.length} Places</span>
                     <span class="pill">{p().trips.length} Trips (done)</span>
                     <span class="pill">{p().visits.length} Visits</span>
                     <Show
@@ -478,11 +477,8 @@ export function SettingsPage() {
                       </div>
                       <div class="chip-list">
                         <span class="pill pill-warm">
-                          +{res().created.destinations} destinations (
+                          +{res().created.destinations} places (
                           {res().skippedExisting.destinations} existed)
-                        </span>
-                        <span class="pill">
-                          +{res().created.spots} spots ({res().skippedExisting.spots} existed)
                         </span>
                         <span class="pill">
                           +{res().created.trips} trips ({res().skippedExisting.trips} existed)

@@ -16,7 +16,7 @@ import {
 } from './budget';
 import { computeDerivedVariables } from './derived';
 import type { Lodging, Transit } from './logistics';
-import type { Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 
 function makeCat(overrides: Partial<BudgetCategory> = {}): BudgetCategory {
   return {
@@ -180,12 +180,12 @@ describe('budget engine', () => {
       makeCat({ id: 'cat-lodging', name: 'Lodging' }),
       makeCat({ id: 'cat-act', name: 'Activities' }),
     ];
-    const tourSpot: Spot = {
-      id: 'spot-1',
-      destination: 'dest-1',
+    const tourPlace: Destination = {
+      id: 'dest-1',
       name: 'Ardbeg Warehouse Tasting',
       category: 'activity',
       stance: 'recommended',
+      tags: [],
       recommended_by: '',
       url: '',
       address: '',
@@ -200,7 +200,7 @@ describe('budget engine', () => {
     const visit: Visit = {
       id: 'v-1',
       trip: 'trip-1',
-      spot: 'spot-1',
+      destination: 'dest-1',
       status: 'planned',
       date: '2026-07-25',
       time: null,
@@ -209,7 +209,7 @@ describe('budget engine', () => {
       notes: '',
     };
 
-    const tourDraft = buildSpotExpenseDraft(tourSpot, visit, categories, derived, 'USD');
+    const tourDraft = buildSpotExpenseDraft(tourPlace, visit, categories, derived, 'USD');
     expect(tourDraft?.categoryId).toBe('cat-act');
     expect(tourDraft?.amount).toBe(135);
     expect(tourDraft?.currency).toBe('GBP');
@@ -217,7 +217,6 @@ describe('budget engine', () => {
     const lodging: Lodging = {
       id: 'l-1',
       trip: 'trip-1',
-      spot: null,
       destination: null,
       name: 'Burt Lake Campground',
       kind: 'campground',
@@ -304,17 +303,39 @@ describe('budget engine', () => {
       name: '2026 Scotland',
       start: '2026-09-01',
       end: '2026-09-10',
-      destinations: ['dest-islay', 'dest-edinburgh'],
     };
     const past: BudgetTripContext = {
       id: 'trip-2024',
       name: '2024 Scotland',
       start: '2024-09-14',
       end: '2024-09-21',
-      destinations: ['dest-islay'],
       home_currency: 'USD',
       exchange_rates: { GBP: 1.3 },
     };
+    const allVisits: Visit[] = [
+      {
+        id: 'v-2026',
+        trip: 'trip-2026',
+        destination: 'dest-islay',
+        status: 'planned',
+        date: '2026-09-02',
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
+        id: 'v-2024',
+        trip: 'trip-2024',
+        destination: 'dest-islay',
+        status: 'visited',
+        date: '2024-09-15',
+        time: null,
+        sort_order: 1,
+        verdict: 'repeat',
+        notes: '',
+      },
+    ];
     const allCats: BudgetCategory[] = [
       makeCat({ id: 'pc-1', trip: 'trip-2024', name: 'Food & Drink' }),
       makeCat({ id: 'pc-2', trip: 'trip-2024', name: 'Lodging' }),
@@ -347,7 +368,7 @@ describe('budget engine', () => {
       }),
     ];
 
-    const pastSpends = computePastDestinationSpend(current, [current, past], allCats, allExps);
+    const pastSpends = computePastDestinationSpend(current, [current, past], allCats, allExps, allVisits);
     expect(pastSpends).toHaveLength(1);
     expect(pastSpends[0].tripId).toBe('trip-2024');
     expect(pastSpends[0].totalActual).toBe(1330);

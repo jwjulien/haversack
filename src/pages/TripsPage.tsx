@@ -17,7 +17,7 @@ import {
   listOfflineTripRecords,
 } from '@/lib/offline-packs';
 import { fetchCatalogData } from '@/lib/pb-catalog';
-import { listDestinations } from '@/lib/pb-places';
+import { createVisit, listDestinations } from '@/lib/pb-places';
 import {
   createTripWithEntries,
   listTrips,
@@ -183,7 +183,6 @@ export function TripsPage() {
           name: name().trim(),
           start: start() || null,
           end: end() || null,
-          destinations: selectedDestinations(),
           members: memberIds,
           answers: {},
           setup: null,
@@ -192,6 +191,19 @@ export function TripsPage() {
         },
         [],
       );
+      const initialPlaces = selectedDestinations();
+      for (let i = 0; i < initialPlaces.length; i++) {
+        await createVisit({
+          trip: created.id,
+          destination: initialPlaces[i],
+          status: 'planned',
+          date: null,
+          time: null,
+          sort_order: i + 1,
+          verdict: null,
+          notes: '',
+        });
+      }
       closeNewTrip();
       navigate(`/trips/${created.id}`);
       return true;

@@ -75,7 +75,23 @@ function makeMockDataSource(): {
       },
     ],
     destinations: [
-      { id: 'd_burt', name: 'Burt Lake State Park', latitude: 45.47, longitude: -84.68, notes: '' },
+      {
+        id: 'd_burt',
+        name: 'Burt Lake State Park',
+        category: 'park',
+        stance: 'recommended',
+        tags: [],
+        recommended_by: '',
+        url: '',
+        address: '',
+        latitude: 45.47,
+        longitude: -84.68,
+        estimated_cost: null,
+        estimated_cost_currency: 'USD',
+        estimated_cost_unit: null,
+        attributes: {},
+        notes: '',
+      },
     ],
   };
 
@@ -84,7 +100,6 @@ function makeMockDataSource(): {
     name: '2026 Burt Lake',
     start: '2026-07-24',
     end: '2026-07-28',
-    destinations: ['d_burt'],
     members: ['u_1', 'u_2'],
     answers: { dog: 'boarding' },
     setup: 's_trailer',
@@ -145,7 +160,6 @@ function makeMockDataSource(): {
       { id: 'u_2', name: 'Lani', email: 'lani@example.com' },
     ],
     listDestinations: async () => snapshot.destinations ?? [],
-    listSpots: async () => [],
     listTrips: async () => [trip],
     listAllTripEntries: async () => entries,
     listAllVisits: async () => [],
@@ -231,29 +245,37 @@ describe('Haversack MCP Tools', () => {
     expect(badRes.content[0].text).toContain('already exists');
     expect(proposeSpy).not.toHaveBeenCalled();
 
-    // 2. Valid chained destination -> spot -> trip proposal succeeds with source = 'mcp'
+    // 2. Valid chained destination -> trip -> lodging proposal succeeds with source = 'mcp'
     const okRes = await propose.handler({
       title: 'Draft 2027 Glacier Trip',
       commands: [
         {
           type: 'destination.create',
-          payload: { tempId: '$d1', name: 'Glacier National Park' },
-          summary: 'Create Glacier National Park',
-        },
-        {
-          type: 'spot.create',
-          payload: { destination: '$d1', name: 'Apgar Campground', category: 'lodging' },
+          payload: { tempId: '$d1', name: 'Apgar Campground', category: 'lodging', tags: ['Glacier National Park'] },
           summary: 'Create Apgar Campground',
         },
         {
           type: 'trip.create',
           payload: {
+            tempId: '$t1',
             name: '2027 Glacier',
             start: '2027-07-10',
             end: '2027-07-17',
-            destinations: ['$d1'],
           },
           summary: 'Create 2027 Glacier trip',
+        },
+        {
+          type: 'lodging.create',
+          payload: {
+            trip: '$t1',
+            destination: '$d1',
+            name: 'Apgar Campground',
+            kind: 'campground',
+            status: 'planned',
+            check_in: '2027-07-10',
+            check_out: '2027-07-17',
+          },
+          summary: 'Add Apgar Campground stay',
         },
       ],
     });

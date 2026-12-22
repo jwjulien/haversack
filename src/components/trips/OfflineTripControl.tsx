@@ -7,8 +7,8 @@ import {
   formatByteSize,
   type Destination,
   type Lodging,
-  type Spot,
   type Transit,
+  type Visit,
 } from '@/engine';
 import {
   getOfflinePackSummary,
@@ -23,7 +23,7 @@ export interface OfflineTripControlProps {
   tripId: string;
   isOnline: () => boolean;
   destinations: Destination[];
-  spots: Spot[];
+  visits?: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
   photoCount: number;
@@ -48,7 +48,7 @@ export function OfflineTripControl(props: OfflineTripControlProps) {
   const geoPoints = createMemo(() =>
     collectTripGeoPoints({
       destinations: props.destinations,
-      spots: props.spots,
+      visits: props.visits,
       lodgings: props.lodgings,
       transits: props.transits,
     }),

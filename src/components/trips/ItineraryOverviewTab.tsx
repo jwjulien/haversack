@@ -29,11 +29,9 @@ import {
   computeBookingReminderSuggestions,
   destinationHref,
   getUrgentBookingReminders,
-  spotHref,
   type BookingReminderSuggestion,
   type Destination,
   type Lodging,
-  type Spot,
   type Transit,
   type TripClimateCache,
   type TripEntry,
@@ -44,7 +42,6 @@ import type { TripRecord } from '@/lib/pb-trips';
 export interface ItineraryOverviewTabProps {
   trip: TripRecord;
   destinations: Destination[];
-  spots: Spot[];
   visits: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
@@ -72,7 +69,6 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
   const [userGrouping, setUserGrouping] = createSignal<OverviewGrouping | null>(null);
   const [showMap, setShowMap] = createSignal(true);
 
-  const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
 
   const todayIso = () => {
@@ -89,7 +85,7 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
       props.lodgings,
       props.transits,
       props.visits,
-      spotsById(),
+      destsById(),
       props.entries ?? [],
     ),
   );
@@ -113,7 +109,6 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
       props.lodgings,
       props.transits,
       props.visits,
-      spotsById(),
       destsById(),
     ),
   );
@@ -124,7 +119,6 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
       props.lodgings,
       props.transits,
       props.visits,
-      spotsById(),
       destsById(),
     ),
   );
@@ -134,7 +128,6 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
   const dayRoutesProjection = createMemo(() =>
     buildTripDayRoutes(
       props.visits,
-      spotsById(),
       destsById(),
       props.lodgings,
       props.transits,
@@ -175,28 +168,17 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
     </div>
   );
 
-  const renderVisitRow = (v: Visit, spot: Spot | null, dest: Destination | null) => (
+  const renderVisitRow = (v: Visit, dest: Destination | null) => (
     <div class="itinerary-item-row">
       <MapPin size={14} class="kind-icon" aria-hidden="true" />
       <Show
-        when={spot}
-        fallback={<span class="itinerary-item-title">Spot Visit</span>}
+        when={dest}
+        fallback={<span class="itinerary-item-title">Place Visit</span>}
       >
-        {(s) => (
-          <A
-            href={spotHref(s().destination, s().id)}
-            class="itinerary-item-title inline-place-link"
-            title={`Open ${s().name} in Places`}
-          >
-            {s().name}
-          </A>
-        )}
-      </Show>
-      <Show when={dest}>
         {(d) => (
           <A
             href={destinationHref(d().id)}
-            class="pill pill-link"
+            class="itinerary-item-title inline-place-link"
             title={`Open ${d().name} in Places`}
           >
             {d().name}
@@ -329,8 +311,8 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
           <Show when={showMap()}>
             <TripRouteMap
               routes={dayRoutesProjection()}
-              spotsById={spotsById()}
-              onOpenSpot={(destId, spotId) => navigate(spotHref(destId, spotId))}
+              destinationsById={destsById()}
+              onOpenDestination={(destId) => navigate(destinationHref(destId))}
             />
           </Show>
         </div>
@@ -493,16 +475,16 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                               <div class="list-row-title-line">
                                 <BedDouble size={16} class="kind-icon" aria-hidden="true" />
                                 <Show
-                                  when={c.spot}
+                                  when={c.destination}
                                   fallback={
                                     <h3 class="card-title" style={{ margin: 0 }}>
                                       {l.name}
                                     </h3>
                                   }
                                 >
-                                  {(s) => (
+                                  {(d) => (
                                     <A
-                                      href={spotHref(s().destination, s().id)}
+                                      href={destinationHref(d().id)}
                                       class="card-title inline-place-link"
                                       style={{ margin: 0 }}
                                     >
@@ -554,7 +536,7 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                                       <div class="itinerary-item-list">
                                         <For each={day.visits}>
                                           {(item) =>
-                                            renderVisitRow(item.visit, item.spot, item.destination)
+                                            renderVisitRow(item.visit, item.destination)
                                           }
                                         </For>
                                       </div>
@@ -691,13 +673,13 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                                     <Show when={item.visit.date}>
                                       <span class="pill pill-warm">{item.visit.date}</span>
                                     </Show>
-                                    {renderVisitRow(item.visit, item.spot, item.destination)}
+                                    {renderVisitRow(item.visit, item.destination)}
                                   </div>
                                 )}
                               </For>
                               <For each={c.unscheduledVisits}>
                                 {(item) =>
-                                  renderVisitRow(item.visit, item.spot, item.destination)
+                                  renderVisitRow(item.visit, item.destination)
                                 }
                               </For>
                             </div>
@@ -868,7 +850,7 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                               <Match when={entry.kind === 'visit'}>
                                 {(() => {
                                   const e = entry as Extract<typeof entry, { kind: 'visit' }>;
-                                  return renderVisitRow(e.visit, e.spot, e.destination);
+                                  return renderVisitRow(e.visit, e.destination);
                                 })()}
                               </Match>
                             </Switch>
@@ -893,7 +875,7 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
                   <div class="itinerary-item-list">
                     <For each={byDay().unscheduledTransits}>{(t) => renderTransitRow(t)}</For>
                     <For each={byDay().unscheduledVisits}>
-                      {(item) => renderVisitRow(item.visit, item.spot, item.destination)}
+                      {(item) => renderVisitRow(item.visit, item.destination)}
                     </For>
                   </div>
                 </div>

@@ -55,7 +55,7 @@ export function DestinationsMap(props: DestinationsMapProps) {
         <div class="hs-popup">
           <div class="hs-popup-title">${escapeHtml(pin.destination.name)}</div>
           <div class="hs-popup-meta">
-            ${pin.isVisited ? 'Visited' : 'Wishlist / Planned'} · ${pin.spotCount} spot${pin.spotCount === 1 ? '' : 's'}
+            ${pin.isVisited ? 'Visited' : 'Wishlist / Planned'} · ${pin.visitCount} visit${pin.visitCount === 1 ? '' : 's'}
           </div>
           ${tripsHtml}
           <button type="button" class="hs-popup-link" data-dest-id="${escapeHtml(pin.destination.id)}">

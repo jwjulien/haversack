@@ -1,23 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categorizeDestinationSpots,
+  categorizeDestinations,
   computeDestinationLastVisited,
   destinationHref,
+  normalizePlaceTags,
   parseCoordinatePair,
+  resolveVisitCoordinates,
+  searchDestinationsForTrip,
   sortDestinations,
-  spotHref,
   suggestAttributeKeys,
   validateCoordinates,
   type Destination,
-  type Spot,
   type Visit,
 } from './places';
 
-function makeSpot(overrides: Partial<Spot> & Pick<Spot, 'id' | 'name'>): Spot {
+function makePlace(overrides: Partial<Destination> & Pick<Destination, 'id' | 'name'>): Destination {
   return {
-    destination: 'dest_1',
     category: 'activity',
     stance: 'recommended',
+    tags: [],
     recommended_by: '',
     url: '',
     address: '',
@@ -47,47 +48,47 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
     expect(parseCoordinatePair('not coords')).toBeNull();
   });
 
-  it('suggests attribute keys prioritizing the same spot category', () => {
-    const spots: Spot[] = [
-      makeSpot({
-        id: 's1',
+  it('suggests attribute keys prioritizing the same place category', () => {
+    const places: Destination[] = [
+      makePlace({
+        id: 'p1',
         name: 'Site 64W',
         category: 'lodging',
         attributes: { Hammocks: 'No', Shade: 'Low' },
       }),
-      makeSpot({
-        id: 's2',
+      makePlace({
+        id: 'p2',
         name: 'Site 12',
         category: 'lodging',
         attributes: { Shade: 'Full', Site: '12' },
       }),
-      makeSpot({
-        id: 's3',
+      makePlace({
+        id: 'p3',
         name: 'Ardbeg',
         category: 'activity',
         attributes: { Booking: 'Required', Reservations: 'Online' },
       }),
     ];
 
-    const keysForLodging = suggestAttributeKeys(spots, 'lodging');
+    const keysForLodging = suggestAttributeKeys(places, 'lodging');
     expect(keysForLodging.slice(0, 3)).toEqual(['Shade', 'Hammocks', 'Site']);
     expect(keysForLodging.slice(3)).toEqual(['Booking', 'Reservations']);
   });
 
-  it('categorizes destination spots into favorites, untried, done_once, and warnings', () => {
-    const spots: Spot[] = [
-      makeSpot({ id: 's_fav', name: 'Ardbeg Distillery' }),
-      makeSpot({ id: 's_once', name: 'Edinburgh Castle' }),
-      makeSpot({ id: 's_untried', name: 'Lagavulin' }),
-      makeSpot({ id: 's_avoid', name: 'Tourist Trap', stance: 'avoid' }),
-      makeSpot({ id: 's_skip', name: 'Overpriced Tour' }),
+  it('categorizes places into favorites, untried, done_once, and warnings', () => {
+    const places: Destination[] = [
+      makePlace({ id: 'p_fav', name: 'Ardbeg Distillery' }),
+      makePlace({ id: 'p_once', name: 'Edinburgh Castle' }),
+      makePlace({ id: 'p_untried', name: 'Lagavulin' }),
+      makePlace({ id: 'p_avoid', name: 'Tourist Trap', stance: 'avoid' }),
+      makePlace({ id: 'p_skip', name: 'Overpriced Tour' }),
     ];
 
     const visits: Visit[] = [
       {
         id: 'v1',
         trip: 't_old',
-        spot: 's_fav',
+        destination: 'p_fav',
         status: 'visited',
         date: '2024-09-23',
         time: null,
@@ -98,7 +99,7 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
       {
         id: 'v2',
         trip: 't_old',
-        spot: 's_once',
+        destination: 'p_once',
         status: 'visited',
         date: '2024-09-20',
         time: null,
@@ -109,7 +110,7 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
       {
         id: 'v3',
         trip: 't_old',
-        spot: 's_skip',
+        destination: 'p_skip',
         status: 'visited',
         date: '2024-09-21',
         time: null,
@@ -119,44 +120,93 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
       },
     ];
 
-    const grouped = categorizeDestinationSpots(spots, visits);
-    expect(grouped.favorites.map((x) => x.spot.id)).toEqual(['s_fav']);
-    expect(grouped.done_once.map((x) => x.spot.id)).toEqual(['s_once']);
-    expect(grouped.untried.map((x) => x.spot.id)).toEqual(['s_untried']);
-    expect(grouped.warnings.map((x) => x.spot.id)).toEqual(['s_skip', 's_avoid']);
+    const grouped = categorizeDestinations(places, visits);
+    expect(grouped.favorites.map((x) => x.destination.id)).toEqual(['p_fav']);
+    expect(grouped.done_once.map((x) => x.destination.id)).toEqual(['p_once']);
+    expect(grouped.untried.map((x) => x.destination.id)).toEqual(['p_untried']);
+    expect(grouped.warnings.map((x) => x.destination.id)).toEqual(['p_skip', 'p_avoid']);
   });
 
-  it('builds encoded in-app links for destinations and deep-linked spots', () => {
+  it('builds encoded in-app links for destinations and normalizes place tags', () => {
     expect(destinationHref('dest_1')).toBe('/destinations/dest_1');
     expect(destinationHref('dest/with spaces')).toBe('/destinations/dest%2Fwith%20spaces');
-    expect(spotHref('dest_1', 'spot_42')).toBe('/destinations/dest_1?spot=spot_42');
-    expect(spotHref('dest 1', 'spot&42')).toBe('/destinations/dest%201?spot=spot%2642');
+    expect(normalizePlaceTags([' Florida Keys ', 'florida keys', '', 'Snorkeling'])).toEqual([
+      'Florida Keys',
+      'Snorkeling',
+    ]);
+  });
+
+  it('resolves visit coordinates preferring Visit pin overrides over Place coordinates', () => {
+    const campground = makePlace({
+      id: 'd_burt',
+      name: 'Burt Lake State Park',
+      category: 'lodging',
+      latitude: 45.4744,
+      longitude: -84.6669,
+    });
+    const unpinnedPlace = makePlace({ id: 'd_unpinned', name: 'No Pin Place' });
+
+    const visitWithOverride: Visit = {
+      id: 'v1',
+      trip: 't1',
+      destination: 'd_burt',
+      status: 'visited',
+      date: '2026-07-24',
+      time: null,
+      sort_order: 1,
+      latitude: 45.4751,
+      longitude: -84.6682,
+      radius_m: 150,
+      verdict: 'repeat',
+      notes: 'Site 64W',
+    };
+    const visitWithoutOverride: Visit = {
+      id: 'v2',
+      trip: 't1',
+      destination: 'd_burt',
+      status: 'planned',
+      date: '2026-07-25',
+      time: null,
+      sort_order: 2,
+      verdict: null,
+      notes: '',
+    };
+
+    expect(resolveVisitCoordinates(visitWithOverride, campground)).toEqual({
+      latitude: 45.4751,
+      longitude: -84.6682,
+      radius_m: 150,
+      isOverride: true,
+    });
+    expect(resolveVisitCoordinates(visitWithoutOverride, campground)).toEqual({
+      latitude: 45.4744,
+      longitude: -84.6669,
+      radius_m: null,
+      isOverride: false,
+    });
+    expect(resolveVisitCoordinates(visitWithoutOverride, unpinnedPlace)).toBeNull();
   });
 
   it('computes last visited dates per destination from visited visits and done/active trips', () => {
     const destinations: Destination[] = [
-      { id: 'd_unvisited', name: 'Iceland', latitude: null, longitude: null, notes: '' },
-      { id: 'd_planned', name: 'Japan', latitude: null, longitude: null, notes: '' },
-      { id: 'd_trip_only', name: 'Islay', latitude: null, longitude: null, notes: '' },
-      { id: 'd_visit_newer', name: 'Burt Lake', latitude: null, longitude: null, notes: '' },
-      { id: 'd_undated_done', name: 'Key West', latitude: null, longitude: null, notes: '' },
-    ];
-    const spots: Spot[] = [
-      makeSpot({ id: 's_jp', destination: 'd_planned', name: 'Shibuya' }),
-      makeSpot({ id: 's_bl', destination: 'd_visit_newer', name: 'Site 64W' }),
+      makePlace({ id: 'd_unvisited', name: 'Iceland' }),
+      makePlace({ id: 'd_planned', name: 'Japan' }),
+      makePlace({ id: 'd_trip_only', name: 'Islay' }),
+      makePlace({ id: 'd_visit_newer', name: 'Burt Lake' }),
+      makePlace({ id: 'd_undated_done', name: 'Key West' }),
     ];
     const trips = [
-      { id: 't_plan', start: '2027-05-01', end: '2027-05-10', status: 'planning', destinations: ['d_planned'] },
-      { id: 't_islay_old', start: '2022-09-01', end: '2022-09-05', status: 'done', destinations: ['d_trip_only'] },
-      { id: 't_islay_new', start: '2024-09-19', end: '2024-09-26', status: 'done', destinations: ['d_trip_only'] },
-      { id: 't_bl_old', start: '2023-07-01', end: '2023-07-04', status: 'done', destinations: ['d_visit_newer'] },
-      { id: 't_kw', start: null, end: null, status: 'done', destinations: ['d_undated_done'] },
+      { id: 't_plan', start: '2027-05-01', end: '2027-05-10', status: 'planning' },
+      { id: 't_islay_old', start: '2022-09-01', end: '2022-09-05', status: 'done' },
+      { id: 't_islay_new', start: '2024-09-19', end: '2024-09-26', status: 'done' },
+      { id: 't_bl_old', start: '2023-07-01', end: '2023-07-04', status: 'done' },
+      { id: 't_kw', start: null, end: null, status: 'done' },
     ];
     const visits: Visit[] = [
       {
         id: 'v_planned',
         trip: 't_plan',
-        spot: 's_jp',
+        destination: 'd_planned',
         status: 'planned',
         date: '2027-05-02',
         time: null,
@@ -165,19 +215,63 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
         notes: '',
       },
       {
+        id: 'v_islay_1',
+        trip: 't_islay_old',
+        destination: 'd_trip_only',
+        status: 'visited',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
+        id: 'v_islay_2',
+        trip: 't_islay_new',
+        destination: 'd_trip_only',
+        status: 'visited',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
+        id: 'v_bl_old',
+        trip: 't_bl_old',
+        destination: 'd_visit_newer',
+        status: 'visited',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
+        notes: '',
+      },
+      {
         id: 'v_bl_recent',
         trip: 't_bl_old',
-        spot: 's_bl',
+        destination: 'd_visit_newer',
         status: 'visited',
         date: '2026-07-10',
         time: null,
-        sort_order: 1,
+        sort_order: 2,
         verdict: 'repeat',
+        notes: '',
+      },
+      {
+        id: 'v_kw',
+        trip: 't_kw',
+        destination: 'd_undated_done',
+        status: 'visited',
+        date: null,
+        time: null,
+        sort_order: 1,
+        verdict: null,
         notes: '',
       },
     ];
 
-    const lastVisited = computeDestinationLastVisited(destinations, spots, visits, trips);
+    const lastVisited = computeDestinationLastVisited(destinations, visits, trips);
     expect(lastVisited.get('d_unvisited')).toEqual({
       visited: false,
       startDate: null,
@@ -222,7 +316,7 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
       'd_undated_done', // Key West
     ]);
     expect(sortDestinations(destinations, lastVisited, 'last_visited').map((d) => d.id)).toEqual([
-      'd_visit_newer', // 2026-07-14
+      'd_visit_newer', // 2026-07-10
       'd_trip_only', // 2024-09-26
       'd_undated_done', // undated visited
       'd_unvisited', // Iceland (not visited)
@@ -235,5 +329,25 @@ describe('places helpers (coordinates, attributes, visit history)', () => {
       'd_unvisited', // Iceland (not visited)
       'd_planned', // Japan (not visited)
     ]);
+  });
+
+  it('searches flat places by name, tags, and address for 1-click trip quick-add', () => {
+    const dests: Destination[] = [
+      makePlace({ id: 'd_ardbeg', name: 'Ardbeg Distillery', tags: ['Islay', 'Whisky'] }),
+      makePlace({ id: 'd_talisker', name: 'Talisker Distillery', tags: ['Isle of Skye'] }),
+      makePlace({ id: 'd_theater', name: 'Theater of the Sea', tags: ['Islamorada'] }),
+    ];
+
+    const res = searchDestinationsForTrip('distillery', dests, new Set(['d_ardbeg']));
+    expect(res.matches.map((r) => r.destination.id)).toEqual(['d_talisker', 'd_ardbeg']);
+    expect(res.matches[0].alreadyOnTrip).toBe(false);
+    expect(res.matches[1].alreadyOnTrip).toBe(true);
+    expect(res.exactMatchExists).toBe(false);
+
+    const tagSearch = searchDestinationsForTrip('islamorada', dests, new Set());
+    expect(tagSearch.matches.map((r) => r.destination.id)).toEqual(['d_theater']);
+
+    const exactSearch = searchDestinationsForTrip('Theater of the Sea', dests, new Set());
+    expect(exactSearch.exactMatchExists).toBe(true);
   });
 });

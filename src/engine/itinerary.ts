@@ -10,7 +10,7 @@ import {
   type Transit,
   type TripLogisticsCoverage,
 } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 
 export type ItineraryEntry =
   | {
@@ -24,21 +24,20 @@ export type ItineraryEntry =
       time: string | null;
       sort_order: number;
       lodging: Lodging;
-      spot: Spot | null;
+      destination: Destination | null;
     }
   | {
       kind: 'lodging_checkout';
       time: string | null;
       sort_order: number;
       lodging: Lodging;
-      spot: Spot | null;
+      destination: Destination | null;
     }
   | {
       kind: 'visit';
       time: string | null;
       sort_order: number;
       visit: Visit;
-      spot: Spot | null;
       destination: Destination | null;
     };
 
@@ -55,14 +54,14 @@ export interface ItineraryDay {
 export interface ItineraryByDayProjection {
   coverage: TripLogisticsCoverage;
   days: ItineraryDay[];
-  unscheduledVisits: Array<{ visit: Visit; spot: Spot | null; destination: Destination | null }>;
+  unscheduledVisits: Array<{ visit: Visit; destination: Destination | null }>;
   unscheduledTransits: Transit[];
 }
 
 export interface BaseStayDay {
   date: string;
   dayNumber: number | null;
-  visits: Array<{ visit: Visit; spot: Spot | null; destination: Destination | null }>;
+  visits: Array<{ visit: Visit; destination: Destination | null }>;
   transits: Transit[];
 }
 
@@ -87,7 +86,7 @@ export type ItineraryBaseChapter =
   | {
       kind: 'stay';
       lodging: Lodging;
-      spot: Spot | null;
+      destination: Destination | null;
       nights: number;
       days: BaseStayDay[];
     }
@@ -108,8 +107,8 @@ export type ItineraryBaseChapter =
     }
   | {
       kind: 'unassigned';
-      datedVisits: Array<{ visit: Visit; spot: Spot | null; destination: Destination | null }>;
-      unscheduledVisits: Array<{ visit: Visit; spot: Spot | null; destination: Destination | null }>;
+      datedVisits: Array<{ visit: Visit; destination: Destination | null }>;
+      unscheduledVisits: Array<{ visit: Visit; destination: Destination | null }>;
       unassignedTransits: Transit[];
     };
 
@@ -157,7 +156,6 @@ export function buildItineraryByDay(
   lodgings: Lodging[],
   transits: Transit[],
   visits: Visit[],
-  spotsById: Map<string, Spot>,
   destsById: Map<string, Destination>,
 ): ItineraryByDayProjection {
   const coverage = computeTripLogisticsCoverage(trip, lodgings, transits);
@@ -203,14 +201,14 @@ export function buildItineraryByDay(
   };
 
   for (const l of activeLodgings) {
-    const spot = l.spot ? (spotsById.get(l.spot) ?? null) : null;
+    const destination = l.destination ? (destsById.get(l.destination) ?? null) : null;
     if (l.check_in) {
       pushEntry(l.check_in, {
         kind: 'lodging_checkin',
         time: l.check_in_time,
         sort_order: 0,
         lodging: l,
-        spot,
+        destination,
       });
     }
     if (l.check_out && l.check_out !== l.check_in) {
@@ -219,7 +217,7 @@ export function buildItineraryByDay(
         time: l.check_out_time ?? '11:00',
         sort_order: -1,
         lodging: l,
-        spot,
+        destination,
       });
     }
   }
@@ -240,10 +238,9 @@ export function buildItineraryByDay(
 
   const unscheduledVisits: ItineraryByDayProjection['unscheduledVisits'] = [];
   for (const v of activeVisits) {
-    const spot = spotsById.get(v.spot) ?? null;
-    const destination = spot ? (destsById.get(spot.destination) ?? null) : null;
+    const destination = destsById.get(v.destination) ?? null;
     if (!v.date) {
-      unscheduledVisits.push({ visit: v, spot, destination });
+      unscheduledVisits.push({ visit: v, destination });
       continue;
     }
     pushEntry(v.date, {
@@ -251,7 +248,6 @@ export function buildItineraryByDay(
       time: v.time,
       sort_order: v.sort_order,
       visit: v,
-      spot,
       destination,
     });
   }
@@ -288,7 +284,6 @@ export function buildItineraryByBase(
   lodgings: Lodging[],
   transits: Transit[],
   visits: Visit[],
-  spotsById: Map<string, Spot>,
   destsById: Map<string, Destination>,
 ): ItineraryByBaseProjection {
   const coverage = computeTripLogisticsCoverage(trip, lodgings, transits);
@@ -390,9 +385,8 @@ export function buildItineraryByBase(
             a.sort_order - b.sort_order,
         )
         .map((v) => {
-          const spot = spotsById.get(v.spot) ?? null;
-          const destination = spot ? (destsById.get(spot.destination) ?? null) : null;
-          return { visit: v, spot, destination };
+          const destination = destsById.get(v.destination) ?? null;
+          return { visit: v, destination };
         });
       stayDays.push({
         date: d,
@@ -405,7 +399,7 @@ export function buildItineraryByBase(
     chapters.push({
       kind: 'stay',
       lodging: stay,
-      spot: stay.spot ? (spotsById.get(stay.spot) ?? null) : null,
+      destination: stay.destination ? (destsById.get(stay.destination) ?? null) : null,
       nights,
       days: stayDays,
     });
@@ -471,18 +465,13 @@ export function buildItineraryByBase(
   }
 
   // 4. Unassigned visits/transits
-  const datedVisits: Array<{ visit: Visit; spot: Spot | null; destination: Destination | null }> = [];
-  const unscheduledVisits: Array<{
-    visit: Visit;
-    spot: Spot | null;
-    destination: Destination | null;
-  }> = [];
+  const datedVisits: Array<{ visit: Visit; destination: Destination | null }> = [];
+  const unscheduledVisits: Array<{ visit: Visit; destination: Destination | null }> = [];
   for (const v of activeVisits) {
     if (usedVisitIds.has(v.id)) continue;
-    const spot = spotsById.get(v.spot) ?? null;
-    const destination = spot ? (destsById.get(spot.destination) ?? null) : null;
-    if (v.date) datedVisits.push({ visit: v, spot, destination });
-    else unscheduledVisits.push({ visit: v, spot, destination });
+    const destination = destsById.get(v.destination) ?? null;
+    if (v.date) datedVisits.push({ visit: v, destination });
+    else unscheduledVisits.push({ visit: v, destination });
   }
   const unassignedTransits = activeTransits.filter((t) => !usedTransitIds.has(t.id));
 

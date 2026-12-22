@@ -1,5 +1,6 @@
 import { A, useNavigate, useSearchParams } from '@solidjs/router';
 import {
+  AlertTriangle,
   ChevronRight,
   List,
   Map as MapIcon,
@@ -12,15 +13,19 @@ import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { DestinationsMap } from '@/components/maps/DestinationsMap';
 import {
+  PLACE_RADIUS_PRESETS_M,
   buildDestinationMapPins,
   computeDestinationLastVisited,
-  DEFAULT_DESTINATION_RADIUS_M,
-  DESTINATION_RADIUS_PRESETS_M,
+  formatCurrency,
   formatRelativeDate,
+  getDefaultPlaceRadiusMeters,
+  normalizePlaceTags,
   parseCoordinatePair,
   sortDestinations,
   stripMarkdown,
   type DestinationSortMode,
+  type PlaceCategory,
+  type PlaceStance,
 } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { listOfflinePlacesData } from '@/lib/offline-packs';
@@ -28,7 +33,6 @@ import { listLodgings } from '@/lib/pb-logistics';
 import {
   createDestination,
   listDestinations,
-  listSpots,
   listVisits,
   subscribeToPlaces,
 } from '@/lib/pb-places';
@@ -39,20 +43,30 @@ import {
   registerUnsavedForm,
 } from '@/lib/unsaved-guard';
 
+const CATEGORIES: PlaceCategory[] = [
+  'area',
+  'activity',
+  'restaurant',
+  'lodging',
+  'park',
+  'shop',
+  'tip',
+  'other',
+];
+
 async function fetchPlacesIndex() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const offline = await listOfflinePlacesData();
     return { ...offline, lodgings: [] };
   }
   try {
-    const [destinations, spots, trips, visits, lodgings] = await Promise.all([
+    const [destinations, trips, visits, lodgings] = await Promise.all([
       listDestinations(),
-      listSpots(),
       listTrips(),
       listVisits().catch(() => []),
       listLodgings().catch(() => []),
     ]);
-    return { destinations, spots, trips, visits, lodgings };
+    return { destinations, trips, visits, lodgings };
   } catch (err) {
     const offline = await listOfflinePlacesData().catch(() => null);
     if (offline && offline.destinations.length > 0) {
@@ -68,8 +82,18 @@ export function DestinationsPage() {
   const [data, { refetch }] = createResource(fetchPlacesIndex);
 
   const [destSearch, setDestSearch] = createSignal('');
+  const [categoryFilter, setCategoryFilter] = createSignal<'all' | PlaceCategory>('all');
+  const [tagFilter, setTagFilter] = createSignal<string>('all');
+  const [stanceFilter, setStanceFilter] = createSignal<'all' | PlaceStance>('all');
+
   const [showDestForm, setShowDestForm] = createSignal(false);
   const [destName, setDestName] = createSignal('');
+  const [destCategory, setDestCategory] = createSignal<PlaceCategory>('activity');
+  const [destStance, setDestStance] = createSignal<PlaceStance>('recommended');
+  const [destTagsText, setDestTagsText] = createSignal('');
+  const [destAddress, setDestAddress] = createSignal('');
+  const [destUrl, setDestUrl] = createSignal('');
+  const [destRecommendedBy, setDestRecommendedBy] = createSignal('');
   const [destCoordsText, setDestCoordsText] = createSignal('');
   const [destRadiusM, setDestRadiusM] = createSignal<number | null>(null);
   const [destNotes, setDestNotes] = createSignal('');
@@ -82,7 +106,6 @@ export function DestinationsPage() {
     onCleanup(unsub);
   });
 
-  // Sync view mode with ?view=map so browser Back returns to the Map if you came from it
   const viewMode = () => (searchParams.view === 'map' ? 'map' : 'list');
   const setViewMode = (mode: 'list' | 'map') => {
     setSearchParams({ view: mode === 'map' ? 'map' : undefined });
@@ -98,39 +121,68 @@ export function DestinationsPage() {
     setSearchParams({ sort: mode === 'name' ? undefined : mode });
   };
 
+  const allTags = createMemo(() => {
+    const set = new Set<string>();
+    for (const d of data()?.destinations ?? []) {
+      for (const t of d.tags ?? []) set.add(t);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  });
+
   const lastVisitedByDestId = createMemo(() => {
     const d = data();
     if (!d) return new Map();
-    return computeDestinationLastVisited(
-      d.destinations,
-      d.spots,
-      d.visits,
-      d.trips,
-      d.lodgings,
-    );
+    return computeDestinationLastVisited(d.destinations, d.visits, d.trips, d.lodgings);
+  });
+
+  const visitCountByDestId = createMemo(() => {
+    const counts = new Map<string, number>();
+    for (const v of data()?.visits ?? []) {
+      counts.set(v.destination, (counts.get(v.destination) ?? 0) + 1);
+    }
+    return counts;
   });
 
   const filteredDestinations = createMemo(() => {
     const q = destSearch().trim().toLowerCase();
-    const matched = (data()?.destinations ?? []).filter(
-      (d) => !q || d.name.toLowerCase().includes(q) || d.notes.toLowerCase().includes(q),
-    );
+    const cat = categoryFilter();
+    const tag = tagFilter();
+    const st = stanceFilter();
+    const matched = (data()?.destinations ?? []).filter((d) => {
+      if (cat !== 'all' && d.category !== cat) return false;
+      if (st !== 'all' && d.stance !== st) return false;
+      if (tag !== 'all' && !(d.tags ?? []).some((t) => t.toLowerCase() === tag.toLowerCase())) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.notes.toLowerCase().includes(q) ||
+        d.address.toLowerCase().includes(q) ||
+        (d.tags ?? []).some((t) => t.toLowerCase().includes(q))
+      );
+    });
     return sortDestinations(matched, lastVisitedByDestId(), sortMode());
   });
 
   const globalPins = createMemo(() => {
     const d = data();
     if (!d) return [];
-    return buildDestinationMapPins(d.destinations, d.spots, d.trips);
+    return buildDestinationMapPins(filteredDestinations(), d.visits, d.trips);
   });
 
   const unpinnedDestinationsCount = createMemo(() => {
-    const total = data()?.destinations.length ?? 0;
-    return Math.max(0, total - globalPins().length);
+    return Math.max(0, filteredDestinations().length - globalPins().length);
   });
 
   const destDirty = createFormDirtyTracker(() => ({
     name: destName(),
+    category: destCategory(),
+    stance: destStance(),
+    tags: destTagsText(),
+    address: destAddress(),
+    url: destUrl(),
+    recommendedBy: destRecommendedBy(),
     coords: destCoordsText(),
     radiusM: destRadiusM(),
     notes: destNotes(),
@@ -144,6 +196,12 @@ export function DestinationsPage() {
   const openCreateDest = () => {
     guardNavigation(() => {
       setDestName('');
+      setDestCategory('activity');
+      setDestStance('recommended');
+      setDestTagsText('');
+      setDestAddress('');
+      setDestUrl('');
+      setDestRecommendedBy('');
       setDestCoordsText('');
       setDestRadiusM(null);
       setDestNotes('');
@@ -157,63 +215,68 @@ export function DestinationsPage() {
   const saveNewDest = async (): Promise<boolean> => {
     setError(null);
     if (!destName().trim()) {
-      setError('Destination name is required.');
+      setError('Place name is required.');
       return false;
     }
+
+    let latitude: number | null = null;
+    let longitude: number | null = null;
+    const rawCoords = destCoordsText().trim();
+    if (rawCoords) {
+      const parsed = parseCoordinatePair(rawCoords);
+      if (!parsed) {
+        setError('Invalid coordinates. Enter "lat, lng" (e.g. 45.4744, -84.6669) or pick on the map.');
+        return false;
+      }
+      latitude = parsed.latitude;
+      longitude = parsed.longitude;
+    }
+
     setBusy(true);
     try {
-      const trimmedCoords = destCoordsText().trim();
-      let latitude: number | null = null;
-      let longitude: number | null = null;
-      if (trimmedCoords) {
-        const parsed = parseCoordinatePair(trimmedCoords);
-        if (!parsed) {
-          throw new Error(
-            'Coordinates must be a valid "latitude, longitude" pair (e.g. 45.4744, -84.6669).',
-          );
-        }
-        latitude = parsed.latitude;
-        longitude = parsed.longitude;
-      }
-
       const created = await createDestination({
         name: destName().trim(),
+        category: destCategory(),
+        stance: destStance(),
+        tags: normalizePlaceTags(destTagsText()),
+        recommended_by: destRecommendedBy().trim(),
+        url: destUrl().trim(),
+        address: destAddress().trim(),
         latitude,
         longitude,
         radius_m: latitude !== null && longitude !== null ? destRadiusM() : null,
-        notes: destNotes(),
+        notes: destNotes().trim(),
       });
       closeDestForm();
+      await refetch();
       navigate(`/destinations/${created.id}`);
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create destination.');
+      setError(err instanceof Error ? err.message : 'Failed to create place.');
       return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCreateDest = async (e: SubmitEvent) => {
-    e.preventDefault();
-    await saveNewDest();
-  };
-
   registerUnsavedForm({
-    label: () => 'New Destination',
+    label: () => 'New Place',
     isDirty: () => showDestForm() && destDirty.isDirty(),
     save: saveNewDest,
     discard: closeDestForm,
   });
 
+  const parsedFormCoords = () => parseCoordinatePair(destCoordsText());
+  void parsedFormCoords;
+
   return (
     <section>
       <header class="page-header">
         <div>
-          <h1 class="page-title">Destinations &amp; Spots</h1>
+          <h1 class="page-title">Places</h1>
           <p class="page-subtitle">
-            Browse your places on the map or list, then open any destination to see its map,
-            evergreen notes, spots, and trip history.
+            Flat library of destinations, attractions, campgrounds, restaurants, and tips across all
+            trips.
           </p>
         </div>
         <div class="header-actions">
@@ -224,7 +287,7 @@ export function DestinationsPage() {
               classList={{ active: viewMode() === 'list' }}
               onClick={() => setViewMode('list')}
             >
-              <List size={14} style={{ 'margin-right': '4px' }} />
+              <List size={14} aria-hidden="true" style={{ 'margin-right': '4px' }} />
               List
             </button>
             <button
@@ -233,7 +296,7 @@ export function DestinationsPage() {
               classList={{ active: viewMode() === 'map' }}
               onClick={() => setViewMode('map')}
             >
-              <MapIcon size={14} style={{ 'margin-right': '4px' }} />
+              <MapIcon size={14} aria-hidden="true" style={{ 'margin-right': '4px' }} />
               Map
             </button>
           </div>
@@ -246,9 +309,13 @@ export function DestinationsPage() {
             <RefreshCw size={15} />
             Refresh
           </button>
-          <button type="button" class="btn btn-primary btn-sm" onClick={openCreateDest}>
-            <Plus size={16} />
-            New Destination
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            onClick={() => (showDestForm() ? guardNavigation(closeDestForm) : openCreateDest())}
+          >
+            <Plus size={15} />
+            {showDestForm() ? 'Close' : 'Add Place'}
           </button>
         </div>
       </header>
@@ -261,219 +328,333 @@ export function DestinationsPage() {
         )}
       </Show>
 
-      <Show when={data.error}>
-        <div class="form-error" role="alert" style={{ 'margin-bottom': '16px' }}>
-          Unable to load destinations:{' '}
-          {data.error instanceof Error ? data.error.message : String(data.error)}
-        </div>
-      </Show>
-
       <Show when={showDestForm()}>
         <form
           class="card editor-card"
-          style={{ 'margin-bottom': '16px' }}
-          onSubmit={handleCreateDest}
+          style={{ 'margin-bottom': '18px' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveNewDest();
+          }}
         >
-          <h3 class="card-title">New Destination</h3>
-          <div class="field">
-            <label for="dest-name">Name</label>
-            <input
-              ref={(el) => {
-                destNameInput = el;
-                focusField(el);
-              }}
-              id="dest-name"
-              type="text"
-              required
-              placeholder="e.g. Burt Lake State Park, Islay, Key West"
-              value={destName()}
-              onInput={(e) => setDestName(e.currentTarget.value)}
-            />
+          <h3 class="card-title">New Place</h3>
+          <div class="editor-grid">
+            <div class="field">
+              <label for="new-place-name">Name</label>
+              <input
+                ref={(el) => {
+                  destNameInput = el;
+                  focusField(el);
+                }}
+                id="new-place-name"
+                type="text"
+                required
+                placeholder="e.g. Theater of the Sea, Burt Lake State Park, Edinburgh"
+                value={destName()}
+                onInput={(e) => setDestName(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="new-place-cat">Category</label>
+              <select
+                id="new-place-cat"
+                class="select-input"
+                value={destCategory()}
+                onChange={(e) => setDestCategory(e.currentTarget.value as PlaceCategory)}
+              >
+                <For each={CATEGORIES}>
+                  {(cat) => (
+                    <option value={cat} selected={destCategory() === cat}>
+                      {cat}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </div>
+            <div class="field">
+              <label for="new-place-stance">Stance</label>
+              <select
+                id="new-place-stance"
+                class="select-input"
+                value={destStance()}
+                onChange={(e) => setDestStance(e.currentTarget.value as PlaceStance)}
+              >
+                <option value="recommended" selected={destStance() === 'recommended'}>
+                  Recommended
+                </option>
+                <option value="neutral" selected={destStance() === 'neutral'}>
+                  Neutral
+                </option>
+                <option value="avoid" selected={destStance() === 'avoid'}>
+                  Avoid / Warning
+                </option>
+              </select>
+            </div>
           </div>
+
+          <div class="editor-grid">
+            <div class="field">
+              <label for="new-place-tags">Tags (comma-separated, optional)</label>
+              <input
+                id="new-place-tags"
+                type="text"
+                placeholder="e.g. Florida Keys, Islamorada"
+                value={destTagsText()}
+                onInput={(e) => setDestTagsText(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="new-place-rec">Recommended by (optional)</label>
+              <input
+                id="new-place-rec"
+                type="text"
+                placeholder="e.g. Dave, Our 2024 trip"
+                value={destRecommendedBy()}
+                onInput={(e) => setDestRecommendedBy(e.currentTarget.value)}
+              />
+            </div>
+          </div>
+
+          <div class="editor-grid">
+            <div class="field">
+              <label for="new-place-addr">Address (optional)</label>
+              <input
+                id="new-place-addr"
+                type="text"
+                placeholder="Street address or directions"
+                value={destAddress()}
+                onInput={(e) => setDestAddress(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="new-place-url">Website URL (optional)</label>
+              <input
+                id="new-place-url"
+                type="url"
+                placeholder="https://…"
+                value={destUrl()}
+                onInput={(e) => setDestUrl(e.currentTarget.value)}
+              />
+            </div>
+          </div>
+
           <CoordinatePicker
-            id="dest-coords"
-            label='Destination Coordinates (optional "lat, lng")'
+            id="new-place-coords"
+            label="Coordinates (optional — paste lat, lng or click map)"
             coordsText={destCoordsText()}
             onChangeText={setDestCoordsText}
             enableRadius
             radiusMeters={destRadiusM()}
-            defaultRadiusMeters={DEFAULT_DESTINATION_RADIUS_M}
-            radiusPresets={DESTINATION_RADIUS_PRESETS_M}
-            minRadiusMeters={500}
-            maxRadiusMeters={50_000}
+            defaultRadiusMeters={getDefaultPlaceRadiusMeters(destCategory())}
+            radiusPresets={PLACE_RADIUS_PRESETS_M}
             onChangeRadius={setDestRadiusM}
           />
+
           <div class="field">
-            <label for="dest-notes">Evergreen Notes</label>
+            <label for="new-place-notes">Notes (Markdown)</label>
             <textarea
-              id="dest-notes"
+              id="new-place-notes"
               class="textarea-input"
-              rows={3}
-              placeholder="Best season, favorite campsites, ferry tips…"
+              rows={4}
+              placeholder="Best season, tips, cautions, booking info…"
               value={destNotes()}
               onInput={(e) => setDestNotes(e.currentTarget.value)}
             />
           </div>
+
           <div class="editor-actions">
-            <button type="button" class="btn btn-sm" onClick={() => setShowDestForm(false)}>
+            <button type="button" class="btn btn-sm" onClick={() => guardNavigation(closeDestForm)}>
               Cancel
             </button>
             <button type="submit" class="btn btn-primary btn-sm" disabled={busy()}>
-              {busy() ? 'Creating…' : 'Create Destination'}
+              Save Place
             </button>
           </div>
         </form>
       </Show>
 
-      <Show when={data.loading && !data()}>
-        <div class="card empty-state">Loading destinations…</div>
-      </Show>
+      <div class="card editor-card">
+        <div class="toolbar">
+          <div class="search-wrap">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              class="search-input"
+              placeholder="Search places, tags, or notes…"
+              value={destSearch()}
+              onInput={(e) => setDestSearch(e.currentTarget.value)}
+            />
+          </div>
+          <div class="header-actions">
+            <select
+              class="select-input compact-select"
+              aria-label="Filter by category"
+              value={categoryFilter()}
+              onChange={(e) => setCategoryFilter(e.currentTarget.value as 'all' | PlaceCategory)}
+            >
+              <option value="all" selected={categoryFilter() === 'all'}>
+                All categories
+              </option>
+              <For each={CATEGORIES}>
+                {(cat) => (
+                  <option value={cat} selected={categoryFilter() === cat}>
+                    {cat}
+                  </option>
+                )}
+              </For>
+            </select>
 
-      <Show when={data()}>
-        {(loaded) => (
+            <Show when={allTags().length > 0}>
+              <select
+                class="select-input compact-select"
+                aria-label="Filter by tag"
+                value={tagFilter()}
+                onChange={(e) => setTagFilter(e.currentTarget.value)}
+              >
+                <option value="all" selected={tagFilter() === 'all'}>
+                  All tags
+                </option>
+                <For each={allTags()}>
+                  {(t) => (
+                    <option value={t} selected={tagFilter() === t}>
+                      {t}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </Show>
+
+            <select
+              class="select-input compact-select"
+              aria-label="Filter by stance"
+              value={stanceFilter()}
+              onChange={(e) => setStanceFilter(e.currentTarget.value as 'all' | PlaceStance)}
+            >
+              <option value="all" selected={stanceFilter() === 'all'}>
+                All stances
+              </option>
+              <option value="recommended" selected={stanceFilter() === 'recommended'}>
+                Recommended
+              </option>
+              <option value="neutral" selected={stanceFilter() === 'neutral'}>
+                Neutral
+              </option>
+              <option value="avoid" selected={stanceFilter() === 'avoid'}>
+                Avoid
+              </option>
+            </select>
+
+            <select
+              class="select-input compact-select"
+              aria-label="Sort places"
+              value={sortMode()}
+              onChange={(e) => setSortMode(e.currentTarget.value as DestinationSortMode)}
+            >
+              <option value="name" selected={sortMode() === 'name'}>
+                A–Z
+              </option>
+              <option value="last_visited" selected={sortMode() === 'last_visited'}>
+                Recently visited
+              </option>
+              <option value="first_visited" selected={sortMode() === 'first_visited'}>
+                Earliest visited
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <Show when={data.loading && !data()}>
+          <p class="card-body">Loading places…</p>
+        </Show>
+
+        <Show when={data()}>
           <Show
-            when={loaded().destinations.length > 0}
+            when={viewMode() === 'list'}
             fallback={
-              <div class="card empty-state">
-                No destinations yet. Add your first destination (e.g. Burt Lake State Park or
-                Islay).
+              <div style={{ 'margin-top': '12px' }}>
+                <DestinationsMap
+                  pins={globalPins()}
+                  unpinnedCount={unpinnedDestinationsCount()}
+                  onSelectDestination={(id) => navigate(`/destinations/${id}`)}
+                />
               </div>
             }
           >
             <Show
-              when={viewMode() === 'list'}
+              when={filteredDestinations().length > 0}
               fallback={
-                <DestinationsMap
-                  pins={globalPins()}
-                  unpinnedCount={unpinnedDestinationsCount()}
-                  onSelectDestination={(destId) => navigate(`/destinations/${destId}`)}
-                />
+                <p class="card-body">
+                  No matching places found. Click <strong>Add Place</strong> above to save one.
+                </p>
               }
             >
-              <div class="tab-panel">
-                <div class="toolbar">
-                  <div class="search-wrap">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      type="search"
-                      class="search-input"
-                      placeholder={`Search ${loaded().destinations.length} destinations…`}
-                      value={destSearch()}
-                      onInput={(e) => setDestSearch(e.currentTarget.value)}
-                    />
-                  </div>
-                  <div class="filter-group" role="group" aria-label="Sort destinations">
-                    <button
-                      type="button"
-                      class="chip"
-                      classList={{ active: sortMode() === 'name' }}
-                      onClick={() => setSortMode('name')}
-                    >
-                      A–Z
-                    </button>
-                    <button
-                      type="button"
-                      class="chip"
-                      classList={{ active: sortMode() === 'last_visited' }}
-                      onClick={() => setSortMode('last_visited')}
-                    >
-                      Last Visited
-                    </button>
-                    <button
-                      type="button"
-                      class="chip"
-                      classList={{ active: sortMode() === 'first_visited' }}
-                      onClick={() => setSortMode('first_visited')}
-                    >
-                      First Visited
-                    </button>
-                  </div>
-                </div>
-
-                <Show
-                  when={filteredDestinations().length > 0}
-                  fallback={
-                    <div class="card empty-state">No destinations match your search.</div>
-                  }
-                >
-                  <div class="list-stack">
-                    <For each={filteredDestinations()}>
-                      {(dest) => {
-                        const spotCount = () =>
-                          loaded().spots.filter((s) => s.destination === dest.id).length;
-                        const tripCount = () =>
-                          loaded().trips.filter((t) => t.destinations.includes(dest.id)).length;
-                        const lastVisited = () => lastVisitedByDestId().get(dest.id);
-                        const isFirstMode = () => sortMode() === 'first_visited';
-                        const activeVisitStart = () => {
-                          const lv = lastVisited();
-                          if (!lv?.visited) return null;
-                          return isFirstMode() ? lv.firstStartDate : lv.startDate;
-                        };
-                        const activeVisitEnd = () => {
-                          const lv = lastVisited();
-                          if (!lv?.visited) return null;
-                          return isFirstMode() ? lv.firstEndDate : lv.endDate;
-                        };
-                        const visitRel = () => {
-                          const start = activeVisitStart();
-                          if (!start) return null;
-                          return formatRelativeDate(start, activeVisitEnd());
-                        };
-                        const visitTitle = () => {
-                          const start = activeVisitStart();
-                          const end = activeVisitEnd();
-                          if (!start) return undefined;
-                          return end && end !== start ? `${start} → ${end}` : start;
-                        };
-                        return (
-                          <A
-                            href={`/destinations/${dest.id}`}
-                            class="list-row selectable-row"
-                          >
-                            <div class="list-row-main">
-                              <div class="list-row-title-line">
-                                <MapPin size={15} class="kind-icon" aria-hidden="true" />
-                                <span class="list-row-title">{dest.name}</span>
-                                <Show
-                                  when={lastVisited()?.visited}
-                                  fallback={<span class="pill pill-timeago">Not visited</span>}
-                                >
-                                  <span
-                                    class="pill pill-timeago"
-                                    title={visitTitle()}
-                                  >
-                                    {visitRel()
-                                      ? `${isFirstMode() ? 'First' : 'Last'} visited: ${visitRel()}`
-                                      : 'Visited'}
-                                  </span>
-                                </Show>
-                                <Show when={dest.latitude !== null}>
-                                  <span class="pill">Pinned</span>
-                                </Show>
-                              </div>
-                              <div class="list-row-sub">
-                                {spotCount()} spot{spotCount() === 1 ? '' : 's'} · {tripCount()}{' '}
-                                trip{tripCount() === 1 ? '' : 's'}
-                                {dest.notes.trim() ? ` · ${stripMarkdown(dest.notes).slice(0, 90)}` : ''}
-                              </div>
-                            </div>
-                            <ChevronRight
-                              size={16}
-                              style={{ color: 'var(--text-muted)', 'flex-shrink': 0 }}
-                              aria-hidden="true"
-                            />
-                          </A>
-                        );
-                      }}
-                    </For>
-                  </div>
-                </Show>
+              <div class="list-stack" style={{ 'margin-top': '8px' }}>
+                <For each={filteredDestinations()}>
+                  {(dest) => {
+                    const last = () => lastVisitedByDestId().get(dest.id);
+                    const rel = () =>
+                      last()?.visited
+                        ? formatRelativeDate(last()?.startDate, last()?.endDate)
+                        : null;
+                    const vCount = () => visitCountByDestId().get(dest.id) ?? 0;
+                    const snippet = () => stripMarkdown(dest.notes).slice(0, 140);
+                    return (
+                      <A
+                        href={`/destinations/${dest.id}`}
+                        class="list-row list-row-link"
+                        classList={{ 'spot-avoid': dest.stance === 'avoid' }}
+                      >
+                        <div class="list-row-main">
+                          <div class="list-row-title-line">
+                            <Show when={dest.stance === 'avoid'}>
+                              <AlertTriangle
+                                size={15}
+                                style={{ color: 'var(--danger)' }}
+                                aria-hidden="true"
+                              />
+                            </Show>
+                            <span class="list-row-title">{dest.name}</span>
+                            <span class="pill">{dest.category}</span>
+                            <For each={(dest.tags ?? []).slice(0, 3)}>
+                              {(t) => <span class="pill">{t}</span>}
+                            </For>
+                            <Show when={dest.latitude !== null && dest.longitude !== null}>
+                              <span class="pill" title="Mapped coordinates">
+                                <MapPin size={11} aria-hidden="true" />
+                              </span>
+                            </Show>
+                            <Show when={dest.estimated_cost && dest.estimated_cost > 0}>
+                              <span class="pill">
+                                ~
+                                {formatCurrency(
+                                  dest.estimated_cost!,
+                                  dest.estimated_cost_currency || 'USD',
+                                )}
+                              </span>
+                            </Show>
+                            <Show when={vCount() > 0}>
+                              <span class="pill pill-accent">
+                                {vCount()} visit{vCount() === 1 ? '' : 's'}
+                              </span>
+                            </Show>
+                            <Show when={rel()}>
+                              {(r) => <span class="pill pill-warm">Last: {r()}</span>}
+                            </Show>
+                          </div>
+                          <Show when={snippet()}>
+                            <div class="list-row-sub">{snippet()}</div>
+                          </Show>
+                        </div>
+                        <ChevronRight size={16} class="row-chevron" aria-hidden="true" />
+                      </A>
+                    );
+                  }}
+                </For>
               </div>
             </Show>
           </Show>
-        )}
-      </Show>
+        </Show>
+      </div>
     </section>
   );
 }

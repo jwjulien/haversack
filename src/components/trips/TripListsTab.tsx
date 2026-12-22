@@ -5,9 +5,9 @@ import { PunchListTab } from '@/components/trips/PunchListTab';
 import { RegenerateTab } from '@/components/trips/RegenerateTab';
 import type {
   BookingReminderSuggestion,
+  Destination,
   GenerationCatalog,
   Lodging,
-  Spot,
   Transit,
   TripClimateCache,
   TripEntry,
@@ -29,7 +29,7 @@ export interface TripListsTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   visits: Visit[];
-  spots: Spot[];
+  destinations: Destination[];
   members: HouseholdUser[];
   usersById: Map<string, HouseholdUser>;
   isOnline?: boolean;
@@ -140,7 +140,7 @@ export function TripListsTab(props: TripListsTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             visits={props.visits}
-            spots={props.spots}
+            destinations={props.destinations}
             canEdit={props.canEdit}
             members={props.members}
             usersById={props.usersById}
@@ -163,7 +163,7 @@ export function TripListsTab(props: TripListsTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             visits={props.visits}
-            spots={props.spots}
+            destinations={props.destinations}
             climate={props.climate}
             climateHasCoords={props.climateHasCoords}
             climateLoading={props.climateLoading}

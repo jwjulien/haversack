@@ -3,7 +3,7 @@ import type { TripClimateCache } from './climate';
 import type { TripDocument } from './documents';
 import type { EmergencyFacility, EmergencyProfile } from './emergency';
 import type { Lodging, Transit } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import type { Destination, Visit } from './places';
 import type { VisitVote } from './voting';
 import type { JournalEntry, TripPhoto } from './timeline';
 import type { AnswersMap, TripEntry, TripStatus } from './types';
@@ -13,7 +13,6 @@ export interface OfflineTripSnapshot {
   name: string;
   start: string | null;
   end: string | null;
-  destinations: string[];
   members: string[];
   answers: AnswersMap;
   setup: string | null;
@@ -53,7 +52,6 @@ export interface OfflineTripPack {
   budgetCategories: BudgetCategory[];
   expenses: Expense[];
   destinations: Destination[];
-  spots: Spot[];
   users: OfflineHouseholdUser[];
 }
 
@@ -336,7 +334,7 @@ export function computeTripTilePlan(
  */
 export function collectTripGeoPoints(params: {
   destinations: Destination[];
-  spots: Spot[];
+  visits?: Visit[];
   lodgings: Lodging[];
   transits: Transit[];
 }): GeoPoint[] {
@@ -354,7 +352,7 @@ export function collectTripGeoPoints(params: {
   };
 
   for (const d of params.destinations) pushIfValid(d.latitude, d.longitude);
-  for (const s of params.spots) pushIfValid(s.latitude, s.longitude);
+  for (const v of params.visits ?? []) pushIfValid(v.latitude, v.longitude);
   for (const l of params.lodgings) pushIfValid(l.latitude, l.longitude);
   for (const t of params.transits) {
     pushIfValid(t.origin_lat, t.origin_lng);

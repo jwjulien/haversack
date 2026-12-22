@@ -66,7 +66,7 @@ export function PhotoMap(props: PhotoMapProps) {
 
       const destLinkHtml = loc.destinationId
         ? `<button type="button" class="hs-popup-link" data-nav-href="${escapeHtml(
-            loc.spotId ? `/destinations/${loc.destinationId}?spot=${loc.spotId}` : `/destinations/${loc.destinationId}`,
+            `/destinations/${loc.destinationId}`,
           )}">Open Place →</button>`
         : '';
 

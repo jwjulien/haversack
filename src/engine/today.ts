@@ -9,7 +9,7 @@ import {
   type ResolvedLodgingCoords,
   type Transit,
 } from './logistics';
-import type { Destination, Spot, Visit } from './places';
+import { resolveVisitCoordinates, type Destination, type Visit } from './places';
 import type { JournalEntry, TripPhoto } from './timeline';
 import type { TripEntry, TripStatus } from './types';
 
@@ -23,7 +23,6 @@ export interface ActiveTripCandidate {
 
 export interface TodayVisitItem {
   visit: Visit;
-  spot: Spot | null;
   destination: Destination | null;
   documents: TripDocument[];
   mapsUrl: string | null;
@@ -163,14 +162,12 @@ export interface BuildTodaySnapshotInput {
     id: string;
     start: string | null;
     end: string | null;
-    destinations: string[];
   };
   targetDate: string;
   todayIso?: string;
   lodgings: readonly Lodging[];
   transits: readonly Transit[];
   visits: readonly Visit[];
-  spots: readonly Spot[];
   destinations: readonly Destination[];
   documents: readonly TripDocument[];
   entries: readonly TripEntry[];
@@ -185,7 +182,6 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
   const { trip, targetDate } = input;
   const todayIso = input.todayIso ?? getLocalTodayIso();
 
-  const spotsById = new Map<string, Spot>(input.spots.map((s) => [s.id, s]));
   const destsById = new Map<string, Destination>(input.destinations.map((d) => [d.id, d]));
 
   const startTs = parseIsoDateUtc(trip.start);
@@ -218,7 +214,6 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
   if (primaryBase) {
     const resolved: ResolvedLodgingCoords | null = resolveLodgingCoordinates(
       primaryBase,
-      spotsById,
       destsById,
     );
     if (resolved) {
@@ -230,13 +225,15 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
     }
   }
   if (!primaryBaseCoords) {
-    for (const destId of trip.destinations) {
-      const dest = destsById.get(destId);
-      if (dest && dest.latitude !== null && dest.longitude !== null) {
+    for (const v of input.visits) {
+      if (v.status === 'skipped') continue;
+      const dest = destsById.get(v.destination);
+      const resolved = resolveVisitCoordinates(v, dest);
+      if (resolved) {
         primaryBaseCoords = {
-          latitude: dest.latitude,
-          longitude: dest.longitude,
-          label: dest.name,
+          latitude: resolved.latitude,
+          longitude: resolved.longitude,
+          label: dest?.name ?? 'Stop',
         };
         break;
       }
@@ -275,19 +272,18 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
   }
 
   const hydrateVisit = (visit: Visit): TodayVisitItem => {
-    const spot = spotsById.get(visit.spot) ?? null;
-    const destination = spot ? (destsById.get(spot.destination) ?? null) : null;
+    const destination = destsById.get(visit.destination) ?? null;
+    const coords = resolveVisitCoordinates(visit, destination);
     return {
       visit,
-      spot,
       destination,
       documents: docsByVisit.get(visit.id) ?? [],
-      mapsUrl: spot
+      mapsUrl: destination
         ? buildExternalMapsUrl({
-            latitude: spot.latitude,
-            longitude: spot.longitude,
-            address: spot.address,
-            name: destination ? `${spot.name}, ${destination.name}` : spot.name,
+            latitude: coords?.latitude ?? destination.latitude,
+            longitude: coords?.longitude ?? destination.longitude,
+            address: destination.address,
+            name: destination.name,
           })
         : null,
     };
@@ -300,8 +296,8 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
       const tb = b.time?.trim() || '99:99';
       if (ta !== tb) return ta.localeCompare(tb);
       if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-      const na = spotsById.get(a.spot)?.name ?? '';
-      const nb = spotsById.get(b.spot)?.name ?? '';
+      const na = destsById.get(a.destination)?.name ?? '';
+      const nb = destsById.get(b.destination)?.name ?? '';
       return na.localeCompare(nb);
     })
     .map(hydrateVisit);
@@ -309,8 +305,8 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
   const unscheduledPlannedVisits = input.visits
     .filter((v) => !v.date && v.status === 'planned')
     .sort((a, b) => {
-      const na = spotsById.get(a.spot)?.name ?? '';
-      const nb = spotsById.get(b.spot)?.name ?? '';
+      const na = destsById.get(a.destination)?.name ?? '';
+      const nb = destsById.get(b.destination)?.name ?? '';
       return na.localeCompare(nb);
     })
     .map(hydrateVisit);
@@ -351,7 +347,7 @@ export function buildTodaySnapshot(input: BuildTodaySnapshotInput): TodaySnapsho
       confirmations.push({
         id: `visit:${item.visit.id}`,
         sourceKind: 'visit',
-        title: item.spot?.name ?? 'Scheduled Stop',
+        title: item.destination?.name ?? 'Scheduled Stop',
         code: firstCode,
         documents: item.documents,
       });

@@ -16,7 +16,7 @@ import {
 function makeVisit(overrides: Partial<Visit> & { id: string }): Visit {
   return {
     trip: 'trip_1',
-    spot: `spot_${overrides.id}`,
+    destination: `dest_${overrides.id}`,
     status: 'planned',
     date: null,
     time: null,

@@ -1,5 +1,5 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
-import type { Destination, Spot } from './places';
+import type { Destination } from './places';
 
 export type LodgingKind =
   | 'hotel'
@@ -15,7 +15,6 @@ export type LodgingStatus = 'planned' | 'booked' | 'stayed' | 'cancelled';
 export interface Lodging {
   id: string;
   trip: string;
-  spot: string | null;
   destination: string | null;
   name: string;
   kind: LodgingKind;
@@ -123,7 +122,7 @@ export interface TripLogisticsCoverage {
 export interface ResolvedLodgingCoords {
   latitude: number;
   longitude: number;
-  source: 'lodging' | 'spot' | 'destination';
+  source: 'lodging' | 'destination';
 }
 
 export interface ResolvedTransitEndpoints {
@@ -177,7 +176,6 @@ export function sortTransits(transits: Transit[]): Transit[] {
 
 export function resolveLodgingCoordinates(
   lodging: Lodging,
-  spotsById: Map<string, Spot>,
   destinationsById: Map<string, Destination>,
 ): ResolvedLodgingCoords | null {
   if (lodging.latitude !== null && lodging.longitude !== null) {
@@ -187,16 +185,7 @@ export function resolveLodgingCoordinates(
       source: 'lodging',
     };
   }
-  const spot = lodging.spot ? spotsById.get(lodging.spot) : undefined;
-  if (spot && spot.latitude !== null && spot.longitude !== null) {
-    return {
-      latitude: spot.latitude,
-      longitude: spot.longitude,
-      source: 'spot',
-    };
-  }
-  const destId = lodging.destination ?? spot?.destination ?? null;
-  const dest = destId ? destinationsById.get(destId) : undefined;
+  const dest = lodging.destination ? destinationsById.get(lodging.destination) : undefined;
   if (dest && dest.latitude !== null && dest.longitude !== null) {
     return {
       latitude: dest.latitude,
@@ -210,7 +199,6 @@ export function resolveLodgingCoordinates(
 export function resolveTransitEndpoints(
   transit: Transit,
   lodgingsById: Map<string, Lodging>,
-  spotsById: Map<string, Spot>,
   destinationsById: Map<string, Destination>,
 ): ResolvedTransitEndpoints {
   let origin: ResolvedTransitEndpoints['origin'] = null;
@@ -223,7 +211,7 @@ export function resolveTransitEndpoints(
   } else if (transit.from_lodging) {
     const fromL = lodgingsById.get(transit.from_lodging);
     if (fromL) {
-      const coords = resolveLodgingCoordinates(fromL, spotsById, destinationsById);
+      const coords = resolveLodgingCoordinates(fromL, destinationsById);
       if (coords) {
         origin = {
           name: transit.origin_name || fromL.name,
@@ -244,7 +232,7 @@ export function resolveTransitEndpoints(
   } else if (transit.to_lodging) {
     const toL = lodgingsById.get(transit.to_lodging);
     if (toL) {
-      const coords = resolveLodgingCoordinates(toL, spotsById, destinationsById);
+      const coords = resolveLodgingCoordinates(toL, destinationsById);
       if (coords) {
         destination = {
           name: transit.destination_name || toL.name,
@@ -340,8 +328,13 @@ export function computeTripLogisticsCoverage(
     const from = activeLodgings[i];
     const to = activeLodgings[i + 1];
     if (from.id === to.id) continue;
-    // Same property back-to-back check (same spot or exact same name)
-    if (from.spot && to.spot && from.spot === to.spot && from.check_out === to.check_in) {
+    // Same property back-to-back check (same destination or exact same name)
+    if (
+      from.destination &&
+      to.destination &&
+      from.destination === to.destination &&
+      from.check_out === to.check_in
+    ) {
       continue;
     }
 
@@ -420,17 +413,17 @@ export function computeTripLogisticsCoverage(
 }
 
 /**
- * Resolves effective attributes for a Lodging by merging its linked Spot's attributes
+ * Resolves effective attributes for a Lodging by merging its linked Place's attributes
  * (if any) with stay-specific Lodging attributes. Stay-level keys override inherited
- * Spot keys case-insensitively.
+ * Place keys case-insensitively.
  */
 export function resolveLodgingAttributes(
   lodging: Pick<Lodging, 'attributes'>,
-  spot?: Pick<Spot, 'attributes'> | null,
+  place?: Pick<Destination, 'attributes'> | null,
 ): Record<string, string> {
   const merged = new Map<string, { key: string; value: string }>();
 
-  for (const [rawKey, rawVal] of Object.entries(spot?.attributes ?? {})) {
+  for (const [rawKey, rawVal] of Object.entries(place?.attributes ?? {})) {
     const key = rawKey.trim();
     const value = String(rawVal ?? '').trim();
     if (!key || !value) continue;
@@ -464,14 +457,14 @@ export function resolveLodgingAttributes(
  */
 export function suggestLodgingAttributeKeys(
   lodgings: Array<Pick<Lodging, 'kind' | 'attributes'>>,
-  spots: Array<Pick<Spot, 'category' | 'attributes'>>,
+  destinations: Array<Pick<Destination, 'category' | 'attributes'>>,
   kind?: LodgingKind,
 ): string[] {
   const buckets = [
     new Map<string, number>(), // same lodging kind
     new Map<string, number>(), // other lodging kinds
-    new Map<string, number>(), // lodging-category spots
-    new Map<string, number>(), // other spots
+    new Map<string, number>(), // lodging-category places
+    new Map<string, number>(), // other places
   ];
 
   const bump = (bucketIdx: number, attrs?: Record<string, string>) => {
@@ -486,8 +479,8 @@ export function suggestLodgingAttributeKeys(
   for (const l of lodgings) {
     bump(kind && l.kind === kind ? 0 : 1, l.attributes);
   }
-  for (const s of spots) {
-    bump(s.category === 'lodging' ? 2 : 3, s.attributes);
+  for (const d of destinations) {
+    bump(d.category === 'lodging' ? 2 : 3, d.attributes);
   }
 
   const seenLower = new Set<string>();
@@ -513,7 +506,7 @@ export function suggestLodgingAttributeKeys(
 export function suggestAttributeValues(
   key: string,
   lodgings: Array<Pick<Lodging, 'attributes'>>,
-  spots: Array<Pick<Spot, 'attributes'>>,
+  destinations: Array<Pick<Destination, 'attributes'>>,
 ): string[] {
   const normKey = key.trim().toLowerCase();
   if (!normKey) return [];
@@ -536,7 +529,7 @@ export function suggestAttributeValues(
   };
 
   for (const l of lodgings) collect(l.attributes);
-  for (const s of spots) collect(s.attributes);
+  for (const d of destinations) collect(d.attributes);
 
   return Array.from(counts.values())
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))

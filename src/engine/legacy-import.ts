@@ -1,5 +1,5 @@
 import { addDaysIso, parseIsoDateUtc } from './derived';
-import { validateCoordinates, type SpotCategory } from './places';
+import { validateCoordinates, type PlaceCategory } from './places';
 
 export interface LegacyPlaceRow {
   id: string;
@@ -67,16 +67,8 @@ export interface LegacyImportOptions {
 export interface PlannedDestination {
   key: string;
   name: string;
-  latitude: number | null;
-  longitude: number | null;
-  notes: string;
-}
-
-export interface PlannedSpot {
-  key: string;
-  destinationKey: string;
-  name: string;
-  category: SpotCategory;
+  category: PlaceCategory;
+  tags: string[];
   latitude: number | null;
   longitude: number | null;
   attributes: Record<string, string>;
@@ -100,11 +92,13 @@ export interface PlannedTrip {
 export interface PlannedVisit {
   key: string;
   tripKey: string;
-  spotKey: string;
+  destinationKey: string;
   date: string | null;
   end_date: string | null;
   time: string | null;
   sort_order: number;
+  latitude: number | null;
+  longitude: number | null;
   notes: string;
 }
 
@@ -118,7 +112,6 @@ export interface PlannedPhoto {
 
 export interface LegacyImportPlan {
   destinations: PlannedDestination[];
-  spots: PlannedSpot[];
   trips: PlannedTrip[];
   visits: PlannedVisit[];
   photos: PlannedPhoto[];
@@ -324,11 +317,12 @@ interface PreparedVisit {
   legacyId: string;
   visitKey: string;
   destKey: string;
-  spotKey: string;
   date: string | null;
   end_date: string | null;
   nights: number;
   time: string | null;
+  latitude: number | null;
+  longitude: number | null;
   notes: string;
   explicitTripKey: string | null;
 }
@@ -345,9 +339,11 @@ export function buildLegacyImportPlan(
   const gapDays = Math.max(0, Math.trunc(options.clusterGapDays ?? 1));
 
   const destinationsByKey = new Map<string, PlannedDestination>();
-  const spotsByKey = new Map<string, PlannedSpot>();
-  const placeIdToSpotKey = new Map<string, string>();
   const placeIdToDestKey = new Map<string, string>();
+  const placeIdToSiteMeta = new Map<
+    string,
+    { siteLabel: string; latitude: number | null; longitude: number | null; notes: string }
+  >();
 
   let skippedMigratedPlaces = 0;
   let skippedMigratedActivities = 0;
@@ -364,14 +360,22 @@ export function buildLegacyImportPlan(
     name: string,
     coords: { latitude: number | null; longitude: number | null },
     notes: string,
+    extra?: {
+      category?: PlaceCategory;
+      tags?: string[];
+      attributes?: Record<string, string>;
+    },
   ): PlannedDestination => {
     const existing = destinationsByKey.get(key);
     if (existing) return existing;
     const dest: PlannedDestination = {
       key,
       name,
+      category: extra?.category ?? 'other',
+      tags: extra?.tags ?? [],
       latitude: coords.latitude,
       longitude: coords.longitude,
+      attributes: extra?.attributes ?? {},
       notes,
     };
     destinationsByKey.set(key, dest);
@@ -400,22 +404,17 @@ export function buildLegacyImportPlan(
         'Au Sable Camping',
         rootCoords,
         auSableRoot?.description?.trim() ?? '',
+        { category: 'lodging' },
       );
 
       const siteLabel = `Site ${auSableMatch[1].trim()}`;
-      const spotKey = `spot:place:${place.id}`;
-      spotsByKey.set(spotKey, {
-        key: spotKey,
-        destinationKey: auSableDestKey,
-        name: siteLabel,
-        category: 'lodging',
+      placeIdToDestKey.set(String(place.id), auSableDestKey);
+      placeIdToSiteMeta.set(String(place.id), {
+        siteLabel,
         latitude: coords.latitude,
         longitude: coords.longitude,
-        attributes: { Site: auSableMatch[1].trim(), ...attributes },
         notes: cleanedNotes,
       });
-      placeIdToDestKey.set(String(place.id), auSableDestKey);
-      placeIdToSpotKey.set(String(place.id), spotKey);
       continue;
     }
 
@@ -423,22 +422,12 @@ export function buildLegacyImportPlan(
       options.groupAuSableSites && title.toLowerCase() === 'au sable camping';
     const destKey = isAuSableRoot ? auSableDestKey : `dest:place:${place.id}`;
 
-    ensureDestination(destKey, title, coords, cleanedNotes);
-
-    const spotKey = `spot:place:${place.id}`;
-    spotsByKey.set(spotKey, {
-      key: spotKey,
-      destinationKey: destKey,
-      name: title,
-      category: Object.keys(attributes).length > 0 ? 'lodging' : 'other',
-      latitude: null, // Inherits parent Destination coordinates
-      longitude: null,
+    ensureDestination(destKey, title, coords, cleanedNotes, {
+      category: Object.keys(attributes).length > 0 || isAuSableRoot ? 'lodging' : 'other',
       attributes,
-      notes: '',
     });
 
     placeIdToDestKey.set(String(place.id), destKey);
-    placeIdToSpotKey.set(String(place.id), spotKey);
   }
 
   // Initialize explicit legacy trips
@@ -467,32 +456,23 @@ export function buildLegacyImportPlan(
   for (const visit of dataset.visits) {
     const placeId = String(visit.idPlace ?? '');
     const destKey = placeIdToDestKey.get(placeId);
-    const spotKey = placeIdToSpotKey.get(placeId);
-    if (!destKey || !spotKey) continue;
+    if (!destKey) continue;
 
     const dateIso = normalizeIsoDate(visit.date);
     const endDateIso = computeEndDate(dateIso, visit.length);
     const { attributes, cleanedNotes } = extractAttributesFromNotes(visit.notes);
+    const visitCoords = parseCoordPair(visit.latitude, visit.longitude);
+    const siteMeta = placeIdToSiteMeta.get(placeId);
 
-    // If visit notes contain a Site: header on Au Sable Camping root, merge attributes into a site Spot
-    let resolvedSpotKey = spotKey;
-    if (options.groupAuSableSites && destKey === auSableDestKey && attributes.Site) {
-      const siteSpotKey = `spot:ausable_site:${attributes.Site.toLowerCase()}`;
-      if (!spotsByKey.has(siteSpotKey)) {
-        const visitCoords = parseCoordPair(visit.latitude, visit.longitude);
-        spotsByKey.set(siteSpotKey, {
-          key: siteSpotKey,
-          destinationKey: auSableDestKey,
-          name: `Site ${attributes.Site}`,
-          category: 'lodging',
-          latitude: visitCoords.latitude,
-          longitude: visitCoords.longitude,
-          attributes,
-          notes: '',
-        });
-      }
-      resolvedSpotKey = siteSpotKey;
+    // Combine site label / extracted site info into visit notes when grouping Au Sable sites
+    const noteParts: string[] = [];
+    if (siteMeta?.siteLabel) {
+      noteParts.push(siteMeta.siteLabel);
+    } else if (options.groupAuSableSites && destKey === auSableDestKey && attributes.Site) {
+      noteParts.push(`Site ${attributes.Site}`);
     }
+    if (cleanedNotes) noteParts.push(cleanedNotes);
+    else if (siteMeta?.notes) noteParts.push(siteMeta.notes);
 
     const explicitTripKey =
       visit.idTrip && tripsById.has(String(visit.idTrip))
@@ -504,12 +484,13 @@ export function buildLegacyImportPlan(
       legacyId: String(visit.id),
       visitKey: `visit:legacy:${visit.id}`,
       destKey,
-      spotKey: resolvedSpotKey,
       date: dateIso,
       end_date: endDateIso,
       nights: parseNights(visit.length),
       time: visit.time ? String(visit.time).trim() : null,
-      notes: cleanedNotes,
+      latitude: visitCoords.latitude ?? siteMeta?.latitude ?? null,
+      longitude: visitCoords.longitude ?? siteMeta?.longitude ?? null,
+      notes: noteParts.join('\n\n'),
       explicitTripKey,
     });
   }
@@ -535,10 +516,12 @@ export function buildLegacyImportPlan(
     rawPlannedVisits.push({
       key: v.visitKey,
       tripKey: trip.key,
-      spotKey: v.spotKey,
+      destinationKey: v.destKey,
       date: v.date,
       end_date: v.end_date,
       time: v.time,
+      latitude: v.latitude,
+      longitude: v.longitude,
       notes: v.notes,
       isActivity: false,
       seq: v.seq,
@@ -706,7 +689,7 @@ export function buildLegacyImportPlan(
     }
   }
 
-  // Pass 4: Map legacy activities -> activity Spots + Visits on the parent Trip
+  // Pass 4: Map legacy activities -> flat activity Places + Visits on the parent Trip
   const activityIdToContext = new Map<string, { tripKey: string; visitKey: string }>();
   let activitySeq = 0;
 
@@ -721,13 +704,14 @@ export function buildLegacyImportPlan(
     const ctx = visitIdToContext.get(String(act.idVisit));
     if (!ctx) continue;
 
-    const spotKey = `spot:activity:${ctx.destKey}:${title.toLowerCase()}`;
-    if (!spotsByKey.has(spotKey)) {
-      spotsByKey.set(spotKey, {
-        key: spotKey,
-        destinationKey: ctx.destKey,
+    const parentDest = destinationsByKey.get(ctx.destKey);
+    const actDestKey = `dest:activity:${ctx.destKey}:${title.toLowerCase()}`;
+    if (!destinationsByKey.has(actDestKey)) {
+      destinationsByKey.set(actDestKey, {
+        key: actDestKey,
         name: title,
         category: 'activity',
+        tags: parentDest ? [parentDest.name] : [],
         latitude: null,
         longitude: null,
         attributes: {},
@@ -739,10 +723,12 @@ export function buildLegacyImportPlan(
     rawPlannedVisits.push({
       key: visitKey,
       tripKey: ctx.tripKey,
-      spotKey,
+      destinationKey: actDestKey,
       date: normalizeIsoDate(act.date) ?? ctx.date,
       end_date: null,
       time: null,
+      latitude: null,
+      longitude: null,
       notes: (act.description ?? '').replace(/\r\n/g, '\n').trim(),
       isActivity: true,
       seq: activitySeq++,
@@ -785,11 +771,13 @@ export function buildLegacyImportPlan(
       plannedVisits.push({
         key: rv.key,
         tripKey: rv.tripKey,
-        spotKey: rv.spotKey,
+        destinationKey: rv.destinationKey,
         date: rv.date,
         end_date: rv.end_date,
         time: rv.time,
         sort_order: idx + 1,
+        latitude: rv.latitude,
+        longitude: rv.longitude,
         notes: rv.notes,
       });
     });
@@ -825,7 +813,6 @@ export function buildLegacyImportPlan(
 
   return {
     destinations: Array.from(destinationsByKey.values()),
-    spots: Array.from(spotsByKey.values()),
     trips: Array.from(plannedTripsByKey.values()),
     visits: plannedVisits,
     photos: plannedPhotos,

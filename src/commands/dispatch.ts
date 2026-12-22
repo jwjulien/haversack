@@ -8,7 +8,6 @@ import type {
   Question,
   Rule,
   Setup,
-  Spot,
   Transit,
   TripDocument,
 } from '@/engine';
@@ -30,7 +29,6 @@ import type {
   RuleUpdatePayload,
   SetupCreatePayload,
   SetupUpdatePayload,
-  SpotCreatePayload,
   TransitCreateCommandPayload,
   TransitUpdateCommandPayload,
   TripCreatePayload,
@@ -67,8 +65,6 @@ export interface CatalogGateway {
 
   createDestination?(payload: DestinationCreatePayload): Promise<Destination>;
   deleteDestination?(id: string): Promise<void>;
-  createSpot?(payload: SpotCreatePayload): Promise<Spot>;
-  deleteSpot?(id: string): Promise<void>;
   createTrip?(
     payload: TripCreatePayload,
     snapshot: CatalogSnapshot,
@@ -171,12 +167,6 @@ export async function dispatchCatalogCommand(
         throw new Error('CatalogGateway does not support destination.create.');
       }
       return gateway.createDestination(command.payload);
-
-    case 'spot.create':
-      if (!gateway.createSpot) {
-        throw new Error('CatalogGateway does not support spot.create.');
-      }
-      return gateway.createSpot(command.payload);
 
     case 'trip.create':
       if (!gateway.createTrip) {

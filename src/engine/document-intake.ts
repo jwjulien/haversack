@@ -12,7 +12,7 @@ import { DEFAULT_HOME_CURRENCY } from './budget';
 import { parseIsoDateUtc } from './derived';
 import { DOCUMENT_CATEGORIES, type TripDocument, type TripDocumentCategory } from './documents';
 import type { Lodging, LodgingKind, Transit, TransitMode } from './logistics';
-import type { Destination, Spot } from './places';
+import type { Destination } from './places';
 
 export type IntakeDocumentTypeHint =
   | 'auto'
@@ -371,7 +371,7 @@ export interface TripMatchCandidate {
   name: string;
   start: string | null;
   end: string | null;
-  destinations: string[];
+  destinations?: string[];
   status: string;
 }
 
@@ -464,7 +464,7 @@ export function rankTripsForExtraction(
     }
 
     const tripNameTokens = normalizeTextTokens(
-      [trip.name, ...trip.destinations.map((id) => destById.get(id) ?? '')].join(' '),
+      [trip.name, ...(trip.destinations ?? []).map((id) => destById.get(id) ?? '')].join(' '),
     );
     let tokenHits = 0;
     for (const tok of tripNameTokens) {
@@ -511,21 +511,14 @@ function namesSimilar(a: string, b: string): boolean {
 }
 
 /**
- * Attempts to match an extracted Lodging name to an existing saved Spot,
- * preferring spots within the Trip's destinations.
+ * Attempts to match an extracted Lodging name to an existing saved Place (Destination).
  */
-export function matchSpotForLodging(
+export function matchDestinationForLodging(
   lodgingName: string,
-  spots: Spot[],
-  tripDestinationIds: string[] = [],
-): Spot | null {
-  const destSet = new Set(tripDestinationIds);
-  const inTripSpots = spots.filter((s) => destSet.has(s.destination));
-  for (const spot of inTripSpots) {
-    if (namesSimilar(lodgingName, spot.name)) return spot;
-  }
-  for (const spot of spots) {
-    if (namesSimilar(lodgingName, spot.name)) return spot;
+  destinations: Destination[],
+): Destination | null {
+  for (const dest of destinations) {
+    if (namesSimilar(lodgingName, dest.name)) return dest;
   }
   return null;
 }
@@ -675,8 +668,7 @@ export interface ReconcileIntakeInput {
   existingLodgings: Lodging[];
   existingTransits: Transit[];
   existingDocuments?: TripDocument[];
-  spots?: Spot[];
-  tripDestinationIds?: string[];
+  destinations?: Destination[];
   /** Existing uploaded TripDocument ID to link on Apply (optional during preview before upload). */
   documentId?: string | null;
   /** Optional SHA-256 hash of the uploaded file for duplicate-file detection. */
@@ -708,8 +700,7 @@ export function reconcileDocumentIntake(input: ReconcileIntakeInput): ReconcileI
     existingLodgings,
     existingTransits,
     existingDocuments = [],
-    spots = [],
-    tripDestinationIds = [],
+    destinations = [],
     documentId = null,
     fileHash = null,
   } = input;
@@ -769,11 +760,11 @@ export function reconcileDocumentIntake(input: ReconcileIntakeInput): ReconcileI
         patch.currency = ext.currency;
       }
 
-      if (!matched.spot) {
-        const spot = matchSpotForLodging(ext.name, spots, tripDestinationIds);
-        if (spot) {
-          patch.spot = spot.id;
-          before.spot = null;
+      if (!matched.destination) {
+        const dest = matchDestinationForLodging(ext.name, destinations);
+        if (dest) {
+          patch.destination = dest.id;
+          before.destination = null;
         }
       }
 
@@ -809,12 +800,11 @@ export function reconcileDocumentIntake(input: ReconcileIntakeInput): ReconcileI
       const tempId = `$lodging_${tempLodgingIdx++}`;
       linkedLodgingRefs.push(tempId);
       createdCount++;
-      const matchedSpot = matchSpotForLodging(ext.name, spots, tripDestinationIds);
+      const matchedDest = matchDestinationForLodging(ext.name, destinations);
       const payload: LodgingCreateCommandPayload = {
         tempId,
         trip: tripId,
-        spot: matchedSpot?.id ?? null,
-        destination: matchedSpot?.destination ?? null,
+        destination: matchedDest?.id ?? null,
         name: ext.name,
         kind: ext.kind,
         status: 'booked',
