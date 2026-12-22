@@ -115,5 +115,19 @@ describe('isTripActiveNow', () => {
     expect(
       isTripActiveNow({ status: 'done', start: '2026-07-24', end: '2026-08-02' }, '2026-08-10'),
     ).toBe(false);
+    // Ended trips fall off automatically the day after end even if still marked active
+    expect(
+      isTripActiveNow({ status: 'active', start: '2026-12-15', end: '2026-12-19' }, '2026-12-19'),
+    ).toBe(true);
+    expect(
+      isTripActiveNow({ status: 'active', start: '2026-12-15', end: '2026-12-19' }, '2026-12-20'),
+    ).toBe(false);
+    // Explicitly done or idea trips never surface even during their date range
+    expect(
+      isTripActiveNow({ status: 'done', start: '2026-12-15', end: '2026-12-19' }, '2026-12-17'),
+    ).toBe(false);
+    expect(
+      isTripActiveNow({ status: 'idea', start: '2026-12-15', end: '2026-12-19' }, '2026-12-17'),
+    ).toBe(false);
   });
 });

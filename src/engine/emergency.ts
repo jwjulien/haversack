@@ -173,15 +173,17 @@ export function formatDistanceKm(km: number | null | undefined): string | null {
 }
 
 /**
- * Determines whether a Trip is currently active (explicit `status === 'active'`
- * or today's local ISO date falls within `[start, end]`).
+ * Determines whether a Trip is currently active today:
+ * - Excludes `done` and `idea` trips.
+ * - For dated trips, requires today's local ISO date to fall within `[start, end]`
+ *   so ended trips fall off automatically the day after `end` even if still marked `active`.
+ * - Undated trips with `status === 'active'` remain active until marked `done`.
  */
 export function isTripActiveNow(
   trip: { status: TripStatus; start: string | null; end: string | null },
   todayIso?: string,
 ): boolean {
-  if (trip.status === 'active') return true;
-  if (!trip.start) return false;
+  if (trip.status === 'done' || trip.status === 'idea') return false;
   const today =
     todayIso ??
     (() => {
@@ -192,5 +194,10 @@ export function isTripActiveNow(
       return `${y}-${m}-${day}`;
     })();
   const end = trip.end || trip.start;
-  return today >= trip.start && today <= end;
+  if (end && today > end) return false;
+  if (trip.status === 'active') {
+    return !trip.start || today >= trip.start;
+  }
+  if (!trip.start) return false;
+  return today >= trip.start && today <= end!;
 }
