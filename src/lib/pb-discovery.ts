@@ -1,4 +1,4 @@
-import type { DiscoveredPlace, DiscoveryLens } from '@/engine';
+import type { DiscoveredPlace, DiscoveryLens, RegionGuide } from '@/engine';
 import { pb } from './pocketbase';
 
 export interface DiscoverNearbyResponse {
@@ -9,6 +9,10 @@ export interface DiscoverNearbyResponse {
 export interface DiscoverSearchResponse {
   items: DiscoveredPlace[];
   warning?: string;
+}
+
+export interface DiscoverRegionResponse {
+  guide: RegionGuide | null;
 }
 
 /**
@@ -59,5 +63,25 @@ export async function fetchDiscoverSearch(params: {
   return {
     items: Array.isArray(res?.items) ? res.items : [],
     warning: res?.warning,
+  };
+}
+
+/**
+ * Fetches a curated Wikivoyage Region Guide (See / Do / Eat / Drink / Sleep / Buy)
+ * for a named region, island, or town.
+ */
+export async function fetchDiscoverRegion(query: string): Promise<DiscoverRegionResponse> {
+  const q = query.trim();
+  if (q.length < 2) return { guide: null };
+  const qs = new URLSearchParams({ q });
+  const res = await pb.send<DiscoverRegionResponse>(
+    `/api/haversack/discover/region?${qs.toString()}`,
+    {
+      method: 'GET',
+      requestKey: null,
+    },
+  );
+  return {
+    guide: res?.guide ?? null,
   };
 }

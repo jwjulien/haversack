@@ -1159,3 +1159,242 @@ routerAdd(
   },
   $apis.requireAuth(),
 );
+
+/**
+ * Keyless Wikivoyage Region Guide lookup & listing parser (See / Do / Eat / Drink / Sleep / Buy).
+ * GET /api/haversack/discover/region?q=<region_or_town>
+ */
+routerAdd(
+  'GET',
+  '/api/haversack/discover/region',
+  (e) => {
+    const info = e.requestInfo();
+    const q = info.query || {};
+    const rawQuery = String(q.q || '').trim();
+    if (rawQuery.length < 2) {
+      return e.json(200, { guide: null });
+    }
+
+    const cacheKey = 'discover:region:' + rawQuery.toLowerCase();
+    const nowMs = Date.now();
+    try {
+      const cached = $app.store().get(cacheKey);
+      if (cached && cached.expiresAt > nowMs && cached.payload) {
+        return e.json(200, cached.payload);
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    const headers = {
+      'User-Agent': 'HaversackTravelPlanner/1.0 (https://github.com/haversack)',
+      Accept: 'application/json',
+    };
+
+    const searchCandidates = [rawQuery];
+    if (rawQuery.indexOf(',') !== -1) {
+      const firstPart = rawQuery.split(',')[0].trim();
+      if (firstPart.length >= 2) searchCandidates.push(firstPart);
+    }
+
+    let matchedTitle = '';
+    for (let c = 0; c < searchCandidates.length; c++) {
+      try {
+        const osUrl =
+          'https://en.wikivoyage.org/w/api.php?action=opensearch&limit=5&format=json&search=' +
+          encodeURIComponent(searchCandidates[c]);
+        const osRes = $http.send({ url: osUrl, method: 'GET', headers, timeout: 8 });
+        if (osRes && osRes.statusCode >= 200 && osRes.statusCode < 300 && Array.isArray(osRes.json) && Array.isArray(osRes.json[1]) && osRes.json[1].length > 0) {
+          matchedTitle = String(osRes.json[1][0]).trim();
+          break;
+        }
+      } catch (_) {
+        // try next candidate
+      }
+    }
+
+    if (!matchedTitle) {
+      return e.json(200, { guide: null });
+    }
+
+    let pageRes;
+    try {
+      const pUrl =
+        'https://en.wikivoyage.org/w/api.php?action=query&prop=revisions|info|extracts&rvprop=content&rvslots=main&inprop=url&exintro=1&explaintext=1&exsentences=3&redirects=1&format=json&titles=' +
+        encodeURIComponent(matchedTitle);
+      pageRes = $http.send({ url: pUrl, method: 'GET', headers, timeout: 10 });
+    } catch (_) {
+      return e.json(200, { guide: null });
+    }
+
+    if (!pageRes || pageRes.statusCode < 200 || pageRes.statusCode >= 300 || !pageRes.json || !pageRes.json.query || !pageRes.json.query.pages) {
+      return e.json(200, { guide: null });
+    }
+
+    const pages = pageRes.json.query.pages;
+    const pageKeys = Object.keys(pages);
+    if (pageKeys.length === 0) return e.json(200, { guide: null });
+    const page = pages[pageKeys[0]];
+    if (!page || page.missing !== undefined) return e.json(200, { guide: null });
+
+    const pageTitle = String(page.title || matchedTitle).trim();
+    const pageUrl = String(page.fullurl || 'https://en.wikivoyage.org/wiki/' + encodeURIComponent(pageTitle.replace(/ /g, '_')));
+    const pageSummary = String(page.extract || '').trim();
+    const wikitext =
+      page.revisions &&
+      page.revisions[0] &&
+      page.revisions[0].slots &&
+      page.revisions[0].slots.main
+        ? String(page.revisions[0].slots.main['*'] || '')
+        : '';
+
+    const stripWikitext = (raw) => {
+      if (!raw) return '';
+      let s = String(raw);
+      // [[target|label]] -> label, [[target]] -> target
+      s = s.replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, '$1');
+      s = s.replace(/\[\[([^\]]+)\]\]/g, '$1');
+      // [https://... label] -> label
+      s = s.replace(/\[https?:\/\/[^\s\]]+\s+([^\]]+)\]/g, '$1');
+      // {{GBP|15}} or {{USD|10}} -> GBP 15
+      s = s.replace(/\{\{([A-Za-z]{2,4})\|([^}]+)\}\}/g, '$1 $2');
+      // Strip remaining templates & bold/italic markers
+      s = s.replace(/\{\{[^}]*\}\}/g, '');
+      s = s.replace(/''+/g, '');
+      s = s.replace(/<[^>]+>/g, '');
+      s = s.replace(/\s+/g, ' ').trim();
+      return s;
+    };
+
+    const sectionToCategory = (sec) => {
+      if (sec === 'eat' || sec === 'drink') return 'restaurant';
+      if (sec === 'sleep') return 'lodging';
+      if (sec === 'buy') return 'shop';
+      return 'activity';
+    };
+
+    const sectionToLens = (sec) => {
+      if (sec === 'eat' || sec === 'drink' || sec === 'buy') return 'culture';
+      return 'notable';
+    };
+
+    // Balanced-brace scanner for {{see|...}}, {{do|...}}, {{eat|...}}, {{drink|...}}, {{sleep|...}}, {{buy|...}}, {{listing|...}}
+    const listings = [];
+    const seenNames = {};
+    const templateStartRe = /\{\{\s*(see|do|eat|drink|sleep|buy|listing)\s*\|/gi;
+    let m;
+    while ((m = templateStartRe.exec(wikitext)) !== null) {
+      const kind = m[1].toLowerCase();
+      let depth = 2;
+      let idx = m.index + m[0].length;
+      while (idx < wikitext.length && depth > 0) {
+        if (wikitext[idx] === '{' && wikitext[idx + 1] === '{') {
+          depth += 2;
+          idx += 2;
+          continue;
+        }
+        if (wikitext[idx] === '}' && wikitext[idx + 1] === '}') {
+          depth -= 2;
+          idx += 2;
+          continue;
+        }
+        idx += 1;
+      }
+      if (depth !== 0) continue;
+      const body = wikitext.slice(m.index + m[0].length, idx - 2);
+
+      // Split top-level pipe parameters (ignoring pipes inside [[...]] or {{...}})
+      const params = {};
+      let buf = '';
+      let braceD = 0;
+      let bracketD = 0;
+      const flushParam = (segment) => {
+        const eq = segment.indexOf('=');
+        if (eq === -1) return;
+        const k = segment.slice(0, eq).trim().toLowerCase();
+        const v = segment.slice(eq + 1).trim();
+        if (k) params[k] = v;
+      };
+      for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        const next = body[i + 1];
+        if (ch === '{' && next === '{') { braceD++; buf += '{{'; i++; continue; }
+        if (ch === '}' && next === '}') { braceD = Math.max(0, braceD - 1); buf += '}}'; i++; continue; }
+        if (ch === '[' && next === '[') { bracketD++; buf += '[['; i++; continue; }
+        if (ch === ']' && next === ']') { bracketD = Math.max(0, bracketD - 1); buf += ']]'; i++; continue; }
+        if (ch === '|' && braceD === 0 && bracketD === 0) {
+          flushParam(buf);
+          buf = '';
+          continue;
+        }
+        buf += ch;
+      }
+      flushParam(buf);
+
+      const name = stripWikitext(params.name || '');
+      if (!name) continue;
+      const normName = name.toLowerCase();
+      if (seenNames[normName]) continue;
+      seenNames[normName] = true;
+
+      const sec = kind === 'listing' ? (params.type ? params.type.toLowerCase() : 'see') : kind;
+      const validSec =
+        sec === 'see' || sec === 'do' || sec === 'eat' || sec === 'drink' || sec === 'sleep' || sec === 'buy'
+          ? sec
+          : 'see';
+
+      const latNum = params.lat ? Number(params.lat) : NaN;
+      const lngNum = params.long ? Number(params.long) : params.lon ? Number(params.lon) : NaN;
+      const hasCoords = isFinite(latNum) && isFinite(lngNum) && latNum >= -90 && latNum <= 90 && lngNum >= -180 && lngNum <= 180;
+
+      const content = stripWikitext(params.content || '');
+      const hours = stripWikitext(params.hours || '');
+      const price = stripWikitext(params.price || '');
+      const summaryParts = [];
+      if (content) summaryParts.push(content);
+      if (hours) summaryParts.push('Hours: ' + hours);
+      if (price) summaryParts.push('Price: ' + price);
+
+      const url = String(params.url || '').trim();
+      const wikiTag = String(params.wikipedia || '').trim();
+      const wikiUrl = wikiTag
+        ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(wikiTag.replace(/^[a-z]{2}:/, '').replace(/ /g, '_'))
+        : '';
+
+      listings.push({
+        externalId: 'wv:' + page.pageid + ':' + listings.length,
+        source: 'wikivoyage',
+        section: validSec,
+        lens: sectionToLens(validSec),
+        name: name,
+        category: sectionToCategory(validSec),
+        latitude: hasCoords ? Number(latNum.toFixed(6)) : null,
+        longitude: hasCoords ? Number(lngNum.toFixed(6)) : null,
+        summary: summaryParts.join(' · '),
+        address: stripWikitext(params.address || params.directions || ''),
+        url: url || wikiUrl || pageUrl,
+        wikipediaUrl: wikiUrl || pageUrl,
+        thumbnailUrl: null,
+        tags: [pageTitle],
+      });
+
+      if (listings.length >= 80) break;
+    }
+
+    const payload = {
+      guide: {
+        title: pageTitle,
+        url: pageUrl,
+        summary: pageSummary,
+        listings: listings,
+      },
+    };
+    try {
+      $app.store().set(cacheKey, { expiresAt: nowMs + 30 * 60 * 1000, payload: payload });
+    } catch (_) {
+      // ignore
+    }
+    return e.json(200, payload);
+  },
+  $apis.requireAuth(),
+);

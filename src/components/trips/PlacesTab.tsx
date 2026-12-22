@@ -32,11 +32,13 @@ import {
   DISCOVERY_SOURCE_LABELS,
   VISIT_RADIUS_PRESETS_M,
   annotateDiscoveredPlaces,
+  buildTripRoutePolyline,
   computeBookingReminderSuggestions,
   countVisitsNeedingMyVote,
   destinationHref,
   discoveredPlaceToDraft,
   filterAndSortVisitsByVotes,
+  findSavedPlacesAlongRoute,
   findSavedPlacesNearby,
   formatCurrency,
   formatDiscoveryDistance,
@@ -44,10 +46,12 @@ import {
   groupVotesByVisit,
   isCandidateVisit,
   isVotingTripStatus,
+  mergeCorridorDiscoveredPlaces,
   milesToMeters,
   parseCoordinatePair,
   resolveTripDiscoveryAnchors,
   resolveVisitCoordinates,
+  sampleRouteCorridorPoints,
   searchDestinationsForTrip,
   type BookingLeadUnit,
   type BookingReminderSuggestion,
@@ -463,18 +467,40 @@ export function PlacesTab(props: PlacesTabProps) {
   });
 
   // Trip Discovery memos & handlers
+  const ROUTE_ANCHOR_ID = '__route__';
   const tripDestIdSet = createMemo(() => new Set(tripVisits().map((v) => v.destination)));
   const discoveryAnchors = createMemo(() =>
     resolveTripDiscoveryAnchors(props.lodgings ?? [], tripVisits(), props.destinations),
   );
+  const routePolyline = createMemo(() =>
+    buildTripRoutePolyline(props.lodgings ?? [], tripVisits(), props.destinations),
+  );
+  const hasRouteCorridor = () => routePolyline().length >= 2;
+  const isRouteMode = () => hasRouteCorridor() && nearbyAnchorId() === ROUTE_ANCHOR_ID;
   const activeAnchor = createMemo(() => {
     const anchors = discoveryAnchors();
     if (anchors.length === 0) return null;
     const id = nearbyAnchorId();
+    if (id === ROUTE_ANCHOR_ID) return anchors[0];
     return anchors.find((a) => a.id === id) ?? anchors[0];
   });
+  const selectedAnchorValue = () =>
+    isRouteMode() ? ROUTE_ANCHOR_ID : (activeAnchor()?.id ?? '');
 
   const savedNearby = createMemo(() => {
+    if (isRouteMode()) {
+      return findSavedPlacesAlongRoute(
+        routePolyline(),
+        props.destinations,
+        props.allVisits,
+        {
+          corridorWidthM: milesToMeters(nearbyRadiusMi()),
+          excludeDestinationIds: tripDestIdSet(),
+          onlyUnvisited: onlyUnvisited(),
+          limit: 10,
+        },
+      );
+    }
     const anchor = activeAnchor();
     if (!anchor) return [];
     return findSavedPlacesNearby(
@@ -508,7 +534,7 @@ export function PlacesTab(props: PlacesTabProps) {
 
   const handleLoadTripNearby = async () => {
     const anchor = activeAnchor();
-    if (!anchor) return;
+    if (!anchor && !isRouteMode()) return;
     if (!isOnlineFlag()) {
       setNearbyWarning('Offline — showing your saved places nearby only.');
       return;
@@ -516,15 +542,42 @@ export function PlacesTab(props: PlacesTabProps) {
     setNearbyLoading(true);
     setNearbyWarning(null);
     try {
-      const res = await fetchDiscoverNearby({
-        lat: anchor.latitude,
-        lng: anchor.longitude,
-        radiusM: milesToMeters(nearbyRadiusMi()),
-        lens: 'all',
-      });
-      setNearbyExternal(res.items);
-      setNearbyHasFetched(true);
-      if (res.warnings.length > 0) setNearbyWarning(res.warnings.join(' '));
+      const radiusM = milesToMeters(nearbyRadiusMi());
+      if (isRouteMode()) {
+        const polyline = routePolyline();
+        const samples = sampleRouteCorridorPoints(polyline, 4);
+        const responses = await Promise.all(
+          samples.map((s) =>
+            fetchDiscoverNearby({
+              lat: s.latitude,
+              lng: s.longitude,
+              radiusM,
+              lens: 'all',
+            }),
+          ),
+        );
+        const merged = mergeCorridorDiscoveredPlaces(
+          responses.map((r) => r.items),
+          polyline,
+          radiusM,
+        );
+        const uniqueWarnings = Array.from(
+          new Set(responses.flatMap((r) => r.warnings).filter(Boolean)),
+        );
+        setNearbyExternal(merged);
+        setNearbyHasFetched(true);
+        if (uniqueWarnings.length > 0) setNearbyWarning(uniqueWarnings.join(' '));
+      } else if (anchor) {
+        const res = await fetchDiscoverNearby({
+          lat: anchor.latitude,
+          lng: anchor.longitude,
+          radiusM,
+          lens: 'all',
+        });
+        setNearbyExternal(res.items);
+        setNearbyHasFetched(true);
+        if (res.warnings.length > 0) setNearbyWarning(res.warnings.join(' '));
+      }
     } catch (err) {
       setNearbyWarning(err instanceof Error ? err.message : 'Unable to fetch nearby places.');
     } finally {
@@ -1242,11 +1295,11 @@ export function PlacesTab(props: PlacesTabProps) {
               <div style={{ 'margin-top': '12px', display: 'flex', 'flex-direction': 'column', gap: '12px' }}>
                 <div class="toolbar">
                   <div class="discover-trip-anchors">
-                    <Show when={discoveryAnchors().length > 1}>
+                    <Show when={discoveryAnchors().length > 1 || hasRouteCorridor()}>
                       <select
                         class="select-input compact-select"
                         aria-label="Nearby search anchor"
-                        value={anchor().id}
+                        value={selectedAnchorValue()}
                         onChange={(e) => {
                           setNearbyAnchorId(e.currentTarget.value);
                           setNearbyExternal([]);
@@ -1255,12 +1308,20 @@ export function PlacesTab(props: PlacesTabProps) {
                       >
                         <For each={discoveryAnchors()}>
                           {(a) => (
-                            <option value={a.id} selected={a.id === anchor().id}>
+                            <option value={a.id} selected={a.id === selectedAnchorValue()}>
                               {a.kind === 'lodging' ? 'Base: ' : 'Visit: '}
                               {a.label}
                             </option>
                           )}
                         </For>
+                        <Show when={hasRouteCorridor()}>
+                          <option
+                            value={ROUTE_ANCHOR_ID}
+                            selected={selectedAnchorValue() === ROUTE_ANCHOR_ID}
+                          >
+                            Along the Route ({routePolyline().length} stops)
+                          </option>
+                        </Show>
                       </select>
                     </Show>
                     <div class="filter-group" role="group" aria-label="Nearby radius">
@@ -1298,8 +1359,17 @@ export function PlacesTab(props: PlacesTabProps) {
                     when={savedNearby().length > 0}
                     fallback={
                       <p class="field-hint" style={{ margin: '4px 0 0' }}>
-                        No matching saved places within {nearbyRadiusMi()} miles of{' '}
-                        <strong>{anchor().label}</strong>.
+                        {isRouteMode() ? (
+                          <>
+                            No matching saved places within {nearbyRadiusMi()} miles of your trip
+                            route.
+                          </>
+                        ) : (
+                          <>
+                            No matching saved places within {nearbyRadiusMi()} miles of{' '}
+                            <strong>{anchor().label}</strong>.
+                          </>
+                        )}
                       </p>
                     }
                   >
@@ -1508,6 +1578,8 @@ export function PlacesTab(props: PlacesTabProps) {
                 allVisits={props.allVisits}
                 trip={props.trip}
                 tripAnchors={discoveryAnchors()}
+                routePolyline={routePolyline()}
+                initialAnchorId={selectedAnchorValue()}
                 tripDestinationIds={tripDestIdSet()}
                 canEditTrip={canEditTripFlag()}
                 initialCenter={

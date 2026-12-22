@@ -66,6 +66,41 @@ export interface DiscoveredPlaceDraft {
   tags: string[];
 }
 
+export type RegionGuideSection = 'see' | 'do' | 'eat' | 'drink' | 'sleep' | 'buy';
+
+export interface RegionGuideListing {
+  externalId: string;
+  source: 'wikivoyage';
+  section: RegionGuideSection;
+  lens: DiscoveryLens;
+  name: string;
+  category: PlaceCategory;
+  latitude: number | null;
+  longitude: number | null;
+  summary: string;
+  address: string;
+  url: string;
+  wikipediaUrl: string;
+  thumbnailUrl: null;
+  tags: string[];
+}
+
+export interface RegionGuide {
+  title: string;
+  url: string;
+  summary: string;
+  listings: RegionGuideListing[];
+}
+
+export const REGION_GUIDE_SECTION_LABELS: Record<RegionGuideSection, string> = {
+  see: 'See',
+  do: 'Do',
+  eat: 'Eat',
+  drink: 'Drink',
+  sleep: 'Sleep',
+  buy: 'Buy',
+};
+
 export const DISCOVERY_LENS_LABELS: Record<DiscoveryLens, string> = {
   notable: 'Notable & Novel',
   outdoors: 'Outdoors & Parks',
@@ -346,4 +381,255 @@ export function discoveredPlaceToDraft(
     notes: noteParts.join('\n\n'),
     tags,
   };
+}
+
+/**
+ * Builds an ordered route polyline ([lat, lng][]) from a trip's mapped Lodging bases
+ * and Visits, ready for Along-the-Route corridor discovery (and directly replaceable
+ * by a Valhalla road-following polyline later).
+ */
+export function buildTripRoutePolyline(
+  lodgings: readonly Lodging[],
+  visits: readonly Visit[],
+  destinations: readonly Destination[],
+): Array<[number, number]> {
+  const destsById = new Map(destinations.map((d) => [d.id, d]));
+
+  interface TimedStop {
+    sortKey: string;
+    order: number;
+    lat: number;
+    lng: number;
+  }
+
+  const stops: TimedStop[] = [];
+  for (const l of lodgings) {
+    if (l.status === 'cancelled') continue;
+    const coords = resolveLodgingCoordinates(l, destsById);
+    if (!coords) continue;
+    stops.push({
+      sortKey: `${l.check_in || '9999-99-99'}T00:00`,
+      order: 0,
+      lat: coords.latitude,
+      lng: coords.longitude,
+    });
+  }
+
+  for (const v of visits) {
+    if (v.status === 'skipped') continue;
+    const dest = destsById.get(v.destination);
+    const coords = resolveVisitCoordinates(v, dest);
+    if (!coords) continue;
+    stops.push({
+      sortKey: `${v.date || '9999-99-99'}T${v.time || '12:00'}`,
+      order: v.sort_order ?? 0,
+      lat: coords.latitude,
+      lng: coords.longitude,
+    });
+  }
+
+  stops.sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.order - b.order);
+
+  const polyline: Array<[number, number]> = [];
+  for (const s of stops) {
+    const prev = polyline[polyline.length - 1];
+    if (prev && haversineDistanceMeters(prev[0], prev[1], s.lat, s.lng) < 250) {
+      continue;
+    }
+    polyline.push([s.lat, s.lng]);
+  }
+  return polyline;
+}
+
+/**
+ * Computes minimum distance in meters from a point to a polyline of [lat, lng] vertices.
+ */
+export function distanceToPolylineMeters(
+  lat: number,
+  lng: number,
+  polyline: ReadonlyArray<[number, number]>,
+): number {
+  if (polyline.length === 0) return Infinity;
+  if (polyline.length === 1) {
+    return Math.round(haversineDistanceMeters(lat, lng, polyline[0][0], polyline[0][1]));
+  }
+
+  let best = Infinity;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  const toX = (lon: number) => lon * cosLat;
+
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const [lat1, lng1] = polyline[i];
+    const [lat2, lng2] = polyline[i + 1];
+    const ax = toX(lng1);
+    const ay = lat1;
+    const bx = toX(lng2);
+    const by = lat2;
+    const px = toX(lng);
+    const py = lat;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    }
+    const projLat = lat1 + t * (lat2 - lat1);
+    const projLng = lng1 + t * (lng2 - lng1);
+    const dist = haversineDistanceMeters(lat, lng, projLat, projLng);
+    if (dist < best) best = dist;
+  }
+
+  return Math.round(best);
+}
+
+/**
+ * Samples evenly spaced corridor query points along a polyline (capped at `maxPoints`
+ * so public API queries stay fast and polite).
+ */
+export function sampleRouteCorridorPoints(
+  polyline: ReadonlyArray<[number, number]>,
+  maxPoints = 5,
+): Array<{ latitude: number; longitude: number }> {
+  if (polyline.length === 0) return [];
+  if (polyline.length === 1) {
+    return [{ latitude: polyline[0][0], longitude: polyline[0][1] }];
+  }
+
+  const segLengths: number[] = [];
+  let totalLen = 0;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const d = haversineDistanceMeters(
+      polyline[i][0],
+      polyline[i][1],
+      polyline[i + 1][0],
+      polyline[i + 1][1],
+    );
+    segLengths.push(d);
+    totalLen += d;
+  }
+
+  if (totalLen < 500) {
+    return [{ latitude: polyline[0][0], longitude: polyline[0][1] }];
+  }
+
+  const count = Math.max(2, Math.min(maxPoints, Math.ceil(totalLen / 30000) + 1));
+  const samples: Array<{ latitude: number; longitude: number }> = [];
+
+  for (let s = 0; s < count; s++) {
+    const targetDist = (totalLen * s) / (count - 1);
+    let acc = 0;
+    let placed = false;
+    for (let i = 0; i < segLengths.length; i++) {
+      const len = segLengths[i];
+      if (acc + len >= targetDist || i === segLengths.length - 1) {
+        const ratio = len > 0 ? Math.max(0, Math.min(1, (targetDist - acc) / len)) : 0;
+        const lat = polyline[i][0] + ratio * (polyline[i + 1][0] - polyline[i][0]);
+        const lng = polyline[i][1] + ratio * (polyline[i + 1][1] - polyline[i][1]);
+        samples.push({
+          latitude: Number(lat.toFixed(5)),
+          longitude: Number(lng.toFixed(5)),
+        });
+        placed = true;
+        break;
+      }
+      acc += len;
+    }
+    if (!placed) {
+      const last = polyline[polyline.length - 1];
+      samples.push({ latitude: last[0], longitude: last[1] });
+    }
+  }
+  return samples;
+}
+
+/**
+ * Finds saved Places in the user's library within `corridorWidthM` of a trip route polyline.
+ */
+export function findSavedPlacesAlongRoute(
+  polyline: ReadonlyArray<[number, number]>,
+  destinations: readonly Destination[],
+  allVisits: readonly Visit[],
+  options: {
+    corridorWidthM: number;
+    excludeDestinationIds?: ReadonlySet<string>;
+    onlyUnvisited?: boolean;
+    limit?: number;
+  },
+): SavedPlaceNearby[] {
+  if (polyline.length === 0) return [];
+  const statsByDest = buildVisitStatsByDestination(allVisits);
+  const exclude = options.excludeDestinationIds;
+  const results: SavedPlaceNearby[] = [];
+
+  for (const dest of destinations) {
+    if (exclude?.has(dest.id)) continue;
+    if (
+      typeof dest.latitude !== 'number' ||
+      typeof dest.longitude !== 'number' ||
+      !Number.isFinite(dest.latitude) ||
+      !Number.isFinite(dest.longitude)
+    ) {
+      continue;
+    }
+
+    const distanceM = distanceToPolylineMeters(dest.latitude, dest.longitude, polyline);
+    if (distanceM > options.corridorWidthM) continue;
+
+    const stats = statsByDest.get(dest.id);
+    const isVisited = stats?.isVisited ?? false;
+    const latestVerdict = stats?.latestVerdict ?? null;
+    const isAvoided = dest.stance === 'avoid' || latestVerdict === 'skip_next_time';
+
+    if (options.onlyUnvisited && (isVisited || isAvoided)) continue;
+
+    results.push({
+      destination: dest,
+      distanceM,
+      isVisited,
+      latestVerdict,
+      isAvoided,
+    });
+  }
+
+  results.sort((a, b) => a.distanceM - b.distanceM || a.destination.name.localeCompare(b.destination.name));
+  return options.limit ? results.slice(0, options.limit) : results;
+}
+
+/**
+ * Merges and deduplicates discovered places fetched across multiple corridor sample points,
+ * computing each place's off-route distance to the polyline.
+ */
+export function mergeCorridorDiscoveredPlaces(
+  batches: ReadonlyArray<readonly DiscoveredPlace[]>,
+  polyline: ReadonlyArray<[number, number]>,
+  corridorWidthM: number,
+): DiscoveredPlace[] {
+  const byNorm = new Map<string, DiscoveredPlace>();
+  for (const batch of batches) {
+    for (const place of batch) {
+      const distM = distanceToPolylineMeters(place.latitude, place.longitude, polyline);
+      if (distM > corridorWidthM * 1.15) continue;
+      const norm = normalizeName(place.name);
+      if (!norm) continue;
+      const existing = byNorm.get(norm);
+      if (!existing) {
+        byNorm.set(norm, { ...place, distanceM: distM });
+      } else {
+        byNorm.set(norm, {
+          ...existing,
+          distanceM: Math.min(existing.distanceM ?? distM, distM),
+          url: existing.url || place.url,
+          address: existing.address || place.address,
+          thumbnailUrl: existing.thumbnailUrl || place.thumbnailUrl,
+          summary: existing.summary || place.summary,
+        });
+      }
+    }
+  }
+
+  return Array.from(byNorm.values()).sort(
+    (a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity),
+  );
 }

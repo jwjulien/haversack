@@ -1,6 +1,7 @@
-import { A } from '@solidjs/router';
+import { A, useSearchParams } from '@solidjs/router';
 import L from 'leaflet';
 import {
+  BookOpen,
   BookmarkPlus,
   Check,
   Compass,
@@ -11,6 +12,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Route,
   Search,
   Sparkles,
   X,
@@ -36,20 +38,30 @@ import {
   DISCOVERY_LENS_LABELS,
   DISCOVERY_RADIUS_PRESETS_MI,
   DISCOVERY_SOURCE_LABELS,
+  REGION_GUIDE_SECTION_LABELS,
   annotateDiscoveredPlaces,
   destinationHref,
   discoveredPlaceToDraft,
   formatDiscoveryDistance,
+  mergeCorridorDiscoveredPlaces,
   milesToMeters,
+  sampleRouteCorridorPoints,
   type AnnotatedDiscoveredPlace,
   type Destination,
   type DiscoveredPlace,
   type DiscoveredPlaceDraft,
   type DiscoveryLens,
+  type RegionGuide,
+  type RegionGuideListing,
+  type RegionGuideSection,
   type TripDiscoveryAnchor,
   type Visit,
 } from '@/engine';
-import { fetchDiscoverNearby, fetchDiscoverSearch } from '@/lib/pb-discovery';
+import {
+  fetchDiscoverNearby,
+  fetchDiscoverRegion,
+  fetchDiscoverSearch,
+} from '@/lib/pb-discovery';
 import { createDestination, createVisit } from '@/lib/pb-places';
 import type { TripRecord } from '@/lib/pb-trips';
 
@@ -63,6 +75,10 @@ export interface DiscoverMapWorkspaceProps {
   trip?: TripRecord;
   /** Optional trip anchors (Lodging bases / Visits) when mode === 'trip'. */
   tripAnchors?: TripDiscoveryAnchor[];
+  /** Optional ordered [lat, lng] trip route polyline for Along-the-Route corridor discovery. */
+  routePolyline?: Array<[number, number]>;
+  /** Optional initial anchor ID (e.g. '__route__' or a specific lodging/visit anchor). */
+  initialAnchorId?: string;
   /** Destination IDs already attached to the current trip. */
   tripDestinationIds?: Set<string>;
   canEditTrip?: boolean;
@@ -77,8 +93,26 @@ export interface DiscoverMapWorkspaceProps {
 }
 
 const ALL_LENSES: readonly DiscoveryLens[] = ['notable', 'outdoors', 'culture'];
+const ROUTE_ANCHOR_ID = '__route__';
+const REGION_SECTION_ORDER: readonly RegionGuideSection[] = [
+  'see',
+  'do',
+  'eat',
+  'drink',
+  'sleep',
+  'buy',
+];
+
+function normalizePlaceName(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function firstQueryParam(val: string | string[] | undefined): string {
+  return Array.isArray(val) ? (val[0] ?? '') : (val ?? '');
+}
 
 export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
   const [activeLenses, setActiveLenses] = createSignal<Set<DiscoveryLens>>(
     new Set(['notable', 'outdoors', 'culture']),
@@ -88,15 +122,21 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     props.initialRadiusM ? Math.max(2, Math.round(props.initialRadiusM / 1609.344)) : 15,
   );
   const [selectedAnchorId, setSelectedAnchorId] = createSignal<string>(
-    props.tripAnchors?.[0]?.id ?? '',
+    props.initialAnchorId || props.tripAnchors?.[0]?.id || '',
   );
   const [inspectMode, setInspectMode] = createSignal(false);
   const [inspectPin, setInspectPin] = createSignal<{ lat: number; lng: number } | null>(null);
 
-  // Jump-to-location search
-  const [jumpQuery, setJumpQuery] = createSignal('');
+  // Jump-to-location search + Wikivoyage Region Guide (Phase 2A)
+  const [jumpQuery, setJumpQuery] = createSignal(
+    props.mode === 'global' ? firstQueryParam(searchParams.dq) : '',
+  );
   const [jumpResults, setJumpResults] = createSignal<DiscoveredPlace[]>([]);
   const [jumpLoading, setJumpLoading] = createSignal(false);
+  const [regionGuide, setRegionGuide] = createSignal<RegionGuide | null>(null);
+  const [regionLoading, setRegionLoading] = createSignal(false);
+  const [localShowRegionGuide, setLocalShowRegionGuide] = createSignal(false);
+  const [regionSection, setRegionSection] = createSignal<'all' | RegionGuideSection>('all');
 
   // Discovery results
   const [rawResults, setRawResults] = createSignal<DiscoveredPlace[]>([]);
@@ -104,8 +144,67 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   const [searching, setSearching] = createSignal(false);
   const [hasSearched, setHasSearched] = createSignal(false);
   const [viewportDirty, setViewportDirty] = createSignal(false);
-  const [selectedExternalId, setSelectedExternalId] = createSignal<string | null>(null);
-  const [selectedSavedId, setSelectedSavedId] = createSignal<string | null>(null);
+  const [localExternalId, setLocalExternalId] = createSignal<string | null>(null);
+  const [localSavedId, setLocalSavedId] = createSignal<string | null>(null);
+
+  // In global mode, sync detail/guide selection with URL query params so browser Back
+  // closes the detail panel and returns to the discovery list instead of leaving the page.
+  const selectedExternalId = () =>
+    props.mode === 'global' ? firstQueryParam(searchParams.dp) || null : localExternalId();
+  const selectedSavedId = () =>
+    props.mode === 'global' ? firstQueryParam(searchParams.ds) || null : localSavedId();
+  const showRegionGuide = () =>
+    props.mode === 'global' ? firstQueryParam(searchParams.dg) === '1' : localShowRegionGuide();
+
+  const hasOpenDetailPanel = () =>
+    Boolean(selectedExternalId() || selectedSavedId() || showRegionGuide());
+
+  const openExternalDetail = (externalId: string) => {
+    if (props.mode === 'global') {
+      const replace = hasOpenDetailPanel();
+      setSearchParams({ dp: externalId, ds: undefined, dg: undefined }, { replace });
+    } else {
+      setLocalShowRegionGuide(false);
+      setLocalSavedId(null);
+      setLocalExternalId(externalId);
+    }
+  };
+
+  const openSavedDetail = (destId: string) => {
+    if (props.mode === 'global') {
+      const replace = hasOpenDetailPanel();
+      setSearchParams({ ds: destId, dp: undefined, dg: undefined }, { replace });
+    } else {
+      setLocalShowRegionGuide(false);
+      setLocalExternalId(null);
+      setLocalSavedId(destId);
+    }
+  };
+
+  const closeDetailPanel = () => {
+    if (props.mode === 'global') {
+      setSearchParams({ dp: undefined, ds: undefined, dg: undefined }, { replace: true });
+    } else {
+      setLocalExternalId(null);
+      setLocalSavedId(null);
+      setLocalShowRegionGuide(false);
+    }
+  };
+
+  const toggleRegionGuidePanel = () => {
+    if (showRegionGuide()) {
+      closeDetailPanel();
+      return;
+    }
+    if (props.mode === 'global') {
+      const replace = hasOpenDetailPanel();
+      setSearchParams({ dg: '1', dp: undefined, ds: undefined }, { replace });
+    } else {
+      setLocalExternalId(null);
+      setLocalSavedId(null);
+      setLocalShowRegionGuide(true);
+    }
+  };
 
   // Action state
   const [savingId, setSavingId] = createSignal<string | null>(null);
@@ -116,11 +215,40 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
 
   const isDoneTrip = () => props.mode === 'trip' && props.trip?.status === 'done';
   const isOnline = () => (typeof navigator === 'undefined' ? true : navigator.onLine);
+  const hasRouteCorridor = () =>
+    props.mode === 'trip' && (props.routePolyline?.length ?? 0) >= 2;
+  const isRouteAnchorSelected = () =>
+    hasRouteCorridor() && selectedAnchorId() === ROUTE_ANCHOR_ID;
 
   const selectedAnchor = createMemo<TripDiscoveryAnchor | null>(() => {
     const id = selectedAnchorId();
+    if (id === ROUTE_ANCHOR_ID) return null;
     if (!id || !props.tripAnchors?.length) return null;
     return props.tripAnchors.find((a) => a.id === id) ?? props.tripAnchors[0] ?? null;
+  });
+
+  const existingDestByNormName = createMemo(() => {
+    const byName = new Map<string, Destination>();
+    for (const d of props.destinations) {
+      const key = normalizePlaceName(d.name);
+      if (key && !byName.has(key)) byName.set(key, d);
+    }
+    return byName;
+  });
+
+  const availableRegionSections = createMemo<RegionGuideSection[]>(() => {
+    const guide = regionGuide();
+    if (!guide) return [];
+    const present = new Set(guide.listings.map((l) => l.section));
+    return REGION_SECTION_ORDER.filter((sec) => present.has(sec));
+  });
+
+  const filteredRegionListings = createMemo<RegionGuideListing[]>(() => {
+    const guide = regionGuide();
+    if (!guide) return [];
+    const sec = regionSection();
+    if (sec === 'all') return guide.listings;
+    return guide.listings.filter((l) => l.section === sec);
   });
 
   const visitedDestIds = createMemo(() => {
@@ -181,6 +309,16 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
       setWarnings(['You are offline. Saved Places remain visible on the map.']);
       return;
     }
+    if (props.mode === 'global') {
+      setSearchParams(
+        {
+          lat: lat.toFixed(5),
+          lng: lng.toFixed(5),
+          radius: String(Math.round(radiusM)),
+        },
+        { replace: true },
+      );
+    }
     setSearching(true);
     setActionError(null);
     setWarnings([]);
@@ -204,6 +342,70 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     }
   };
 
+  const runCorridorSearch = async (polyline: Array<[number, number]>, corridorWidthM: number) => {
+    if (!isOnline()) {
+      setWarnings(['You are offline. Saved Places remain visible on the map.']);
+      return;
+    }
+    if (polyline.length < 2) return;
+    setSearching(true);
+    setActionError(null);
+    setWarnings([]);
+    setViewportDirty(false);
+    try {
+      const samples = sampleRouteCorridorPoints(polyline, 4);
+      const lens = computeLensParam();
+      const responses = await Promise.all(
+        samples.map((s) =>
+          fetchDiscoverNearby({
+            lat: s.latitude,
+            lng: s.longitude,
+            radiusM: corridorWidthM,
+            lens,
+          }),
+        ),
+      );
+      const merged = mergeCorridorDiscoveredPlaces(
+        responses.map((r) => r.items),
+        polyline,
+        corridorWidthM,
+      );
+      const uniqueWarnings = Array.from(
+        new Set(responses.flatMap((r) => r.warnings).filter(Boolean)),
+      );
+      setRawResults(merged);
+      setWarnings(uniqueWarnings);
+      setHasSearched(true);
+    } catch (err) {
+      setWarnings([
+        err instanceof Error ? err.message : 'Route corridor discovery failed. Please try again.',
+      ]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const loadRegionGuide = async (query: string) => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || !isOnline()) return;
+    setRegionLoading(true);
+    try {
+      const res = await fetchDiscoverRegion(trimmed);
+      if (res.guide && (res.guide.listings.length > 0 || res.guide.summary)) {
+        setRegionGuide(res.guide);
+        setRegionSection('all');
+      } else {
+        setRegionGuide(null);
+        if (showRegionGuide()) closeDetailPanel();
+      }
+    } catch {
+      setRegionGuide(null);
+      if (showRegionGuide()) closeDetailPanel();
+    } finally {
+      setRegionLoading(false);
+    }
+  };
+
   const handleSearchThisArea = () => {
     if (!map) return;
     const center = map.getCenter();
@@ -217,7 +419,11 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     e.preventDefault();
     const q = jumpQuery().trim();
     if (q.length < 2 || !isOnline()) return;
+    if (props.mode === 'global') {
+      setSearchParams({ dq: q }, { replace: true });
+    }
     setJumpLoading(true);
+    void loadRegionGuide(q);
     try {
       const res = await fetchDiscoverSearch({ query: q });
       setJumpResults(res.items);
@@ -235,10 +441,14 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   const flyToJumpResult = (item: DiscoveredPlace) => {
     setJumpResults([]);
     setJumpQuery(item.name);
+    if (props.mode === 'global') {
+      setSearchParams({ dq: item.name }, { replace: true });
+    }
     if (map) {
       map.setView([item.latitude, item.longitude], item.category === 'area' ? 11 : 13);
     }
     void runNearbySearch(item.latitude, item.longitude, milesToMeters(radiusMi()));
+    void loadRegionGuide(item.name);
   };
 
   const toggleLens = (lens: DiscoveryLens) => {
@@ -258,9 +468,26 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     markersLayer.clearLayers();
     overlayLayer.clearLayers();
 
-    // Anchor & radius ring in trip mode
+    // Anchor & radius ring or route corridor polyline in trip mode
     const anchor = selectedAnchor();
-    if (props.mode === 'trip' && anchor) {
+    if (isRouteAnchorSelected() && props.routePolyline && props.routePolyline.length >= 2) {
+      L.polyline(props.routePolyline, {
+        color: '#2f6f4e',
+        weight: 3,
+        dashArray: '8 6',
+        opacity: 0.85,
+        interactive: false,
+      }).addTo(overlayLayer);
+
+      for (const a of props.tripAnchors ?? []) {
+        L.marker([a.latitude, a.longitude], {
+          icon: createBasePinIcon(),
+          zIndexOffset: 600,
+        })
+          .bindTooltip(a.label, { direction: 'top' })
+          .addTo(overlayLayer);
+      }
+    } else if (props.mode === 'trip' && anchor) {
       L.circle([anchor.latitude, anchor.longitude], {
         radius: milesToMeters(radiusMi()),
         color: '#2f6f4e',
@@ -311,8 +538,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
         });
         marker.bindTooltip(d.name, { direction: 'top' });
         marker.on('click', () => {
-          setSelectedExternalId(null);
-          setSelectedSavedId(d.id);
+          openSavedDetail(d.id);
         });
         marker.addTo(markersLayer);
       }
@@ -329,8 +555,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
       });
       marker.bindTooltip(p.name, { direction: 'top' });
       marker.on('click', () => {
-        setSelectedSavedId(null);
-        setSelectedExternalId(p.externalId);
+        openExternalDetail(p.externalId);
         setBookmarkNote('');
         setActionNotice(null);
         setActionError(null);
@@ -374,7 +599,15 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     renderMapLayers();
     requestAnimationFrame(() => map?.invalidateSize());
 
-    if (initCenter && props.autoSearchOnMount !== false) {
+    if (isRouteAnchorSelected() && props.routePolyline && props.routePolyline.length >= 2) {
+      map.fitBounds(L.latLngBounds(props.routePolyline), { padding: [36, 36] });
+      if (props.autoSearchOnMount !== false) {
+        void runCorridorSearch(
+          props.routePolyline,
+          props.initialRadiusM ?? milesToMeters(radiusMi()),
+        );
+      }
+    } else if (initCenter && props.autoSearchOnMount !== false) {
       if (props.initialRadiusM && props.initialRadiusM <= 4000) {
         setInspectPin({ lat: initCenter.latitude, lng: initCenter.longitude });
       }
@@ -383,6 +616,9 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
         initCenter.longitude,
         props.initialRadiusM ?? milesToMeters(radiusMi()),
       );
+    }
+    if (props.mode === 'global' && jumpQuery().trim().length >= 2) {
+      void loadRegionGuide(jumpQuery());
     }
 
     onCleanup(() => {
@@ -407,6 +643,8 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     void selectedExternalId();
     void selectedSavedId();
     void selectedAnchor();
+    void selectedAnchorId();
+    void props.routePolyline;
     void radiusMi();
     void inspectPin();
     void props.destinations;
@@ -469,8 +707,73 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     }
   };
 
+  const handleSaveRegionListing = async (
+    listing: RegionGuideListing,
+    opts?: { addToTripId?: string | null },
+  ) => {
+    setActionError(null);
+    setActionNotice(null);
+    const key = `wv:${listing.section}:${listing.name}`;
+    setSavingId(key);
+    try {
+      const existing = existingDestByNormName().get(normalizePlaceName(listing.name)) ?? null;
+      let destId = existing?.id ?? null;
+      if (!destId) {
+        const guide = regionGuide();
+        const noteParts: string[] = [];
+        if (listing.summary) noteParts.push(listing.summary);
+        if (guide) noteParts.push(`Source: Wikivoyage (${guide.title})`);
+        const created = await createDestination({
+          name: listing.name,
+          category: listing.category,
+          stance: 'recommended',
+          tags: ['wikivoyage', listing.section],
+          recommended_by: '',
+          url: listing.url || guide?.url || '',
+          address: listing.address || '',
+          latitude: listing.latitude,
+          longitude: listing.longitude,
+          estimated_cost: null,
+          estimated_cost_currency: 'USD',
+          estimated_cost_unit: null,
+          attributes: {},
+          notes: noteParts.join('\n\n'),
+        });
+        destId = created.id;
+      }
+
+      if (opts?.addToTripId && destId) {
+        await createVisit({
+          trip: opts.addToTripId,
+          destination: destId,
+          status: 'planned',
+          date: null,
+          time: null,
+          sort_order: 0,
+          verdict: null,
+          notes: '',
+        });
+        setActionNotice(`Added "${listing.name}" to trip!`);
+      } else {
+        setActionNotice(`Saved "${listing.name}" to Places!`);
+      }
+      await props.onChanged();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to save listing.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const handleSelectAnchor = (anchorId: string) => {
     setSelectedAnchorId(anchorId);
+    if (anchorId === ROUTE_ANCHOR_ID && props.routePolyline && props.routePolyline.length >= 2) {
+      if (map) {
+        map.fitBounds(L.latLngBounds(props.routePolyline), { padding: [36, 36] });
+      }
+      void runCorridorSearch(props.routePolyline, milesToMeters(radiusMi()));
+      return;
+    }
     const a = props.tripAnchors?.find((x) => x.id === anchorId);
     if (a && map) {
       map.setView([a.latitude, a.longitude], 11);
@@ -518,6 +821,11 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                     </option>
                   )}
                 </For>
+                <Show when={hasRouteCorridor()}>
+                  <option value={ROUTE_ANCHOR_ID} selected={selectedAnchorId() === ROUTE_ANCHOR_ID}>
+                    Along the Route ({props.routePolyline!.length} stops)
+                  </option>
+                </Show>
               </select>
 
               <div class="filter-group" role="group" aria-label="Search radius">
@@ -529,8 +837,12 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                       classList={{ active: radiusMi() === mi }}
                       onClick={() => {
                         setRadiusMi(mi);
-                        const a = selectedAnchor();
-                        if (a) void runNearbySearch(a.latitude, a.longitude, milesToMeters(mi));
+                        if (isRouteAnchorSelected() && props.routePolyline) {
+                          void runCorridorSearch(props.routePolyline, milesToMeters(mi));
+                        } else {
+                          const a = selectedAnchor();
+                          if (a) void runNearbySearch(a.latitude, a.longitude, milesToMeters(mi));
+                        }
                       }}
                     >
                       {mi} mi
@@ -542,6 +854,30 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
           </Show>
 
           <div class="discover-right-actions">
+            <Show when={props.mode === 'global' && (regionGuide() || regionLoading())}>
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: showRegionGuide() }}
+                disabled={regionLoading() && !regionGuide()}
+                title="View curated Wikivoyage travel guide for this region"
+                onClick={toggleRegionGuidePanel}
+              >
+                <Show
+                  when={!regionLoading()}
+                  fallback={<Loader2 size={13} class="spin" aria-hidden="true" />}
+                >
+                  <BookOpen size={13} aria-hidden="true" />
+                </Show>
+                <Show when={regionGuide()} fallback="Loading Guide…">
+                  {(g) => (
+                    <span>
+                      Region Guide: {g().title} ({g().listings.length})
+                    </span>
+                  )}
+                </Show>
+              </button>
+            </Show>
             <button
               type="button"
               class="chip"
@@ -674,27 +1010,45 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
           </Show>
 
           <Show
-            when={selectedCandidate()}
+            when={showRegionGuide() && regionGuide()}
             fallback={
               <Show
-                when={selectedSaved()}
+                when={selectedCandidate()}
                 fallback={
-                  <div class="discover-results-list">
-                    <div class="toolbar" style={{ 'margin-bottom': '8px' }}>
-                      <strong style={{ 'font-size': '0.92rem' }}>
-                        <Compass size={14} style={{ 'vertical-align': '-2px', 'margin-right': '5px' }} />
-                        Discovered ({visibleResults().length})
-                      </strong>
-                      <Show when={inspectPin()}>
-                        <button
-                          type="button"
-                          class="btn btn-sm btn-ghost"
-                          onClick={() => setInspectPin(null)}
-                        >
-                          Clear Pin
-                        </button>
-                      </Show>
-                    </div>
+                  <Show
+                    when={selectedSaved()}
+                    fallback={
+                      <div class="discover-results-list">
+                        <div class="toolbar" style={{ 'margin-bottom': '8px' }}>
+                          <strong style={{ 'font-size': '0.92rem' }}>
+                            <Show
+                              when={isRouteAnchorSelected()}
+                              fallback={
+                                <Compass
+                                  size={14}
+                                  style={{ 'vertical-align': '-2px', 'margin-right': '5px' }}
+                                />
+                              }
+                            >
+                              <Route
+                                size={14}
+                                style={{ 'vertical-align': '-2px', 'margin-right': '5px' }}
+                              />
+                            </Show>
+                            {isRouteAnchorSelected()
+                              ? `Along the Route (${visibleResults().length})`
+                              : `Discovered (${visibleResults().length})`}
+                          </strong>
+                          <Show when={inspectPin()}>
+                            <button
+                              type="button"
+                              class="btn btn-sm btn-ghost"
+                              onClick={() => setInspectPin(null)}
+                            >
+                              Clear Pin
+                            </button>
+                          </Show>
+                        </div>
 
                     <Show
                       when={visibleResults().length > 0}
@@ -715,8 +1069,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                               type="button"
                               class="discover-list-card"
                               onClick={() => {
-                                setSelectedSavedId(null);
-                                setSelectedExternalId(item.place.externalId);
+                                openExternalDetail(item.place.externalId);
                                 setBookmarkNote('');
                                 map?.panTo([item.place.latitude, item.place.longitude]);
                               }}
@@ -762,7 +1115,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                         type="button"
                         class="icon-btn"
                         aria-label="Back to list"
-                        onClick={() => setSelectedSavedId(null)}
+                        onClick={closeDetailPanel}
                       >
                         <X size={16} />
                       </button>
@@ -847,7 +1200,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                       type="button"
                       class="icon-btn"
                       aria-label="Back to list"
-                      onClick={() => setSelectedExternalId(null)}
+                      onClick={closeDetailPanel}
                     >
                       <X size={16} />
                     </button>
@@ -1074,6 +1427,180 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
                 </div>
               );
             }}
+          </Show>
+            }
+          >
+            {(guide) => (
+              <div class="discover-region-guide">
+                <div class="row-between" style={{ 'margin-bottom': '6px' }}>
+                  <div style={{ display: 'flex', 'align-items': 'center', gap: '6px', 'min-width': 0 }}>
+                    <BookOpen size={15} aria-hidden="true" />
+                    <strong style={{ 'font-size': '0.95rem', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>
+                      {guide().title}
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                    <Show when={guide().url}>
+                      <a
+                        href={guide().url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="pill pill-link"
+                      >
+                        <ExternalLink size={11} style={{ 'margin-right': '3px' }} />
+                        Wikivoyage
+                      </a>
+                    </Show>
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      aria-label="Close Region Guide"
+                      onClick={closeDetailPanel}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <Show when={guide().summary}>
+                  <p class="card-body" style={{ 'font-size': '0.84rem', margin: '0 0 10px' }}>
+                    {guide().summary}
+                  </p>
+                </Show>
+
+                <Show when={availableRegionSections().length > 1}>
+                  <div class="chip-list" style={{ 'margin-bottom': '10px' }}>
+                    <button
+                      type="button"
+                      class="chip"
+                      classList={{ active: regionSection() === 'all' }}
+                      onClick={() => setRegionSection('all')}
+                    >
+                      All ({guide().listings.length})
+                    </button>
+                    <For each={availableRegionSections()}>
+                      {(sec) => (
+                        <button
+                          type="button"
+                          class="chip"
+                          classList={{ active: regionSection() === sec }}
+                          onClick={() => setRegionSection(sec)}
+                        >
+                          {REGION_GUIDE_SECTION_LABELS[sec]}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+
+                <Show when={activeTrips().length > 0}>
+                  <div class="discover-add-to-trip-row" style={{ 'margin-bottom': '10px' }}>
+                    <select
+                      class="select-input compact-select"
+                      aria-label="Optional trip for quick add"
+                      value={addToTripId()}
+                      onChange={(e) => setAddToTripId(e.currentTarget.value)}
+                    >
+                      <option value="" selected={addToTripId() === ''}>
+                        Save to Places only…
+                      </option>
+                      <For each={activeTrips()}>
+                        {(t) => (
+                          <option value={t.id} selected={t.id === addToTripId()}>
+                            Also add to: {t.name}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </div>
+                </Show>
+
+                <Show
+                  when={filteredRegionListings().length > 0}
+                  fallback={
+                    <div class="empty-state" style={{ padding: '16px 8px' }}>
+                      No structured listings found in this section. Open the Wikivoyage link above
+                      to read the full guide.
+                    </div>
+                  }
+                >
+                  <div class="list-stack">
+                    <For each={filteredRegionListings()}>
+                      {(listing) => {
+                        const existing = () =>
+                          existingDestByNormName().get(normalizePlaceName(listing.name)) ?? null;
+                        const key = () => `wv:${listing.section}:${listing.name}`;
+                        const isBusy = () => savingId() === key();
+                        return (
+                          <div class="discover-list-card" style={{ cursor: 'default' }}>
+                            <div class="discover-list-card-top">
+                              <strong class="discover-list-card-name">{listing.name}</strong>
+                              <span class="pill" style={{ 'margin-left': 'auto' }}>
+                                {REGION_GUIDE_SECTION_LABELS[listing.section]}
+                              </span>
+                            </div>
+                            <div class="chip-list" style={{ 'margin-top': '4px' }}>
+                              <span class="pill">{listing.category}</span>
+                              <Show when={existing()}>
+                                {(dest) => (
+                                  <A href={destinationHref(dest().id)} class="pill pill-accent">
+                                    In Places
+                                  </A>
+                                )}
+                              </Show>
+                            </div>
+                            <Show when={listing.summary}>
+                              <p class="discover-list-card-summary">{listing.summary}</p>
+                            </Show>
+                            <div class="discover-actions-row" style={{ 'margin-top': '8px' }}>
+                              <Show when={listing.latitude !== null && listing.longitude !== null}>
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-ghost"
+                                  onClick={() => {
+                                    if (
+                                      map &&
+                                      listing.latitude !== null &&
+                                      listing.longitude !== null
+                                    ) {
+                                      map.setView([listing.latitude, listing.longitude], 15);
+                                    }
+                                  }}
+                                >
+                                  <MapPin size={12} />
+                                  Map
+                                </button>
+                              </Show>
+                              <Show when={!existing() || addToTripId()}>
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-primary"
+                                  disabled={isBusy()}
+                                  onClick={() =>
+                                    void handleSaveRegionListing(listing, {
+                                      addToTripId: addToTripId() || null,
+                                    })
+                                  }
+                                >
+                                  <Show when={addToTripId()} fallback={<BookmarkPlus size={12} />}>
+                                    <Plus size={12} />
+                                  </Show>
+                                  {isBusy()
+                                    ? 'Saving…'
+                                    : addToTripId()
+                                      ? 'Add to Trip'
+                                      : 'Save to Places'}
+                                </button>
+                              </Show>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            )}
           </Show>
         </aside>
       </div>

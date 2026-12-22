@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   annotateDiscoveredPlaces,
+  buildTripRoutePolyline,
   discoveredPlaceToDraft,
+  distanceToPolylineMeters,
+  findSavedPlacesAlongRoute,
   findSavedPlacesNearby,
   formatDiscoveryDistance,
+  mergeCorridorDiscoveredPlaces,
   milesToMeters,
   resolveTripDiscoveryAnchors,
+  sampleRouteCorridorPoints,
   type DiscoveredPlace,
 } from './discovery';
 import type { Lodging } from './logistics';
@@ -258,5 +263,75 @@ describe('discovery engine', () => {
     expect(formatDiscoveryDistance(100)).toContain('ft');
     expect(formatDiscoveryDistance(4828)).toBe('3.0 mi');
     expect(formatDiscoveryDistance(24140)).toBe('15 mi');
+  });
+
+  it('builds trip route polylines, samples corridor points, and finds places along the route', () => {
+    const polyline: Array<[number, number]> = [
+      [45.4744, -84.6669], // Burt Lake
+      [46.411, -86.6476], // Munising (~180 km NW)
+    ];
+
+    const samples = sampleRouteCorridorPoints(polyline, 4);
+    expect(samples).toHaveLength(4);
+    expect(samples[0]).toEqual({ latitude: 45.4744, longitude: -84.6669 });
+    expect(samples[3]).toEqual({ latitude: 46.411, longitude: -86.6476 });
+
+    // Mackinac Bridge sits near the midpoint of that corridor
+    const distMackinac = distanceToPolylineMeters(45.8174, -84.7278, polyline);
+    expect(distMackinac).toBeLessThan(milesToMeters(35));
+
+    const places: Destination[] = [
+      makePlace({ id: 'd_mid', name: 'Midway Stop', latitude: 45.95, longitude: -85.65 }),
+      makePlace({ id: 'd_far', name: 'Key West', latitude: 24.555, longitude: -81.78 }),
+    ];
+
+    const along = findSavedPlacesAlongRoute(polyline, places, [], {
+      corridorWidthM: milesToMeters(15),
+      onlyUnvisited: true,
+    });
+    expect(along.map((x) => x.destination.id)).toEqual(['d_mid']);
+
+    const merged = mergeCorridorDiscoveredPlaces(
+      [
+        [makeDiscovered({ externalId: 'w1', name: 'Midway Falls', latitude: 45.95, longitude: -85.65 })],
+        [
+          makeDiscovered({ externalId: 'w2', name: 'Midway Falls', latitude: 45.95, longitude: -85.65 }),
+          makeDiscovered({ externalId: 'w3', name: 'Too Far Away', latitude: 40.0, longitude: -80.0 }),
+        ],
+      ],
+      polyline,
+      milesToMeters(15),
+    );
+    expect(merged.map((p) => p.name)).toEqual(['Midway Falls']);
+
+    const built = buildTripRoutePolyline(
+      [],
+      [
+        {
+          id: 'v1',
+          trip: 't1',
+          destination: 'd_mid',
+          status: 'planned',
+          date: '2026-07-24',
+          time: null,
+          sort_order: 1,
+          verdict: null,
+          notes: '',
+        },
+        {
+          id: 'v2',
+          trip: 't1',
+          destination: 'd_far',
+          status: 'planned',
+          date: '2026-07-25',
+          time: null,
+          sort_order: 2,
+          verdict: null,
+          notes: '',
+        },
+      ],
+      places,
+    );
+    expect(built).toHaveLength(2);
   });
 });

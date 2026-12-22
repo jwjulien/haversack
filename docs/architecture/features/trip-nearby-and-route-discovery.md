@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 7d3a9c54-2e18-4f6b-b814-9e2c5a1d8073
 modified_by: jared
-modified_on: '2026-12-22T14:40:00Z'
+modified_on: '2026-12-22T16:35:00Z'
 priority: high
-status: planned
+status: completed
 title: Trip Nearby and Route Discovery
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab

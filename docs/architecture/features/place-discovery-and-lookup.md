@@ -6,9 +6,9 @@ depends_on:
 horizon: next
 id: 4b8e2f19-7a31-4c8d-9e52-1a6d8c3f7041
 modified_by: jared
-modified_on: '2026-12-22T14:40:00Z'
+modified_on: '2026-12-22T16:35:00Z'
 priority: high
-status: planned
+status: completed
 title: Place Discovery and Lookup
 uses_concepts:
   - 65893ff8-cd10-4230-a3c1-216c9b171f5d

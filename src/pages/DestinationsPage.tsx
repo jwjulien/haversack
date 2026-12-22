@@ -144,6 +144,7 @@ export function DestinationsPage() {
     setSearchParams({
       view: mode === 'list' ? undefined : mode,
       tab: undefined,
+      ...(mode !== 'discover' ? { dp: undefined, ds: undefined, dg: undefined } : {}),
     });
   };
 
