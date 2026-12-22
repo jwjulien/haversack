@@ -85,10 +85,35 @@ export function DestinationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [data, { refetch }] = createResource(fetchPlacesIndex);
 
-  const [destSearch, setDestSearch] = createSignal('');
-  const [categoryFilter, setCategoryFilter] = createSignal<'all' | PlaceCategory>('all');
-  const [tagFilter, setTagFilter] = createSignal<string>('all');
-  const [stanceFilter, setStanceFilter] = createSignal<'all' | PlaceStance>('all');
+  const firstParam = (val: string | string[] | undefined): string =>
+    Array.isArray(val) ? (val[0] ?? '') : (val ?? '');
+
+  const destSearch = () => firstParam(searchParams.q);
+  const setDestSearch = (val: string) => {
+    setSearchParams({ q: val.trim() ? val : undefined }, { replace: true });
+  };
+
+  const categoryFilter = (): 'all' | PlaceCategory => {
+    const raw = firstParam(searchParams.category) as PlaceCategory;
+    return CATEGORIES.includes(raw) ? raw : 'all';
+  };
+  const setCategoryFilter = (val: 'all' | PlaceCategory) => {
+    setSearchParams({ category: val === 'all' ? undefined : val }, { replace: true });
+  };
+
+  const tagFilter = () => firstParam(searchParams.tag) || 'all';
+  const setTagFilter = (val: string) => {
+    setSearchParams({ tag: val === 'all' ? undefined : val }, { replace: true });
+  };
+
+  const stanceFilter = (): 'all' | PlaceStance => {
+    const raw = firstParam(searchParams.stance);
+    if (raw === 'recommended' || raw === 'neutral' || raw === 'avoid') return raw;
+    return 'all';
+  };
+  const setStanceFilter = (val: 'all' | PlaceStance) => {
+    setSearchParams({ stance: val === 'all' ? undefined : val }, { replace: true });
+  };
 
   const [showDestForm, setShowDestForm] = createSignal(false);
   const [destName, setDestName] = createSignal('');
