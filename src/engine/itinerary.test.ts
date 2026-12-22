@@ -445,4 +445,46 @@ describe('itinerary projections (by-day and by-base)', () => {
     expect(wpChapters[0].visits).toHaveLength(0);
     expect(wpChapters[1].visits.map((v) => v.visit.id)).toEqual(['v_camden']);
   });
+
+  it('interleaves waypoints and mid-trip lodging in route order between Getting There and Heading Home', () => {
+    const waypoints = [
+      { id: 'w1', label: 'Stop 1', latitude: 43.6, longitude: -83.9, approx_nights: 1, notes: '' },
+      { id: 'w2', label: 'Stop 2', latitude: 42.9, longitude: -78.8, approx_nights: 1, notes: '' },
+      { id: 'w3', label: 'Stop 3', latitude: 44.4, longitude: -68.2, approx_nights: 1, notes: '' },
+    ];
+    const midHotel = makeLodging({
+      id: 'l_mid',
+      name: 'Holiday Inn Express',
+      check_in: '2027-06-01',
+      check_out: '2027-06-03',
+      latitude: 42.91,
+      longitude: -78.82,
+    });
+
+    const byBase = buildItineraryByBase(
+      { start: '2027-05-30', end: '2027-06-05' },
+      [midHotel],
+      [],
+      [],
+      new Map(),
+      waypoints,
+    );
+
+    const sequence = byBase.chapters.map((c) => {
+      if (c.kind === 'waypoint') return `wp:${c.waypoint.id}`;
+      if (c.kind === 'stay') return `stay:${c.lodging.id}`;
+      return c.kind;
+    });
+
+    expect(sequence).toEqual([
+      'arrival',
+      'uncovered_gap',
+      'wp:w1',
+      'stay:l_mid',
+      'wp:w2',
+      'uncovered_gap',
+      'wp:w3',
+      'return',
+    ]);
+  });
 });

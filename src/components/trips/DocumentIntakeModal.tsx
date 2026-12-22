@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import {
   generateTripEntries,
   INTAKE_DOCUMENT_TYPE_LABELS,
@@ -676,20 +677,23 @@ export function DocumentIntakeModal(props: DocumentIntakeModalProps) {
                           </label>
                           <label class="cs-field">
                             <span class="cs-field-label">Start Date</span>
-                            <input
-                              class="input"
-                              type="date"
+                            <TripDatePicker
+                              ariaLabel="Start Date"
                               value={newTripStart()}
-                              onInput={(e) => setNewTripStart(e.currentTarget.value)}
+                              onChange={setNewTripStart}
+                              tripStart={newTripStart()}
+                              tripEnd={newTripEnd()}
                             />
                           </label>
                           <label class="cs-field">
                             <span class="cs-field-label">End Date</span>
-                            <input
-                              class="input"
-                              type="date"
+                            <TripDatePicker
+                              ariaLabel="End Date"
                               value={newTripEnd()}
-                              onInput={(e) => setNewTripEnd(e.currentTarget.value)}
+                              onChange={setNewTripEnd}
+                              tripStart={newTripStart()}
+                              tripEnd={newTripEnd()}
+                              fallbackMonthDate={newTripStart()}
                             />
                           </label>
                         </div>

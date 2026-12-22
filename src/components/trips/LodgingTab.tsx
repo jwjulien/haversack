@@ -13,6 +13,7 @@ import {
 import { For, Index, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
@@ -605,22 +606,25 @@ export function LodgingTab(props: LodgingTabProps) {
             <div class="editor-grid">
               <div class="field">
                 <label for="l-in">Check-in Date</label>
-                <input
+                <TripDatePicker
                   id="l-in"
-                  type="date"
                   required
                   value={lCheckIn()}
-                  onInput={(e) => setLCheckIn(e.currentTarget.value)}
+                  onChange={setLCheckIn}
+                  tripStart={props.trip.start}
+                  tripEnd={props.trip.end}
                 />
               </div>
               <div class="field">
                 <label for="l-out">Check-out Date</label>
-                <input
+                <TripDatePicker
                   id="l-out"
-                  type="date"
                   required
                   value={lCheckOut()}
-                  onInput={(e) => setLCheckOut(e.currentTarget.value)}
+                  onChange={setLCheckOut}
+                  tripStart={props.trip.start}
+                  tripEnd={props.trip.end}
+                  fallbackMonthDate={lCheckIn()}
                 />
               </div>
               <div class="field">
@@ -877,11 +881,12 @@ export function LodgingTab(props: LodgingTabProps) {
                   </div>
                   <div class="field">
                     <label for="l-book-by">Explicit Book-By Date (overrides lead time)</label>
-                    <input
+                    <TripDatePicker
                       id="l-book-by"
-                      type="date"
                       value={lBookBy()}
-                      onInput={(e) => setLBookBy(e.currentTarget.value)}
+                      onChange={setLBookBy}
+                      tripStart={props.trip.start}
+                      tripEnd={props.trip.end}
                     />
                   </div>
                 </div>
@@ -1287,10 +1292,12 @@ export function LodgingTab(props: LodgingTabProps) {
                           </div>
                           <div class="field">
                             <label>Deposit Date</label>
-                            <input
-                              type="date"
+                            <TripDatePicker
+                              ariaLabel="Deposit Date"
                               value={splitDepositDate()}
-                              onInput={(e) => setSplitDepositDate(e.currentTarget.value)}
+                              onChange={setSplitDepositDate}
+                              tripStart={props.trip.start}
+                              tripEnd={props.trip.end}
                             />
                           </div>
                         </div>

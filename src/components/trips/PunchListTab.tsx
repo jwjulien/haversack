@@ -1,5 +1,6 @@
 import { CheckCircle2, Plus } from 'lucide-solid';
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import {
   computeBookingReminderSuggestions,
   computeProgress,
@@ -307,11 +308,12 @@ export function PunchListTab(props: PunchListTabProps) {
             </div>
             <div class="field">
               <label for="late-task-due">Due Date (optional)</label>
-              <input
+              <TripDatePicker
                 id="late-task-due"
-                type="date"
                 value={taskDue()}
-                onInput={(e) => setTaskDue(e.currentTarget.value)}
+                onChange={setTaskDue}
+                tripStart={props.trip.start}
+                tripEnd={props.trip.end}
               />
             </div>
             <div class="field">

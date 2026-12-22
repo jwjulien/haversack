@@ -17,6 +17,7 @@ import {
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import {
   computeBudgetSummary,
   computeDerivedVariables,
@@ -824,10 +825,12 @@ export function BudgetTab(props: BudgetTabProps) {
               </Show>
               <div class="field">
                 <label>Date (optional)</label>
-                <input
-                  type="date"
+                <TripDatePicker
+                  ariaLabel="Expense Date"
                   value={expDate()}
-                  onInput={(e) => setExpDate(e.currentTarget.value)}
+                  onChange={setExpDate}
+                  tripStart={props.trip.start}
+                  tripEnd={props.trip.end}
                 />
               </div>
               <div class="field">

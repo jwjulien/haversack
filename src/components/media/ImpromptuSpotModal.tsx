@@ -1,12 +1,15 @@
 import { MapPin, Plus, X } from 'lucide-solid';
 import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import type { Destination, PlaceCategory, Visit } from '@/engine';
 import { focusField } from '@/lib/focus';
 import { createDestination, createVisit } from '@/lib/pb-places';
 
 export interface ImpromptuSpotModalProps {
   tripId: string;
+  tripStart?: string | null;
+  tripEnd?: string | null;
   latitude: number;
   longitude: number;
   defaultDate?: string | null;
@@ -171,11 +174,12 @@ export function ImpromptuSpotModal(props: ImpromptuSpotModalProps) {
           <div class="editor-grid">
             <div class="field">
               <label for="imp-visit-date">Visit Date</label>
-              <input
+              <TripDatePicker
                 id="imp-visit-date"
-                type="date"
                 value={date()}
-                onInput={(e) => setDate(e.currentTarget.value)}
+                onChange={setDate}
+                tripStart={props.tripStart}
+                tripEnd={props.tripEnd}
               />
             </div>
 

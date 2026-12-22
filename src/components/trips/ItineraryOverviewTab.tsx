@@ -338,73 +338,6 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
         onOpenPlaces={() => props.onOpenSection('places')}
       />
 
-      {/* Summary & Grouping Controls */}
-      <div class="card editor-card">
-        <div class="toolbar">
-          <div class="chip-list">
-            <Show when={coverage().totalNights > 0}>
-              <Show
-                when={
-                  coverage().uncoveredNights.length === 0 &&
-                  coverage().overlappingNights.length === 0
-                }
-                fallback={
-                  <span class="pill pill-warm">
-                    <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
-                    {coverage().coveredNights}/{coverage().totalNights} nights covered
-                  </span>
-                }
-              >
-                <span class="pill pill-accent">
-                  <CheckCircle2 size={12} style={{ 'margin-right': '4px' }} />
-                  {coverage().totalNights}/{coverage().totalNights} nights covered
-                </span>
-              </Show>
-            </Show>
-            <Show when={coverage().interStayGaps.length > 0}>
-              <span class="pill pill-warm">
-                <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
-                {coverage().interStayGaps.length} transit gap
-                {coverage().interStayGaps.length === 1 ? '' : 's'}
-              </span>
-            </Show>
-            <Show when={coverage().overlappingNights.length > 0}>
-              <span class="pill pill-danger">
-                <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
-                {coverage().overlappingNights.length} overlapping night
-                {coverage().overlappingNights.length === 1 ? '' : 's'}
-              </span>
-            </Show>
-            <span class="pill">
-              {props.lodgings.length} stay{props.lodgings.length === 1 ? '' : 's'} ·{' '}
-              {props.transits.length} transit · {props.visits.length} visit
-              {props.visits.length === 1 ? '' : 's'}
-            </span>
-          </div>
-
-          <div class="filter-group" role="group" aria-label="Group itinerary by">
-            <button
-              type="button"
-              class="chip"
-              classList={{ active: grouping() === 'base' }}
-              onClick={() => setUserGrouping('base')}
-            >
-              <Layers size={13} style={{ 'margin-right': '4px' }} />
-              By Home Base
-            </button>
-            <button
-              type="button"
-              class="chip"
-              classList={{ active: grouping() === 'day' }}
-              onClick={() => setUserGrouping('day')}
-            >
-              <Calendar size={13} style={{ 'margin-right': '4px' }} />
-              By Day
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Collapsible Itinerary & Route Map (with integrated Route Sketch controls) */}
       <Show when={hasMapData() || canEditTrip()}>
         <div class="card editor-card">
@@ -497,6 +430,73 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
           </Show>
         </div>
       </Show>
+
+      {/* Summary & Grouping Controls (placed directly above the Itinerary list) */}
+      <div class="card editor-card">
+        <div class="toolbar">
+          <div class="chip-list">
+            <Show when={coverage().totalNights > 0}>
+              <Show
+                when={
+                  coverage().uncoveredNights.length === 0 &&
+                  coverage().overlappingNights.length === 0
+                }
+                fallback={
+                  <span class="pill pill-warm">
+                    <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
+                    {coverage().coveredNights}/{coverage().totalNights} nights covered
+                  </span>
+                }
+              >
+                <span class="pill pill-accent">
+                  <CheckCircle2 size={12} style={{ 'margin-right': '4px' }} />
+                  {coverage().totalNights}/{coverage().totalNights} nights covered
+                </span>
+              </Show>
+            </Show>
+            <Show when={coverage().interStayGaps.length > 0}>
+              <span class="pill pill-warm">
+                <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
+                {coverage().interStayGaps.length} transit gap
+                {coverage().interStayGaps.length === 1 ? '' : 's'}
+              </span>
+            </Show>
+            <Show when={coverage().overlappingNights.length > 0}>
+              <span class="pill pill-danger">
+                <AlertTriangle size={12} style={{ 'margin-right': '4px' }} />
+                {coverage().overlappingNights.length} overlapping night
+                {coverage().overlappingNights.length === 1 ? '' : 's'}
+              </span>
+            </Show>
+            <span class="pill">
+              {props.lodgings.length} stay{props.lodgings.length === 1 ? '' : 's'} ·{' '}
+              {props.transits.length} transit · {props.visits.length} visit
+              {props.visits.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="Group itinerary by">
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: grouping() === 'base' }}
+              onClick={() => setUserGrouping('base')}
+            >
+              <Layers size={13} style={{ 'margin-right': '4px' }} />
+              By Home Base
+            </button>
+            <button
+              type="button"
+              class="chip"
+              classList={{ active: grouping() === 'day' }}
+              onClick={() => setUserGrouping('day')}
+            >
+              <Calendar size={13} style={{ 'margin-right': '4px' }} />
+              By Day
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* Main Itinerary View */}
       <Switch>

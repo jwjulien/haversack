@@ -32,3 +32,4 @@ export * from './voting';
 export * from './climate';
 export * from './discovery';
 export * from './waypoints';
+export * from './calendar';

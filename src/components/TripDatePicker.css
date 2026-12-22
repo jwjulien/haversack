@@ -1,0 +1,193 @@
+/* ===== Trip-Aware Custom Date Picker ===== */
+.trip-date-trigger {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.trip-date-input {
+  width: 100%;
+  padding-right: 56px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-date-icon-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.trip-date-icon-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.trip-date-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.trip-date-clear-btn {
+  right: 32px;
+}
+
+.trip-date-popover {
+  position: fixed;
+  z-index: 2200;
+  width: 288px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trip-date-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.trip-date-month-title {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.trip-date-span-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.trip-date-span-pill:hover {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.trip-date-span-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--accent-primary-soft);
+  border: 1px solid var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.trip-date-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.trip-date-weekday {
+  padding: 2px 0;
+}
+
+.trip-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+}
+
+.trip-date-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.trip-date-cell:hover {
+  background: var(--bg-surface-hover);
+}
+
+.trip-date-cell.is-outside {
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.trip-date-cell.in-trip-range {
+  background: var(--accent-primary-soft);
+  border-radius: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.trip-date-cell.is-trip-start {
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+  box-shadow: inset 2px 0 0 var(--accent-primary);
+}
+
+.trip-date-cell.is-trip-end {
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  box-shadow: inset -2px 0 0 var(--accent-primary);
+}
+
+.trip-date-cell.is-trip-start.is-trip-end {
+  box-shadow: inset 0 0 0 1.5px var(--accent-primary);
+}
+
+.trip-date-cell.is-today {
+  border-color: var(--accent-warm);
+}
+
+.trip-date-cell.is-selected {
+  background: var(--accent-primary) !important;
+  color: #0e1410 !important;
+  border-radius: var(--radius-sm) !important;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.trip-date-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}

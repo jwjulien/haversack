@@ -21,6 +21,7 @@ import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import { CoordinatePicker } from '@/components/maps/CoordinatePicker';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { DiscoverMapWorkspace } from '@/components/places/DiscoverMapWorkspace';
@@ -1062,10 +1063,12 @@ export function PlacesTab(props: PlacesTabProps) {
                           <div class="editor-grid">
                             <div class="field">
                               <label>Date</label>
-                              <input
-                                type="date"
+                              <TripDatePicker
+                                ariaLabel="Visit Date"
                                 value={visitDate()}
-                                onInput={(e) => setVisitDate(e.currentTarget.value)}
+                                onChange={setVisitDate}
+                                tripStart={props.trip.start}
+                                tripEnd={props.trip.end}
                               />
                             </div>
                             <div class="field">
@@ -1203,10 +1206,12 @@ export function PlacesTab(props: PlacesTabProps) {
                                 </div>
                                 <div class="field">
                                   <label>Explicit Book-By Date (overrides lead time)</label>
-                                  <input
-                                    type="date"
+                                  <TripDatePicker
+                                    ariaLabel="Explicit Book-By Date"
                                     value={visitBookBy()}
-                                    onInput={(e) => setVisitBookBy(e.currentTarget.value)}
+                                    onChange={setVisitBookBy}
+                                    tripStart={props.trip.start}
+                                    tripEnd={props.trip.end}
                                   />
                                 </div>
                               </div>

@@ -3,6 +3,7 @@ import { BedDouble, BookOpen, MapPin, Pencil, Plus, Sparkles, Trash2, X } from '
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import { PhotoStrip } from '@/components/media/PhotoStrip';
 import {
   DailyRecapDrawer,
@@ -335,12 +336,13 @@ export function JournalTab(props: JournalTabProps) {
         </div>
         <div class="field">
           <label for="je-date">Date</label>
-          <input
+          <TripDatePicker
             id="je-date"
-            type="date"
             required
             value={noteDate()}
-            onInput={(e) => setNoteDate(e.currentTarget.value)}
+            onChange={setNoteDate}
+            tripStart={props.trip.start}
+            tripEnd={props.trip.end}
           />
         </div>
         <div class="field">

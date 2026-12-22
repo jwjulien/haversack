@@ -24,6 +24,7 @@ import {
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
+import { TripDatePicker } from '@/components/TripDatePicker';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
 import {
@@ -596,11 +597,12 @@ export function TransitTab(props: TransitTabProps) {
                 <div class="transit-datetime-row">
                   <div class="field">
                     <label for="t-dep-date">Date</label>
-                    <input
+                    <TripDatePicker
                       id="t-dep-date"
-                      type="date"
                       value={tDepDate()}
-                      onInput={(e) => setTDepDate(e.currentTarget.value)}
+                      onChange={setTDepDate}
+                      tripStart={props.trip.start}
+                      tripEnd={props.trip.end}
                     />
                   </div>
                   <div class="field">
@@ -692,11 +694,13 @@ export function TransitTab(props: TransitTabProps) {
                 <div class="transit-datetime-row">
                   <div class="field">
                     <label for="t-arr-date">Date</label>
-                    <input
+                    <TripDatePicker
                       id="t-arr-date"
-                      type="date"
                       value={tArrDate()}
-                      onInput={(e) => setTArrDate(e.currentTarget.value)}
+                      onChange={setTArrDate}
+                      tripStart={props.trip.start}
+                      tripEnd={props.trip.end}
+                      fallbackMonthDate={tDepDate()}
                     />
                   </div>
                   <div class="field">
@@ -891,11 +895,12 @@ export function TransitTab(props: TransitTabProps) {
                   </div>
                   <div class="field">
                     <label for="t-book-by">Explicit Book-By Date (overrides lead time)</label>
-                    <input
+                    <TripDatePicker
                       id="t-book-by"
-                      type="date"
                       value={tBookBy()}
-                      onInput={(e) => setTBookBy(e.currentTarget.value)}
+                      onChange={setTBookBy}
+                      tripStart={props.trip.start}
+                      tripEnd={props.trip.end}
                     />
                   </div>
                 </div>
