@@ -69,6 +69,7 @@ import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import { getProtectedFileToken, listTripPhotos } from '@/lib/pb-journal';
 import {
   createDestination,
+  createVisit,
   deleteDestination,
   listDestinations,
   listVisits,
@@ -356,6 +357,53 @@ export function DestinationDetailPage() {
   const [nearbyLoadedForId, setNearbyLoadedForId] = createSignal<string | null>(null);
   const [nearbyWarning, setNearbyWarning] = createSignal<string | null>(null);
   const [savingNearbyId, setSavingNearbyId] = createSignal<string | null>(null);
+
+  // Add this Place to an Idea / Planning Trip
+  const [selectedTripId, setSelectedTripId] = createSignal('');
+  const [addingToTrip, setAddingToTrip] = createSignal(false);
+  const [addedTripNotice, setAddedTripNotice] = createSignal<string | null>(null);
+
+  const plannableTrips = createMemo(() => {
+    const trips = data()?.trips ?? [];
+    return trips
+      .filter((t) => t.status === 'idea' || t.status === 'planning')
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'planning' ? -1 : 1;
+        return (a.start ?? '9999-99-99').localeCompare(b.start ?? '9999-99-99');
+      });
+  });
+
+  const linkedTripIds = createMemo(() => new Set(placeVisits().map((v) => v.trip)));
+
+  const handleAddToTrip = async () => {
+    const p = place();
+    const tripId = selectedTripId();
+    if (!p || !tripId) return;
+    setError(null);
+    setAddedTripNotice(null);
+    setAddingToTrip(true);
+    try {
+      const existingOnTrip = (data()?.visits ?? []).filter((v) => v.trip === tripId);
+      await createVisit({
+        trip: tripId,
+        destination: p.id,
+        status: 'planned',
+        date: null,
+        time: null,
+        sort_order: existingOnTrip.length + 1,
+        verdict: null,
+        notes: '',
+      });
+      const targetTrip = plannableTrips().find((t) => t.id === tripId);
+      setSelectedTripId('');
+      setAddedTripNotice(targetTrip ? `Added to "${targetTrip.name}"` : 'Added to trip');
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add place to trip.');
+    } finally {
+      setAddingToTrip(false);
+    }
+  };
 
   const savedNearby = createMemo(() => {
     const p = place();
@@ -936,13 +984,58 @@ export function DestinationDetailPage() {
               </div>
 
               <div class="card editor-card">
-                <h3 class="card-title">Visit History ({placeVisits().length})</h3>
+                <div class="toolbar" style={{ 'margin-bottom': '10px' }}>
+                  <h3 class="card-title" style={{ margin: 0 }}>
+                    Visit History ({placeVisits().length})
+                  </h3>
+                  <Show when={plannableTrips().length > 0}>
+                    <div class="inline-form" style={{ gap: '6px' }}>
+                      <select
+                        class="select-input compact-select"
+                        aria-label="Add this place to an idea or planning trip"
+                        value={selectedTripId()}
+                        onChange={(e) => {
+                          setSelectedTripId(e.currentTarget.value);
+                          setAddedTripNotice(null);
+                        }}
+                      >
+                        <option value="" selected={selectedTripId() === ''}>
+                          Add to trip…
+                        </option>
+                        <For each={plannableTrips()}>
+                          {(t) => (
+                            <option value={t.id} selected={t.id === selectedTripId()}>
+                              {t.name} ({t.status}
+                              {linkedTripIds().has(t.id) ? ' · already added' : ''})
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-primary"
+                        disabled={!selectedTripId() || addingToTrip()}
+                        onClick={() => void handleAddToTrip()}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        {addingToTrip() ? 'Adding…' : 'Add to Trip'}
+                      </button>
+                    </div>
+                  </Show>
+                </div>
+                <Show when={addedTripNotice()}>
+                  {(msg) => (
+                    <div class="pill pill-accent" style={{ 'margin-bottom': '10px', width: 'fit-content' }}>
+                      {msg()}
+                    </div>
+                  )}
+                </Show>
                 <Show
                   when={placeVisits().length > 0}
                   fallback={
                     <p class="card-body">
-                      No visits logged yet. Add this place to any Trip from its{' '}
-                      <strong>Places &amp; Visits</strong> tab.
+                      No visits logged yet. Pick an idea or planning trip above to add this place,
+                      or add it from a Trip&apos;s <strong>Places &amp; Visits</strong> tab.
                     </p>
                   }
                 >
