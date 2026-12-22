@@ -62,6 +62,8 @@ export type AnswersMap = Record<string, AnswerValue>;
 
 export type AttributeSuggestionScope = 'any' | 'lodging' | 'visit';
 export type AttributeMatchOp = 'truthy' | 'equals' | 'contains';
+export type ClimateMetric = 'expected_low_f' | 'expected_high_f' | 'rain_chance_pct';
+export type ClimateCompareOp = 'lt' | 'lte' | 'gt' | 'gte';
 
 export type QuestionSuggestionRule =
   | {
@@ -80,6 +82,13 @@ export type QuestionSuggestionRule =
   | {
       source: 'transit_mode';
       mode: string;
+      suggest: boolean | string;
+    }
+  | {
+      source: 'climate';
+      metric: ClimateMetric;
+      op: ClimateCompareOp;
+      threshold: number;
       suggest: boolean | string;
     };
 

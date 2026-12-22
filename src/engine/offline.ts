@@ -1,4 +1,5 @@
 import type { BudgetCategory, Expense, ExpenseStatus, TripExchangeRates } from './budget';
+import type { TripClimateCache } from './climate';
 import type { TripDocument } from './documents';
 import type { EmergencyFacility, EmergencyProfile } from './emergency';
 import type { Lodging, Transit } from './logistics';
@@ -20,6 +21,7 @@ export interface OfflineTripSnapshot {
   home_currency: string;
   exchange_rates: TripExchangeRates;
   notes: string;
+  climate_cache?: TripClimateCache | null;
 }
 
 export interface OfflineHouseholdUser {

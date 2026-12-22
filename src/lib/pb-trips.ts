@@ -5,6 +5,7 @@ import type {
   GeneratedEntry,
   ItemKind,
   RegenerateDiff,
+  TripClimateCache,
   TripEntry,
   TripEntryState,
   TripExchangeRates,
@@ -34,6 +35,7 @@ export interface TripRecord {
   home_currency: string;
   exchange_rates: TripExchangeRates;
   notes: string;
+  climate_cache?: TripClimateCache | null;
 }
 
 export interface TripSharingPatch {
@@ -104,7 +106,17 @@ function mapTrip(rec: RecordModel): TripRecord {
         : DEFAULT_HOME_CURRENCY,
     exchange_rates: parseExchangeRates(rec.exchange_rates),
     notes: typeof rec.notes === 'string' ? rec.notes : '',
+    climate_cache: parseClimateCache(rec.climate_cache),
   };
+}
+
+function parseClimateCache(raw: unknown): TripClimateCache | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<TripClimateCache>;
+  if (obj.version !== 1 || typeof obj.fingerprint !== 'string' || !Array.isArray(obj.bases)) {
+    return null;
+  }
+  return obj as TripClimateCache;
 }
 
 function parseExchangeRates(raw: unknown): TripExchangeRates {
@@ -340,6 +352,18 @@ export async function updateTrip(
 
 export async function deleteTrip(tripId: string): Promise<void> {
   await pb.collection('trips').delete(tripId);
+}
+
+export async function updateTripClimateCache(
+  tripId: string,
+  climateCache: TripClimateCache,
+): Promise<TripRecord> {
+  const rec = await pb.collection('trips').update(
+    tripId,
+    { climate_cache: climateCache },
+    { requestKey: null },
+  );
+  return mapTrip(rec);
 }
 
 export async function addLateTripEntry(payload: AddLateEntryPayload): Promise<TripEntry> {

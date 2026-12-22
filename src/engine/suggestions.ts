@@ -1,9 +1,11 @@
+import type { TripClimateCache } from './climate';
 import { resolveLodgingAttributes, type Lodging, type Transit } from './logistics';
 import type { Spot, Visit } from './places';
 import type {
   AnswersMap,
   AnswerValue,
   AttributeMatchOp,
+  ClimateCompareOp,
   Question,
   QuestionSuggestionRule,
 } from './types';
@@ -13,6 +15,7 @@ export interface TripItineraryContext {
   transits: Transit[];
   visits: Visit[];
   spots: Spot[];
+  climate?: TripClimateCache | null;
 }
 
 export interface ItinerarySuggestion {
@@ -68,11 +71,26 @@ function findAttributeEntry(
   return null;
 }
 
+function compareClimateThreshold(value: number, op: ClimateCompareOp, threshold: number): boolean {
+  if (op === 'lt') return value < threshold;
+  if (op === 'lte') return value <= threshold;
+  if (op === 'gt') return value > threshold;
+  return value >= threshold;
+}
+
+function climateOpSymbol(op: ClimateCompareOp): string {
+  if (op === 'lt') return '<';
+  if (op === 'lte') return '≤';
+  if (op === 'gt') return '>';
+  return '≥';
+}
+
 function evaluateRuleMatches(
   rule: QuestionSuggestionRule,
   activeLodgings: Array<{ lodging: Lodging; attrs: Record<string, string> }>,
   activeVisits: Array<{ visit: Visit; spot: Spot }>,
   activeTransits: Transit[],
+  climate: TripClimateCache | null | undefined,
 ): string[] {
   const reasons: string[] = [];
 
@@ -107,6 +125,35 @@ function evaluateRuleMatches(
       if (transit.mode.toLowerCase() === targetMode) {
         const label = transit.title.trim() || transit.mode.replace('_', ' ');
         reasons.push(`${label} (${transit.mode.replace('_', ' ')})`);
+      }
+    }
+  } else if (rule.source === 'climate') {
+    if (climate && climate.mode === 'dated' && climate.envelope) {
+      const env = climate.envelope;
+      const years = Math.max(1, climate.yearsEnd - climate.yearsStart + 1);
+      const sym = climateOpSymbol(rule.op);
+
+      if (
+        rule.metric === 'expected_low_f' &&
+        compareClimateThreshold(env.minExpectedLowF, rule.op, rule.threshold)
+      ) {
+        reasons.push(
+          `${years}-yr historical lows of ${env.minExpectedLowF}°F at ${env.coldestBaseLabel} (${sym} ${rule.threshold}°F)`,
+        );
+      } else if (
+        rule.metric === 'expected_high_f' &&
+        compareClimateThreshold(env.maxExpectedHighF, rule.op, rule.threshold)
+      ) {
+        reasons.push(
+          `${years}-yr historical highs of ${env.maxExpectedHighF}°F at ${env.warmestBaseLabel} (${sym} ${rule.threshold}°F)`,
+        );
+      } else if (
+        rule.metric === 'rain_chance_pct' &&
+        compareClimateThreshold(env.maxRainDayPct, rule.op, rule.threshold)
+      ) {
+        reasons.push(
+          `${years}-yr historical rain on ~${env.maxRainDayPct}% of days at ${env.wettestBaseLabel} (${sym} ${rule.threshold}%)`,
+        );
       }
     }
   }
@@ -155,7 +202,13 @@ export function computeItinerarySuggestions(
       const allReasons: string[] = [];
       let suggestedBool: boolean | null = null;
       for (const rule of rules) {
-        const reasons = evaluateRuleMatches(rule, activeLodgings, activeVisits, activeTransits);
+        const reasons = evaluateRuleMatches(
+          rule,
+          activeLodgings,
+          activeVisits,
+          activeTransits,
+          itinerary.climate,
+        );
         if (reasons.length > 0) {
           if (suggestedBool === null) {
             suggestedBool = typeof rule.suggest === 'boolean' ? rule.suggest : true;
@@ -180,7 +233,13 @@ export function computeItinerarySuggestions(
       for (const rule of rules) {
         const val = String(rule.suggest);
         if (optionSet.size > 0 && !optionSet.has(val)) continue;
-        const reasons = evaluateRuleMatches(rule, activeLodgings, activeVisits, activeTransits);
+        const reasons = evaluateRuleMatches(
+          rule,
+          activeLodgings,
+          activeVisits,
+          activeTransits,
+          itinerary.climate,
+        );
         if (reasons.length > 0) {
           suggestions.push({
             questionKey: question.key,
@@ -201,7 +260,13 @@ export function computeItinerarySuggestions(
       for (const rule of rules) {
         const val = String(rule.suggest);
         if (optionSet.size > 0 && !optionSet.has(val)) continue;
-        const reasons = evaluateRuleMatches(rule, activeLodgings, activeVisits, activeTransits);
+        const reasons = evaluateRuleMatches(
+          rule,
+          activeLodgings,
+          activeVisits,
+          activeTransits,
+          itinerary.climate,
+        );
         if (reasons.length > 0) {
           if (!matchedValues.includes(val)) matchedValues.push(val);
           for (const r of reasons) {
@@ -305,5 +370,16 @@ export function formatSuggestionRuleSummary(
     return `Lodging kind = ${rule.kind.replace('_', ' ')} → ${targetLabel}`;
   }
 
-  return `Transit mode = ${rule.mode.replace('_', ' ')} → ${targetLabel}`;
+  if (rule.source === 'transit_mode') {
+    return `Transit mode = ${rule.mode.replace('_', ' ')} → ${targetLabel}`;
+  }
+
+  const metricLabel =
+    rule.metric === 'expected_low_f'
+      ? 'Expected low'
+      : rule.metric === 'expected_high_f'
+        ? 'Expected high'
+        : 'Rain chance';
+  const unitSuffix = rule.metric === 'rain_chance_pct' ? '%' : '°F';
+  return `${metricLabel} ${climateOpSymbol(rule.op)} ${rule.threshold}${unitSuffix} → ${targetLabel}`;
 }

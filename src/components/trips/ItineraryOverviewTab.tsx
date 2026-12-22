@@ -15,6 +15,7 @@ import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { TripRouteMap } from '@/components/maps/TripRouteMap';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
+import { TripClimateCard } from '@/components/trips/TripClimateCard';
 import { LODGING_KIND_LABELS, type LodgingPrefill } from '@/components/trips/LodgingTab';
 import {
   TRANSIT_MODE_LABELS,
@@ -34,6 +35,7 @@ import {
   type Lodging,
   type Spot,
   type Transit,
+  type TripClimateCache,
   type TripEntry,
   type Visit,
 } from '@/engine';
@@ -47,7 +49,13 @@ export interface ItineraryOverviewTabProps {
   lodgings: Lodging[];
   transits: Transit[];
   entries?: TripEntry[];
+  climate?: TripClimateCache | null;
+  climateHasCoords?: boolean;
+  climateLoading?: boolean;
+  climateError?: string | null;
+  isOnline?: boolean;
   canEdit?: boolean;
+  onRefreshClimate?: () => void;
   onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onMarkBookingDone?: (entry: TripEntry) => void;
@@ -220,6 +228,17 @@ export function ItineraryOverviewTab(props: ItineraryOverviewTabProps) {
           onOpenPunchList={props.onOpenPunchList}
         />
       </Show>
+
+      <TripClimateCard
+        climate={props.climate ?? null}
+        hasCoordinates={Boolean(props.climateHasCoords)}
+        isDated={Boolean(props.trip.start)}
+        loading={Boolean(props.climateLoading)}
+        error={props.climateError ?? null}
+        isOnline={props.isOnline !== false}
+        onRefresh={() => props.onRefreshClimate?.()}
+        onOpenPlaces={() => props.onOpenSection('places')}
+      />
 
       {/* Summary & Grouping Controls */}
       <div class="card editor-card">

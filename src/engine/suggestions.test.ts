@@ -347,5 +347,91 @@ describe('computeItinerarySuggestions', () => {
         travelStyleQuestion,
       ),
     ).toBe('Transit mode = flight → Flying');
+
+    expect(
+      formatSuggestionRuleSummary({
+        source: 'climate',
+        metric: 'expected_low_f',
+        op: 'lt',
+        threshold: 50,
+        suggest: true,
+      }),
+    ).toBe('Expected low < 50°F → Yes');
+  });
+
+  it('evaluates historical climate thresholds on dated trips and ignores undated annual profiles', () => {
+    const rainGearQuestion: Question = {
+      id: 'q_rain',
+      key: 'rain_gear',
+      label: 'Bring Rain Gear?',
+      type: 'bool',
+      order: 10,
+      show_when: null,
+      suggest_from: [
+        { source: 'climate', metric: 'rain_chance_pct', op: 'gte', threshold: 40, suggest: true },
+      ],
+    };
+    const weatherTierQuestion: Question = {
+      id: 'q_weather',
+      key: 'weather_tier',
+      label: 'Expected Weather',
+      type: 'single',
+      options: [
+        { value: 'cold', label: 'Cold' },
+        { value: 'cool', label: 'Cool' },
+        { value: 'warm', label: 'Warm' },
+      ],
+      order: 11,
+      show_when: null,
+      suggest_from: [
+        { source: 'climate', metric: 'expected_low_f', op: 'lt', threshold: 35, suggest: 'cold' },
+        { source: 'climate', metric: 'expected_low_f', op: 'lt', threshold: 50, suggest: 'cool' },
+        { source: 'climate', metric: 'expected_high_f', op: 'gte', threshold: 80, suggest: 'warm' },
+      ],
+    };
+
+    const datedClimate = {
+      version: 1 as const,
+      fingerprint: 'fp1',
+      mode: 'dated' as const,
+      fetchedAt: '2026-12-21T20:00:00Z',
+      yearsStart: 2021,
+      yearsEnd: 2025,
+      bases: [],
+      envelope: {
+        minExpectedLowF: 46,
+        maxExpectedHighF: 62,
+        avgLowF: 46,
+        avgHighF: 62,
+        maxRainDayPct: 60,
+        coldestBaseLabel: 'Islay',
+        warmestBaseLabel: 'Islay',
+        wettestBaseLabel: 'Islay',
+      },
+    };
+
+    const datedSuggestions = computeItinerarySuggestions([rainGearQuestion, weatherTierQuestion], {
+      lodgings: [],
+      transits: [],
+      visits: [],
+      spots: [],
+      climate: datedClimate,
+    });
+    expect(datedSuggestions).toHaveLength(2);
+    expect(datedSuggestions[0].suggestedValue).toBe(true);
+    expect(datedSuggestions[0].reasons[0]).toContain('60%');
+    expect(datedSuggestions[0].reasons[0]).toContain('Islay');
+    expect(datedSuggestions[1].suggestedValue).toBe('cool');
+    expect(datedSuggestions[1].reasons[0]).toContain('46°F');
+
+    // Undated annual climate profile must not fire dated packing suggestions
+    const annualSuggestions = computeItinerarySuggestions([rainGearQuestion, weatherTierQuestion], {
+      lodgings: [],
+      transits: [],
+      visits: [],
+      spots: [],
+      climate: { ...datedClimate, mode: 'annual', envelope: null },
+    });
+    expect(annualSuggestions).toHaveLength(0);
   });
 });

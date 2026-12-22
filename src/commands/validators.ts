@@ -389,6 +389,25 @@ export function validateCatalogCommand(
             throw new CommandValidationError('Lodging kind auto-suggestion requires a lodging kind.');
           } else if (rule.source === 'transit_mode' && !rule.mode.trim()) {
             throw new CommandValidationError('Transit mode auto-suggestion requires a transit mode.');
+          } else if (rule.source === 'climate') {
+            if (
+              rule.metric !== 'expected_low_f' &&
+              rule.metric !== 'expected_high_f' &&
+              rule.metric !== 'rain_chance_pct'
+            ) {
+              throw new CommandValidationError('Climate auto-suggestion requires a valid metric.');
+            }
+            if (
+              rule.op !== 'lt' &&
+              rule.op !== 'lte' &&
+              rule.op !== 'gt' &&
+              rule.op !== 'gte'
+            ) {
+              throw new CommandValidationError('Climate auto-suggestion requires a valid comparison operator.');
+            }
+            if (typeof rule.threshold !== 'number' || !Number.isFinite(rule.threshold)) {
+              throw new CommandValidationError('Climate auto-suggestion requires a numeric threshold.');
+            }
           }
           if (p.type === 'single' || p.type === 'multi') {
             if (typeof rule.suggest !== 'string' || !optionValues.has(rule.suggest)) {

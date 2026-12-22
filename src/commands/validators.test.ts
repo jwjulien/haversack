@@ -320,5 +320,45 @@ describe('catalog command validation', () => {
         snap,
       ),
     ).toThrow(/match one of the question's options/i);
+
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'question.create',
+          payload: {
+            key: 'rain_gear',
+            label: 'Rain Gear',
+            type: 'bool',
+            order: 4,
+            show_when: null,
+            suggest_from: [
+              { source: 'climate', metric: 'rain_chance_pct', op: 'gte', threshold: 40, suggest: true },
+            ],
+          },
+          summary: 'Valid climate suggest rule',
+        },
+        snap,
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      validateCatalogCommand(
+        {
+          type: 'question.create',
+          payload: {
+            key: 'bad_climate',
+            label: 'Bad Climate',
+            type: 'bool',
+            order: 5,
+            show_when: null,
+            suggest_from: [
+              { source: 'climate', metric: 'expected_low_f', op: 'lt', threshold: Number.NaN, suggest: true },
+            ],
+          },
+          summary: 'Invalid climate threshold',
+        },
+        snap,
+      ),
+    ).toThrow(/numeric threshold/i);
   });
 });

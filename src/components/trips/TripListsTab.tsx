@@ -9,6 +9,7 @@ import type {
   Lodging,
   Spot,
   Transit,
+  TripClimateCache,
   TripEntry,
   Visit,
 } from '@/engine';
@@ -33,6 +34,11 @@ export interface TripListsTabProps {
   usersById: Map<string, HouseholdUser>;
   isOnline?: boolean;
   canEdit?: boolean;
+  climate?: TripClimateCache | null;
+  climateHasCoords?: boolean;
+  climateLoading?: boolean;
+  climateError?: string | null;
+  onRefreshClimate?: () => void;
   onToggleDone: (entry: TripEntry) => void;
   onSkip: (entry: TripEntry, reason: string) => void;
   onRestore: (entry: TripEntry) => void;
@@ -158,6 +164,12 @@ export function TripListsTab(props: TripListsTabProps) {
             transits={props.transits}
             visits={props.visits}
             spots={props.spots}
+            climate={props.climate}
+            climateHasCoords={props.climateHasCoords}
+            climateLoading={props.climateLoading}
+            climateError={props.climateError}
+            isOnline={props.isOnline}
+            onRefreshClimate={props.onRefreshClimate}
             onApplied={async () => {
               await props.onOrderApplied();
               props.onSelectSection('packing');

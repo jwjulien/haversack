@@ -22,6 +22,7 @@ import {
   type Lodging,
   type Spot,
   type Transit,
+  type TripClimateCache,
   type TripDocument,
   type TripEntry,
   type TripPhoto,
@@ -63,6 +64,11 @@ export interface ItineraryTabProps {
   isOnline?: boolean;
   canEdit?: boolean;
   canVote?: boolean;
+  climate?: TripClimateCache | null;
+  climateHasCoords?: boolean;
+  climateLoading?: boolean;
+  climateError?: string | null;
+  onRefreshClimate?: () => void;
   onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onMarkBookingDone?: (entry: TripEntry) => void;
@@ -200,7 +206,13 @@ export function ItineraryTab(props: ItineraryTabProps) {
             lodgings={props.lodgings}
             transits={props.transits}
             entries={props.entries}
+            climate={props.climate}
+            climateHasCoords={props.climateHasCoords}
+            climateLoading={props.climateLoading}
+            climateError={props.climateError}
+            isOnline={props.isOnline}
             canEdit={props.canEdit}
+            onRefreshClimate={props.onRefreshClimate}
             onAcceptBookingReminder={props.onAcceptBookingReminder}
             onDismissBookingReminder={props.onDismissBookingReminder}
             onMarkBookingDone={props.onMarkBookingDone}

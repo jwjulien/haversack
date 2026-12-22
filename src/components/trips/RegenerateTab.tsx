@@ -13,11 +13,13 @@ import {
   type RegenerateDiff,
   type Spot,
   type Transit,
+  type TripClimateCache,
   type TripEntry,
   type Visit,
 } from '@/engine';
 import { applyRegenerateDiff, upsertTripListConfig, type TripRecord } from '@/lib/pb-trips';
 import { OrderFormFields } from './OrderFormFields';
+import { TripClimateCard } from './TripClimateCard';
 
 export interface RegenerateTabProps {
   trip: TripRecord;
@@ -27,6 +29,12 @@ export interface RegenerateTabProps {
   transits?: Transit[];
   visits?: Visit[];
   spots?: Spot[];
+  climate?: TripClimateCache | null;
+  climateHasCoords?: boolean;
+  climateLoading?: boolean;
+  climateError?: string | null;
+  isOnline?: boolean;
+  onRefreshClimate?: () => void;
   onApplied: () => Promise<void>;
 }
 
@@ -79,6 +87,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
       transits: props.transits ?? [],
       visits: props.visits ?? [],
       spots: props.spots ?? [],
+      climate: props.climate ?? null,
     }),
   );
 
@@ -237,7 +246,7 @@ export function RegenerateTab(props: RegenerateTabProps) {
                   {pendingSuggestions().length} itinerary suggestion
                   {pendingSuggestions().length === 1 ? '' : 's'}
                 </strong>{' '}
-                detected from your Lodging, Visits, and Transit.
+                detected from your Lodging, Visits, Transit, and Historical Climate.
               </span>
             </div>
             <button
@@ -247,6 +256,21 @@ export function RegenerateTab(props: RegenerateTabProps) {
             >
               Apply All Suggestions
             </button>
+          </div>
+        </Show>
+
+        <Show when={props.climate || props.climateLoading}>
+          <div style={{ 'margin-bottom': '14px' }}>
+            <TripClimateCard
+              climate={props.climate ?? null}
+              hasCoordinates={Boolean(props.climateHasCoords)}
+              isDated={Boolean(props.trip.start)}
+              loading={Boolean(props.climateLoading)}
+              error={props.climateError ?? null}
+              isOnline={props.isOnline !== false}
+              compact
+              onRefresh={() => props.onRefreshClimate?.()}
+            />
           </div>
         </Show>
 

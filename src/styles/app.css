@@ -5038,3 +5038,308 @@ input:focus-visible {
 .vote-note-text {
   color: var(--text-secondary);
 }
+
+/* Historical Climate & Annual Climate Guide */
+.climate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.climate-card-compact {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.climate-card-empty {
+  gap: 6px;
+}
+
+.climate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.climate-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-primary);
+}
+
+.climate-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.climate-unit-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--bg-surface-elevated);
+}
+
+.climate-unit-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+
+.climate-unit-btn.active {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.climate-offline-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.climate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.climate-envelope {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.climate-envelope-line {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.climate-envelope-line strong {
+  color: var(--text-primary);
+}
+
+.climate-tag-cool {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+.climate-tag-warm {
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm);
+}
+
+.climate-tag-rain {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.climate-tag-mild {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.climate-bases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.climate-base-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.climate-base-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.climate-base-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.climate-base-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.climate-base-stats strong {
+  color: var(--text-primary);
+}
+
+.climate-dot {
+  color: var(--text-muted);
+}
+
+.climate-rain-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.climate-annual-toggle-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.climate-annual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 2px 0;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.climate-annual-toggle:hover {
+  color: var(--text-primary);
+}
+
+.climate-annual-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.climate-annual-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.climate-annual-base-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.climate-month-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.climate-month-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  cursor: pointer;
+  min-width: 36px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.climate-month-col:hover,
+.climate-month-col.active {
+  border-color: var(--accent-primary);
+  background: var(--bg-surface-hover);
+}
+
+.climate-month-high {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.climate-temp-track {
+  position: relative;
+  width: 8px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.climate-temp-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: var(--radius-full);
+  background: linear-gradient(to top, var(--accent-primary), var(--accent-warm));
+}
+
+.climate-month-low {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.climate-month-rain {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.climate-month-rain.wet {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.climate-month-name {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.climate-month-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.climate-month-detail-text strong {
+  color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .climate-month-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

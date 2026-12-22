@@ -6,6 +6,8 @@ import {
   formatSuggestionRuleSummary,
   type AttributeMatchOp,
   type AttributeSuggestionScope,
+  type ClimateCompareOp,
+  type ClimateMetric,
   type Condition,
   type LodgingKind,
   type Question,
@@ -200,7 +202,16 @@ export function QuestionsTab(props: QuestionsTabProps) {
             if (r.source === 'lodging_kind') {
               return { source: 'lodging_kind', kind: r.kind, suggest };
             }
-            return { source: 'transit_mode', mode: r.mode, suggest };
+            if (r.source === 'transit_mode') {
+              return { source: 'transit_mode', mode: r.mode, suggest };
+            }
+            return {
+              source: 'climate',
+              metric: r.metric,
+              op: r.op,
+              threshold: Number.isFinite(r.threshold) ? r.threshold : 50,
+              suggest,
+            };
           });
 
     const payload = {
@@ -405,18 +416,35 @@ export function QuestionsTab(props: QuestionsTabProps) {
                                   kind: 'campground',
                                   suggest: defaultSuggestTarget(),
                                 });
-                              } else {
+                              } else if (nextSource === 'transit_mode') {
                                 updateSuggestRule(idx, {
                                   source: 'transit_mode',
                                   mode: 'flight',
                                   suggest: defaultSuggestTarget(),
                                 });
+                              } else {
+                                updateSuggestRule(idx, {
+                                  source: 'climate',
+                                  metric: 'expected_low_f',
+                                  op: 'lt',
+                                  threshold: 50,
+                                  suggest: defaultSuggestTarget(),
+                                });
                               }
                             }}
                           >
-                            <option value="attribute">Place / Lodging Attribute</option>
-                            <option value="lodging_kind">Lodging Kind</option>
-                            <option value="transit_mode">Transit Mode</option>
+                            <option value="attribute" selected={rule().source === 'attribute'}>
+                              Place / Lodging Attribute
+                            </option>
+                            <option value="lodging_kind" selected={rule().source === 'lodging_kind'}>
+                              Lodging Kind
+                            </option>
+                            <option value="transit_mode" selected={rule().source === 'transit_mode'}>
+                              Transit Mode
+                            </option>
+                            <option value="climate" selected={rule().source === 'climate'}>
+                              Historical Climate
+                            </option>
                           </select>
 
                           <Show when={rule().source === 'attribute'}>
@@ -544,6 +572,108 @@ export function QuestionsTab(props: QuestionsTabProps) {
                                 {(opt) => <option value={opt.value}>{opt.label}</option>}
                               </For>
                             </select>
+                          </Show>
+
+                          <Show when={rule().source === 'climate'}>
+                            {(() => {
+                              const climateRule = () =>
+                                rule().source === 'climate'
+                                  ? (rule() as Extract<QuestionSuggestionRule, { source: 'climate' }>)
+                                  : null;
+                              return (
+                                <>
+                                  <select
+                                    class="select-input"
+                                    aria-label="Climate metric"
+                                    value={climateRule()?.metric ?? 'expected_low_f'}
+                                    onChange={(e) => {
+                                      const cur = climateRule();
+                                      if (!cur) return;
+                                      const nextMetric = e.currentTarget.value as ClimateMetric;
+                                      const defaultThreshold =
+                                        nextMetric === 'expected_low_f'
+                                          ? 50
+                                          : nextMetric === 'expected_high_f'
+                                            ? 80
+                                            : 40;
+                                      const defaultOp: ClimateCompareOp =
+                                        nextMetric === 'expected_low_f' ? 'lt' : 'gte';
+                                      updateSuggestRule(idx, {
+                                        ...cur,
+                                        metric: nextMetric,
+                                        op: defaultOp,
+                                        threshold: defaultThreshold,
+                                      });
+                                    }}
+                                  >
+                                    <option
+                                      value="expected_low_f"
+                                      selected={climateRule()?.metric === 'expected_low_f'}
+                                    >
+                                      Expected Low (°F)
+                                    </option>
+                                    <option
+                                      value="expected_high_f"
+                                      selected={climateRule()?.metric === 'expected_high_f'}
+                                    >
+                                      Expected High (°F)
+                                    </option>
+                                    <option
+                                      value="rain_chance_pct"
+                                      selected={climateRule()?.metric === 'rain_chance_pct'}
+                                    >
+                                      Rainy Days (%)
+                                    </option>
+                                  </select>
+
+                                  <select
+                                    class="select-input"
+                                    aria-label="Climate comparison"
+                                    value={climateRule()?.op ?? 'lt'}
+                                    onChange={(e) => {
+                                      const cur = climateRule();
+                                      if (!cur) return;
+                                      updateSuggestRule(idx, {
+                                        ...cur,
+                                        op: e.currentTarget.value as ClimateCompareOp,
+                                      });
+                                    }}
+                                  >
+                                    <option value="lt" selected={climateRule()?.op === 'lt'}>
+                                      &lt;
+                                    </option>
+                                    <option value="lte" selected={climateRule()?.op === 'lte'}>
+                                      ≤
+                                    </option>
+                                    <option value="gt" selected={climateRule()?.op === 'gt'}>
+                                      &gt;
+                                    </option>
+                                    <option value="gte" selected={climateRule()?.op === 'gte'}>
+                                      ≥
+                                    </option>
+                                  </select>
+
+                                  <input
+                                    type="number"
+                                    class="text-input compact-input"
+                                    aria-label="Climate threshold"
+                                    placeholder={
+                                      climateRule()?.metric === 'rain_chance_pct' ? '40' : '50'
+                                    }
+                                    value={String(climateRule()?.threshold ?? 50)}
+                                    onInput={(e) => {
+                                      const cur = climateRule();
+                                      if (!cur) return;
+                                      const num = Number(e.currentTarget.value);
+                                      updateSuggestRule(idx, {
+                                        ...cur,
+                                        threshold: Number.isFinite(num) ? num : 0,
+                                      });
+                                    }}
+                                  />
+                                </>
+                              );
+                            })()}
                           </Show>
 
                           <Show

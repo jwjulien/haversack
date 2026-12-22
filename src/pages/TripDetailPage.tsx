@@ -42,10 +42,13 @@ import {
   canEditTrip,
   canManageTripSharing,
   canVoteOnTrip,
+  computeClimateFingerprint,
   computeDerivedVariables,
+  isClimateCacheValid,
   isSharedTrip,
   isTodayWithinTripDates,
   isTripActiveNow,
+  resolveClimateBaseTargets,
   resolveTripEmergencyProfiles,
   resolveTripRole,
   type BookingReminderSuggestion,
@@ -57,6 +60,7 @@ import {
   type Lodging,
   type Spot,
   type Transit,
+  type TripClimateCache,
   type TripEmergencyAttachment,
   type TripEntry,
   type TripStatus,
@@ -112,9 +116,11 @@ import {
   listTrips,
   subscribeToTripEntries,
   updateTrip,
+  updateTripClimateCache,
   updateTripEntry,
 } from '@/lib/pb-trips';
 import { currentUser } from '@/lib/pocketbase';
+import { fetchTripHistoricalClimate, readCachedTripClimate } from '@/lib/weather';
 
 const TRIP_WORKSPACE_TABS = ['itinerary', 'documents', 'budget', 'lists', 'review'] as const;
 
@@ -463,6 +469,84 @@ export function TripDetailPage() {
       const id = data()?.trip.setup;
       if (!id) return null;
       return data()?.snapshot.setups.find((s) => s.id === id)?.name ?? null;
+    });
+
+    const [climateOverride, setClimateOverride] = createSignal<TripClimateCache | null>(null);
+    const [climateLoading, setClimateLoading] = createSignal(false);
+    const [climateError, setClimateError] = createSignal<string | null>(null);
+    let lastAttemptedClimateFp: string | null = null;
+
+    const climateTargets = createMemo(() => {
+      const loaded = data();
+      if (!loaded) return [];
+      return resolveClimateBaseTargets(
+        loaded.trip,
+        loaded.lodgings,
+        loaded.spots,
+        loaded.destinations,
+      );
+    });
+
+    const climateFingerprint = createMemo(() => {
+      const loaded = data();
+      if (!loaded) return '';
+      const targets = climateTargets();
+      if (targets.length === 0) return '';
+      return computeClimateFingerprint(loaded.trip, targets);
+    });
+
+    const activeClimate = createMemo<TripClimateCache | null>(() => {
+      const loaded = data();
+      if (!loaded) return null;
+      const fp = climateFingerprint();
+      const override = climateOverride();
+      if (override && (!fp || override.fingerprint === fp)) {
+        return override;
+      }
+      if (loaded.trip.climate_cache) {
+        return loaded.trip.climate_cache;
+      }
+      return readCachedTripClimate(loaded.trip.id);
+    });
+
+    const runClimateFetch = async (force = false) => {
+      const loaded = data();
+      const targets = climateTargets();
+      const fp = climateFingerprint();
+      if (!loaded || targets.length === 0 || !fp || !isOnline()) return;
+
+      const existing = activeClimate();
+      if (!force && isClimateCacheValid(existing, fp)) return;
+      if (!force && lastAttemptedClimateFp === fp) return;
+
+      lastAttemptedClimateFp = fp;
+      setClimateLoading(true);
+      setClimateError(null);
+      try {
+        const fetched = await fetchTripHistoricalClimate(loaded.trip, targets);
+        setClimateOverride(fetched);
+        const role = resolveTripRole(loaded.trip, currentUser()?.id, myHouseholdIds());
+        if (canEditTrip(role)) {
+          await updateTripClimateCache(loaded.trip.id, fetched).catch(() => {});
+        }
+      } catch (err) {
+        setClimateError(
+          err instanceof Error ? err.message : 'Unable to load historical climate from Open-Meteo.',
+        );
+      } finally {
+        setClimateLoading(false);
+      }
+    };
+
+    createEffect(() => {
+      const loaded = data();
+      const fp = climateFingerprint();
+      const online = isOnline();
+      if (!loaded || !fp || !online) return;
+      const existing = activeClimate();
+      if (isClimateCacheValid(existing, fp)) return;
+      if (lastAttemptedClimateFp === fp) return;
+      void runClimateFetch(false);
     });
 
     const optimisticPatchEntry = async (
@@ -1317,6 +1401,11 @@ export function TripDetailPage() {
                     usersById={usersById()}
                     isOnline={isOnline()}
                     canEdit={canEdit()}
+                    climate={activeClimate()}
+                    climateHasCoords={climateTargets().length > 0}
+                    climateLoading={climateLoading()}
+                    climateError={climateError()}
+                    onRefreshClimate={() => void runClimateFetch(true)}
                     onToggleDone={handleToggleDone}
                     onSkip={handleSkip}
                     onRestore={handleRestore}
@@ -1355,6 +1444,11 @@ export function TripDetailPage() {
                     isOnline={isOnline()}
                     canEdit={canEdit()}
                     canVote={canVote()}
+                    climate={activeClimate()}
+                    climateHasCoords={climateTargets().length > 0}
+                    climateLoading={climateLoading()}
+                    climateError={climateError()}
+                    onRefreshClimate={() => void runClimateFetch(true)}
                     onAcceptBookingReminder={handleAcceptBookingReminder}
                     onDismissBookingReminder={handleDismissBookingReminder}
                     onMarkBookingDone={handleToggleDone}
