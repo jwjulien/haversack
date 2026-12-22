@@ -78,12 +78,12 @@ function makeMockDataSource(): {
 }
 
 describe('AI Planning Assistant', () => {
-  it('converts all 11 Haversack MCP tools into clean Gemini FunctionDeclarations', () => {
+  it('converts all 13 Haversack MCP tools into clean Gemini FunctionDeclarations', () => {
     const { ds } = makeMockDataSource();
     const tools = createHaversackMcpTools(ds);
     const decls = buildGeminiToolDeclarations(tools);
 
-    expect(decls).toHaveLength(11);
+    expect(decls).toHaveLength(13);
     for (const d of decls) {
       expect(d.name).toBeTruthy();
       expect(d.description).toBeTruthy();

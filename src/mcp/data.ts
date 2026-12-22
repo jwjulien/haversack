@@ -10,6 +10,8 @@ import type {
   AnswerValue,
   BudgetCategory,
   Destination,
+  DiscoveredPlace,
+  DiscoveryLens,
   DueAnchor,
   Expense,
   Item,
@@ -24,6 +26,7 @@ import type {
   QuestionOption,
   QuestionSuggestionRule,
   QuestionType,
+  RegionGuide,
   Rule,
   Setup,
   Transit,
@@ -98,6 +101,13 @@ export interface HaversackDataSource {
       commands: CatalogCommand[];
     },
   ): Promise<McpChangeSetRecord>;
+  discoverNearby?(params: {
+    lat: number;
+    lng: number;
+    radiusM?: number;
+    lens?: DiscoveryLens | 'all';
+  }): Promise<{ items: DiscoveredPlace[]; warnings: string[] }>;
+  discoverRegion?(query: string): Promise<{ guide: RegionGuide | null }>;
 }
 
 function asString(v: unknown, fallback = ''): string {
@@ -603,6 +613,34 @@ export function createPocketBaseDataSource(
         { requestKey: null },
       );
       return mapChangeSet(rec);
+    },
+
+    async discoverNearby(params) {
+      const q = new URLSearchParams({
+        lat: String(params.lat),
+        lng: String(params.lng),
+        radius: String(Math.round(params.radiusM ?? 24000)),
+        lens: params.lens ?? 'all',
+      });
+      const res = await pb.send<{ items?: DiscoveredPlace[]; warnings?: string[] }>(
+        `/api/haversack/discover/nearby?${q.toString()}`,
+        { method: 'GET', requestKey: null },
+      );
+      return {
+        items: Array.isArray(res?.items) ? res.items : [],
+        warnings: Array.isArray(res?.warnings) ? res.warnings : [],
+      };
+    },
+
+    async discoverRegion(query) {
+      const trimmed = query.trim();
+      if (trimmed.length < 2) return { guide: null };
+      const q = new URLSearchParams({ q: trimmed });
+      const res = await pb.send<{ guide?: RegionGuide | null }>(
+        `/api/haversack/discover/region?${q.toString()}`,
+        { method: 'GET', requestKey: null },
+      );
+      return { guide: res?.guide ?? null };
     },
   };
 }

@@ -633,3 +633,226 @@ export function mergeCorridorDiscoveredPlaces(
     (a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity),
   );
 }
+
+// ============================================================================
+// Phase 3: Household Taste Profile & Deterministic Taste-Aware Ranking
+// ============================================================================
+
+export interface HouseholdTasteProfile {
+  /** Positive category affinity weights derived from repeat verdicts & recommended places. */
+  categoryWeights: Partial<Record<PlaceCategory, number>>;
+  /** Positive tag affinity weights (lowercase tag -> weight). */
+  tagWeights: Record<string, number>;
+  /** Lowercase tags associated with avoid / skip_next_time places. */
+  avoidedTags: string[];
+  /** Top loved categories ordered by affinity. */
+  topCategories: PlaceCategory[];
+  /** Top loved tags ordered by affinity. */
+  topTags: string[];
+  /** Sample of loved place names (for AI prompts & summaries). */
+  favoritePlaceNames: string[];
+  /** Sample of avoided/skipped place names (for AI prompts). */
+  avoidedPlaceNames: string[];
+  repeatCount: number;
+  skipCount: number;
+  visitedCount: number;
+  /** True when the household has enough history to produce meaningful taste rankings. */
+  hasSignal: boolean;
+}
+
+export interface TasteRankedDiscoveredPlace extends AnnotatedDiscoveredPlace {
+  tasteScore: number;
+  tasteReasons: string[];
+}
+
+const GENERIC_TAGS = new Set([
+  'wikipedia',
+  'osm',
+  'wikivoyage',
+  'see',
+  'do',
+  'eat',
+  'drink',
+  'sleep',
+  'buy',
+  'other',
+]);
+
+/**
+ * Builds a deterministic household taste profile from saved Places and Visit verdicts.
+ * - `repeat` verdicts strongly boost category + tags (+3).
+ * - `visited` + `recommended` places gently boost category + tags (+1).
+ * - `skip_next_time` verdicts or `stance: 'avoid'` penalize category + tags (-2.5).
+ */
+export function buildHouseholdTasteProfile(
+  destinations: readonly Destination[],
+  allVisits: readonly Visit[],
+): HouseholdTasteProfile {
+  const destById = new Map(destinations.map((d) => [d.id, d]));
+  const categoryWeights: Partial<Record<PlaceCategory, number>> = {};
+  const tagWeights: Record<string, number> = {};
+  const avoidedTagSet = new Set<string>();
+  const favoritePlaceNames: string[] = [];
+  const avoidedPlaceNames: string[] = [];
+  const seenFav = new Set<string>();
+  const seenAvoid = new Set<string>();
+
+  let repeatCount = 0;
+  let skipCount = 0;
+  let visitedCount = 0;
+
+  const addSignal = (dest: Destination, weight: number) => {
+    if (dest.category && dest.category !== 'area' && dest.category !== 'other') {
+      categoryWeights[dest.category] = (categoryWeights[dest.category] ?? 0) + weight;
+    }
+    for (const rawTag of dest.tags ?? []) {
+      const tag = rawTag.trim().toLowerCase();
+      if (!tag || tag.length < 2 || GENERIC_TAGS.has(tag)) continue;
+      tagWeights[tag] = (tagWeights[tag] ?? 0) + weight;
+      if (weight < 0) avoidedTagSet.add(tag);
+    }
+  };
+
+  for (const v of allVisits) {
+    const dest = destById.get(v.destination);
+    if (!dest) continue;
+    if (v.status === 'visited') visitedCount++;
+
+    if (v.verdict === 'repeat') {
+      repeatCount++;
+      addSignal(dest, 3);
+      if (!seenFav.has(dest.id)) {
+        seenFav.add(dest.id);
+        favoritePlaceNames.push(dest.name);
+      }
+    } else if (v.verdict === 'skip_next_time') {
+      skipCount++;
+      addSignal(dest, -2.5);
+      if (!seenAvoid.has(dest.id)) {
+        seenAvoid.add(dest.id);
+        avoidedPlaceNames.push(dest.name);
+      }
+    } else if (v.status === 'visited' && dest.stance === 'recommended') {
+      addSignal(dest, 1);
+    }
+  }
+
+  for (const d of destinations) {
+    if (d.stance === 'avoid') {
+      addSignal(d, -2);
+      if (!seenAvoid.has(d.id)) {
+        seenAvoid.add(d.id);
+        avoidedPlaceNames.push(d.name);
+      }
+    }
+  }
+
+  const topCategories = (Object.entries(categoryWeights) as Array<[PlaceCategory, number]>)
+    .filter(([, w]) => w > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([cat]) => cat)
+    .slice(0, 4);
+
+  const topTags = Object.entries(tagWeights)
+    .filter(([, w]) => w > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([tag]) => tag)
+    .slice(0, 8);
+
+  const avoidedTags = Array.from(avoidedTagSet).filter((t) => (tagWeights[t] ?? 0) < 0);
+
+  const hasSignal = repeatCount > 0 || skipCount > 0 || visitedCount >= 2 || topTags.length > 0;
+
+  return {
+    categoryWeights,
+    tagWeights,
+    avoidedTags,
+    topCategories,
+    topTags,
+    favoritePlaceNames: favoritePlaceNames.slice(0, 10),
+    avoidedPlaceNames: avoidedPlaceNames.slice(0, 8),
+    repeatCount,
+    skipCount,
+    visitedCount,
+    hasSignal,
+  };
+}
+
+/**
+ * Scores a single annotated discovered candidate against the household's taste profile.
+ */
+export function scoreCandidateForTaste(
+  item: AnnotatedDiscoveredPlace,
+  profile: HouseholdTasteProfile,
+): { score: number; reasons: string[] } {
+  let score = 0;
+  const reasons: string[] = [];
+
+  if (item.isAvoided) {
+    score -= 30;
+    reasons.push('Previously marked to avoid');
+  } else if (item.latestVerdict === 'repeat') {
+    score += 12;
+    reasons.push('Past favorite (Repeat)');
+  } else if (item.isVisited) {
+    score -= 4;
+  }
+
+  const catWeight = profile.categoryWeights[item.place.category] ?? 0;
+  if (catWeight > 0) {
+    score += Math.min(12, catWeight * 2);
+    reasons.push(`Matches favorite category: ${item.place.category}`);
+  } else if (catWeight < 0) {
+    score += Math.max(-8, catWeight * 1.5);
+  }
+
+  const haystack = `${item.place.name} ${item.place.summary} ${(item.place.tags ?? []).join(' ')}`.toLowerCase();
+  const matchedTags: string[] = [];
+  for (const tag of profile.topTags) {
+    if (haystack.includes(tag)) {
+      const w = profile.tagWeights[tag] ?? 1;
+      score += Math.min(8, w * 1.5);
+      matchedTags.push(tag);
+    }
+  }
+  if (matchedTags.length > 0) {
+    reasons.push(`Matches tags: ${matchedTags.slice(0, 2).join(', ')}`);
+  }
+
+  for (const badTag of profile.avoidedTags) {
+    if (haystack.includes(badTag)) {
+      score -= 6;
+    }
+  }
+
+  // Gentle quality signals (rich summary/Wikipedia/website)
+  if (item.place.source === 'wikipedia' || item.place.wikipediaUrl) score += 2;
+  if (item.place.thumbnailUrl) score += 1;
+  if (item.place.url) score += 1;
+
+  return { score: Math.round(score * 10) / 10, reasons: reasons.slice(0, 2) };
+}
+
+/**
+ * Ranks annotated discovery candidates by household taste score descending,
+ * using proximity as a tiebreaker.
+ */
+export function rankAnnotatedPlacesByTaste(
+  items: readonly AnnotatedDiscoveredPlace[],
+  profile: HouseholdTasteProfile,
+): TasteRankedDiscoveredPlace[] {
+  return items
+    .map((item) => {
+      const { score, reasons } = scoreCandidateForTaste(item, profile);
+      return {
+        ...item,
+        tasteScore: score,
+        tasteReasons: reasons,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.tasteScore - a.tasteScore ||
+        (a.place.distanceM ?? Infinity) - (b.place.distanceM ?? Infinity),
+    );
+}

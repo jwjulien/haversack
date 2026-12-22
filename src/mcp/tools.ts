@@ -6,14 +6,21 @@ import {
   type ChangeSetSource,
 } from '@/commands';
 import {
+  annotateDiscoveredPlaces,
+  buildHouseholdTasteProfile,
   buildLocationIndex,
   computeBudgetSummary,
   computeDerivedVariables,
   evaluateCondition,
+  findSavedPlacesNearby,
   generateTripEntries,
+  milesToMeters,
+  rankAnnotatedPlacesByTaste,
   resolveLocationChain,
+  resolveTripDiscoveryAnchors,
   resolveVisibleQuestions,
   type AnswerValue,
+  type DiscoveryLens,
 } from '@/engine';
 import type { HaversackDataSource } from './data';
 
@@ -704,6 +711,197 @@ export function createHaversackMcpTools(
           updated: false,
           message:
             'Proposed Change Set created. Ask the user to review and approve it on the Changes page (/changes) in Haversack.',
+        });
+      },
+    },
+
+    // get_household_taste_profile
+    {
+      name: 'get_household_taste_profile',
+      description:
+        'Summarize the household’s travel taste profile based on saved Places and past Visit verdicts (favorite categories, top tags, repeat favorites, and avoided/skipped places).',
+      inputSchema: {},
+      handler: async () => {
+        const [destinations, visits] = await Promise.all([
+          ds.listDestinations(),
+          ds.listAllVisits(),
+        ]);
+        const profile = buildHouseholdTasteProfile(destinations, visits);
+        return okJson({
+          has_signal: profile.hasSignal,
+          repeat_verdict_count: profile.repeatCount,
+          skip_verdict_count: profile.skipCount,
+          visited_count: profile.visitedCount,
+          top_categories: profile.topCategories,
+          top_tags: profile.topTags,
+          avoided_tags: profile.avoidedTags,
+          favorite_places: profile.favoritePlaceNames,
+          avoided_places: profile.avoidedPlaceNames,
+        });
+      },
+    },
+
+    // discover_places_nearby
+    {
+      name: 'discover_places_nearby',
+      description:
+        'Discover saved and external (Wikipedia, OpenStreetMap, Wikivoyage) places near coordinates, a saved Place, or a Trip’s lodging/visit anchor, ranked by the household’s taste profile.',
+      inputSchema: {
+        lat: z.number().optional().describe('Latitude to search around (optional if trip_id or destination_id is given).'),
+        lng: z.number().optional().describe('Longitude to search around (optional if trip_id or destination_id is given).'),
+        trip_id: z.string().optional().describe('Optional trip ID to anchor discovery to the trip’s primary lodging/visit and exclude places already on the trip.'),
+        destination_id: z.string().optional().describe('Optional saved Place ID to anchor discovery around.'),
+        region_query: z.string().optional().describe('Optional town/region name to also fetch curated Wikivoyage See/Do/Eat/Drink listings.'),
+        radius_miles: z.number().optional().describe('Search radius in miles (default 15, max 30).'),
+        lens: z
+          .enum(['all', 'notable', 'outdoors', 'culture'])
+          .optional()
+          .describe('Optional discovery lens filter (default all).'),
+        only_unvisited: z
+          .boolean()
+          .optional()
+          .describe('If true (default), exclude previously visited or avoided places.'),
+      },
+      handler: async (args: {
+        lat?: number;
+        lng?: number;
+        trip_id?: string;
+        destination_id?: string;
+        region_query?: string;
+        radius_miles?: number;
+        lens?: DiscoveryLens | 'all';
+        only_unvisited?: boolean;
+      }) => {
+        const [destinations, allVisits, tripDetail] = await Promise.all([
+          ds.listDestinations(),
+          ds.listAllVisits(),
+          args.trip_id ? ds.getTripDetail(args.trip_id) : Promise.resolve(null),
+        ]);
+
+        const profile = buildHouseholdTasteProfile(destinations, allVisits);
+        const onlyUnvisited = args.only_unvisited !== false;
+        const radiusMi = Math.min(30, Math.max(1, args.radius_miles ?? 15));
+        const radiusM = milesToMeters(radiusMi);
+
+        let anchorLat = typeof args.lat === 'number' ? args.lat : null;
+        let anchorLng = typeof args.lng === 'number' ? args.lng : null;
+        let anchorLabel = 'Custom coordinates';
+        const excludeIds = new Set<string>();
+
+        if (tripDetail) {
+          for (const v of tripDetail.visits) excludeIds.add(v.destination);
+          if (anchorLat === null || anchorLng === null) {
+            const anchors = resolveTripDiscoveryAnchors(
+              tripDetail.lodgings,
+              tripDetail.visits,
+              destinations,
+            );
+            if (anchors.length > 0) {
+              anchorLat = anchors[0].latitude;
+              anchorLng = anchors[0].longitude;
+              anchorLabel = anchors[0].label;
+            }
+          }
+        } else if (args.destination_id) {
+          excludeIds.add(args.destination_id);
+          const dest = destinations.find((d) => d.id === args.destination_id);
+          if (dest && dest.latitude !== null && dest.longitude !== null) {
+            anchorLat = dest.latitude;
+            anchorLng = dest.longitude;
+            anchorLabel = dest.name;
+          }
+        }
+
+        const savedNearby =
+          anchorLat !== null && anchorLng !== null
+            ? findSavedPlacesNearby(
+                { latitude: anchorLat, longitude: anchorLng },
+                destinations,
+                allVisits,
+                {
+                  radiusM,
+                  excludeDestinationIds: excludeIds,
+                  onlyUnvisited,
+                  limit: 12,
+                },
+              ).map((s) => ({
+                id: s.destination.id,
+                name: s.destination.name,
+                category: s.destination.category,
+                tags: s.destination.tags,
+                distance_m: Math.round(s.distanceM),
+                is_visited: s.isVisited,
+                latest_verdict: s.latestVerdict,
+              }))
+            : [];
+
+        let externalRanked: Array<Record<string, unknown>> = [];
+        let warnings: string[] = [];
+        if (anchorLat !== null && anchorLng !== null && ds.discoverNearby) {
+          const ext = await ds.discoverNearby({
+            lat: anchorLat,
+            lng: anchorLng,
+            radiusM,
+            lens: args.lens ?? 'all',
+          });
+          warnings = ext.warnings;
+          const annotated = annotateDiscoveredPlaces(ext.items, destinations, allVisits, excludeIds);
+          const filtered = annotated.filter((item) => {
+            if (item.alreadyOnTrip) return false;
+            if (onlyUnvisited && (item.isVisited || item.isAvoided)) return false;
+            return true;
+          });
+          externalRanked = rankAnnotatedPlacesByTaste(filtered, profile)
+            .slice(0, 20)
+            .map((r) => ({
+              name: r.place.name,
+              category: r.place.category,
+              lens: r.place.lens,
+              source: r.place.source,
+              latitude: r.place.latitude,
+              longitude: r.place.longitude,
+              distance_m: r.place.distanceM !== null ? Math.round(r.place.distanceM) : null,
+              summary: r.place.summary,
+              url: r.place.url || r.place.wikipediaUrl,
+              already_in_places: Boolean(r.existingDestination),
+              taste_score: r.tasteScore,
+              taste_reasons: r.tasteReasons,
+            }));
+        }
+
+        let regionGuide: Record<string, unknown> | null = null;
+        if (args.region_query && ds.discoverRegion) {
+          const rg = await ds.discoverRegion(args.region_query);
+          if (rg.guide) {
+            regionGuide = {
+              title: rg.guide.title,
+              url: rg.guide.url,
+              summary: rg.guide.summary,
+              listing_count: rg.guide.listings.length,
+              listings: rg.guide.listings.slice(0, 25).map((l) => ({
+                name: l.name,
+                section: l.section,
+                category: l.category,
+                latitude: l.latitude,
+                longitude: l.longitude,
+                summary: l.summary,
+                url: l.url,
+              })),
+            };
+          }
+        }
+
+        return okJson({
+          anchor: anchorLat !== null && anchorLng !== null ? { label: anchorLabel, lat: anchorLat, lng: anchorLng, radius_miles: radiusMi } : null,
+          taste_profile_summary: {
+            top_categories: profile.topCategories,
+            top_tags: profile.topTags,
+            repeat_verdict_count: profile.repeatCount,
+          },
+          saved_nearby: savedNearby,
+          discovered_ranked: externalRanked,
+          region_guide: regionGuide,
+          warnings,
         });
       },
     },

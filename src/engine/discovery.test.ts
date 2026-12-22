@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   annotateDiscoveredPlaces,
+  buildHouseholdTasteProfile,
   buildTripRoutePolyline,
   discoveredPlaceToDraft,
   distanceToPolylineMeters,
@@ -9,6 +10,7 @@ import {
   formatDiscoveryDistance,
   mergeCorridorDiscoveredPlaces,
   milesToMeters,
+  rankAnnotatedPlacesByTaste,
   resolveTripDiscoveryAnchors,
   sampleRouteCorridorPoints,
   type DiscoveredPlace,
@@ -333,5 +335,77 @@ describe('discovery engine', () => {
       places,
     );
     expect(built).toHaveLength(2);
+  });
+
+  it('builds a household taste profile from verdicts and ranks matching discoveries first', () => {
+    const saved: Destination[] = [
+      makePlace({
+        id: 'd_park',
+        name: 'Pictured Rocks',
+        category: 'park',
+        tags: ['waterfall', 'hiking'],
+      }),
+      makePlace({
+        id: 'd_mall',
+        name: 'Tourist Outlet Mall',
+        category: 'shop',
+        stance: 'avoid',
+        tags: ['outlet'],
+      }),
+    ];
+    const visits: Visit[] = [
+      {
+        id: 'v1',
+        trip: 't1',
+        destination: 'd_park',
+        status: 'visited',
+        date: '2025-07-01',
+        time: null,
+        sort_order: 1,
+        verdict: 'repeat',
+        notes: '',
+      },
+      {
+        id: 'v2',
+        trip: 't1',
+        destination: 'd_mall',
+        status: 'visited',
+        date: '2025-07-02',
+        time: null,
+        sort_order: 2,
+        verdict: 'skip_next_time',
+        notes: '',
+      },
+    ];
+
+    const profile = buildHouseholdTasteProfile(saved, visits);
+    expect(profile.hasSignal).toBe(true);
+    expect(profile.topCategories[0]).toBe('park');
+    expect(profile.topTags).toContain('waterfall');
+    expect(profile.avoidedTags).toContain('outlet');
+
+    const candidates: DiscoveredPlace[] = [
+      makeDiscovered({
+        externalId: 'osm:shop1',
+        source: 'osm',
+        name: 'Big Outlet Center',
+        category: 'shop',
+        distanceM: 500,
+      }),
+      makeDiscovered({
+        externalId: 'wiki:falls1',
+        source: 'wikipedia',
+        name: 'Tahquamenon Waterfall Trail',
+        category: 'park',
+        summary: 'Scenic hiking trail to a large waterfall.',
+        distanceM: 4000,
+      }),
+    ];
+
+    const annotated = annotateDiscoveredPlaces(candidates, saved, visits);
+    const ranked = rankAnnotatedPlacesByTaste(annotated, profile);
+    expect(ranked[0].place.name).toBe('Tahquamenon Waterfall Trail');
+    expect(ranked[0].tasteScore).toBeGreaterThan(ranked[1].tasteScore);
+    expect(ranked[0].tasteReasons.some((r) => r.includes('park'))).toBe(true);
   });
 });
