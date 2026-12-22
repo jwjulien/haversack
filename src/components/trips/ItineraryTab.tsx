@@ -26,6 +26,7 @@ import {
   type TripEntry,
   type TripPhoto,
   type Visit,
+  type VisitVote,
 } from '@/engine';
 import type { HouseholdUser } from '@/lib/pb-catalog';
 import type { TripRecord } from '@/lib/pb-trips';
@@ -48,6 +49,7 @@ export interface ItineraryTabProps {
   destinations: Destination[];
   spots: Spot[];
   allVisits: Visit[];
+  visitVotes: VisitVote[];
   lodgings: Lodging[];
   transits: Transit[];
   journalEntries: JournalEntry[];
@@ -60,6 +62,7 @@ export interface ItineraryTabProps {
   pendingIds?: Set<string>;
   isOnline?: boolean;
   canEdit?: boolean;
+  canVote?: boolean;
   onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onDismissBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
   onMarkBookingDone?: (entry: TripEntry) => void;
@@ -215,11 +218,15 @@ export function ItineraryTab(props: ItineraryTabProps) {
             destinations={props.destinations}
             spots={props.spots}
             allVisits={props.allVisits}
+            visitVotes={props.visitVotes}
+            usersById={props.usersById}
             photos={props.photos}
             documents={props.documents ?? []}
             expenses={props.expenses}
             entries={props.entries}
             canEdit={props.canEdit}
+            canVote={props.canVote}
+            isOnline={props.isOnline}
             fileToken={props.fileToken}
             pendingIds={props.pendingIds}
             onAcceptBookingReminder={props.onAcceptBookingReminder}

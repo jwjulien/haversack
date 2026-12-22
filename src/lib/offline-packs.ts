@@ -12,6 +12,7 @@ import {
   type TripDocument,
   type TripPhoto,
   type Visit,
+  type VisitVote,
 } from '@/engine';
 import {
   dbDeleteTripPack,
@@ -39,7 +40,7 @@ import {
   listTripPhotos,
 } from './pb-journal';
 import { listLodgings, listTransits } from './pb-logistics';
-import { listDestinations, listSpots, listVisits } from './pb-places';
+import { listDestinations, listSpots, listTripVisitVotes, listVisits } from './pb-places';
 import { getTrip, listTripEntries, type TripRecord } from './pb-trips';
 
 const [packSummaries, setPackSummaries] = createSignal<OfflinePackSummary[]>([]);
@@ -155,6 +156,7 @@ export async function saveTripOffline(
     allDestinations,
     allSpots,
     allVisits,
+    visitVotes,
     lodgings,
     transits,
     journalEntries,
@@ -172,6 +174,7 @@ export async function saveTripOffline(
     listDestinations().catch(() => []),
     listSpots().catch(() => []),
     listVisits().catch(() => []),
+    listTripVisitVotes(tripId).catch(() => []),
     listLodgings(tripId).catch(() => []),
     listTransits(tripId).catch(() => []),
     listJournalEntries(tripId).catch(() => []),
@@ -341,6 +344,7 @@ export async function saveTripOffline(
     lodgings,
     transits,
     visits: tripVisits,
+    visitVotes,
     journalEntries,
     tripPhotos,
     documents,
@@ -384,6 +388,7 @@ export async function refreshOfflinePackSnapshotIfPinned(
     lodgings: OfflineTripPack['lodgings'];
     transits: OfflineTripPack['transits'];
     visits: Visit[];
+    visitVotes?: VisitVote[];
     journalEntries: OfflineTripPack['journalEntries'];
     tripPhotos: TripPhoto[];
     documents?: TripDocument[];
@@ -424,6 +429,7 @@ export async function refreshOfflinePackSnapshotIfPinned(
     lodgings: fresh.lodgings,
     transits: fresh.transits,
     visits: fresh.visits,
+    visitVotes: fresh.visitVotes ?? existing.visitVotes ?? [],
     journalEntries: fresh.journalEntries,
     tripPhotos: fresh.tripPhotos,
     documents: fresh.documents ?? existing.documents ?? [],

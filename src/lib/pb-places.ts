@@ -11,8 +11,10 @@ import {
   type Visit,
   type VisitStatus,
   type VisitVerdict,
+  type VisitVote,
+  type VisitVoteValue,
 } from '@/engine';
-import { pb } from './pocketbase';
+import { currentUser, pb } from './pocketbase';
 import { requireActiveHouseholdId } from './pb-households';
 
 function mapCoordPair(lat: unknown, lng: unknown): { latitude: number | null; longitude: number | null } {
@@ -383,6 +385,92 @@ export async function updateVisit(
 
 export async function deleteVisit(id: string): Promise<void> {
   await pb.collection('visits').delete(id);
+}
+
+function mapVisitVote(rec: RecordModel): VisitVote {
+  return {
+    id: rec.id,
+    trip: String(rec.trip ?? ''),
+    visit: String(rec.visit ?? ''),
+    user: String(rec.user ?? ''),
+    vote: (['must_do', 'nice_to_have', 'skip'].includes(String(rec.vote))
+      ? rec.vote
+      : 'nice_to_have') as VisitVoteValue,
+    note: typeof rec.note === 'string' ? rec.note : '',
+    created: typeof rec.created === 'string' ? rec.created : undefined,
+    updated: typeof rec.updated === 'string' ? rec.updated : undefined,
+  };
+}
+
+export async function listTripVisitVotes(tripId: string): Promise<VisitVote[]> {
+  const recs = await pb.collection('visit_votes').getFullList({
+    filter: `trip = "${tripId}"`,
+    sort: 'created',
+    requestKey: null,
+  });
+  return recs.map(mapVisitVote);
+}
+
+export async function upsertVisitVote(input: {
+  trip: string;
+  visit: string;
+  vote: VisitVoteValue;
+  note?: string;
+  existingVoteId?: string | null;
+}): Promise<VisitVote> {
+  const me = currentUser()?.id;
+  if (!me) {
+    throw new Error('You must be signed in to vote on a visit.');
+  }
+  const trimmedNote = (input.note ?? '').trim().slice(0, 500);
+
+  if (input.existingVoteId) {
+    const rec = await pb.collection('visit_votes').update(
+      input.existingVoteId,
+      {
+        vote: input.vote,
+        note: trimmedNote,
+      },
+      { requestKey: null },
+    );
+    return mapVisitVote(rec);
+  }
+
+  try {
+    const rec = await pb.collection('visit_votes').create(
+      {
+        trip: input.trip,
+        visit: input.visit,
+        user: me,
+        vote: input.vote,
+        note: trimmedNote,
+      },
+      { requestKey: null },
+    );
+    return mapVisitVote(rec);
+  } catch (createErr) {
+    // Handle concurrent tab race on unique (visit, user) index
+    try {
+      const existing = await pb
+        .collection('visit_votes')
+        .getFirstListItem(`visit = "${input.visit}" && user = "${me}"`, { requestKey: null });
+      const rec = await pb.collection('visit_votes').update(
+        existing.id,
+        {
+          vote: input.vote,
+          note: trimmedNote,
+        },
+        { requestKey: null },
+      );
+      return mapVisitVote(rec);
+    } catch {
+      throw createErr;
+    }
+  }
+}
+
+export async function deleteVisitVote(voteId: string): Promise<void> {
+  await pb.collection('visit_votes').delete(voteId, { requestKey: null });
 }
 
 export function subscribeToPlaces(onChange: () => void): () => void {

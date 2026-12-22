@@ -4,6 +4,7 @@ import {
   canEditTrip,
   canManageDestinationSharing,
   canManageTripSharing,
+  canVoteOnTrip,
   isSharedDestination,
   isSharedTrip,
   resolveDestinationRole,
@@ -94,6 +95,10 @@ describe('resolveDestinationRole', () => {
     expect(canEditTrip('owner')).toBe(true);
     expect(canEditTrip('editor')).toBe(true);
     expect(canEditTrip('viewer')).toBe(false);
+    expect(canVoteOnTrip('owner')).toBe(true);
+    expect(canVoteOnTrip('editor')).toBe(true);
+    expect(canVoteOnTrip('viewer')).toBe(true);
+    expect(canVoteOnTrip(null)).toBe(false);
     expect(canManageTripSharing('owner')).toBe(true);
     expect(canManageTripSharing('editor')).toBe(false);
 

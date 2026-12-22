@@ -135,6 +135,10 @@ export function canEditTrip(role: AccessRole): boolean {
   return role === 'owner' || role === 'editor';
 }
 
+export function canVoteOnTrip(role: AccessRole): boolean {
+  return role === 'owner' || role === 'editor' || role === 'viewer';
+}
+
 export function canManageTripSharing(role: AccessRole): boolean {
   return role === 'owner';
 }

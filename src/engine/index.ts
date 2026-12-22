@@ -28,3 +28,4 @@ export * from './recap';
 export * from './exif';
 export * from './booking';
 export * from './document-intake';
+export * from './voting';

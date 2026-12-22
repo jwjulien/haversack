@@ -3,6 +3,7 @@ import type { TripDocument } from './documents';
 import type { EmergencyFacility, EmergencyProfile } from './emergency';
 import type { Lodging, Transit } from './logistics';
 import type { Destination, Spot, Visit } from './places';
+import type { VisitVote } from './voting';
 import type { JournalEntry, TripPhoto } from './timeline';
 import type { AnswersMap, TripEntry, TripStatus } from './types';
 
@@ -41,6 +42,7 @@ export interface OfflineTripPack {
   lodgings: Lodging[];
   transits: Transit[];
   visits: Visit[];
+  visitVotes?: VisitVote[];
   journalEntries: JournalEntry[];
   tripPhotos: TripPhoto[];
   documents?: TripDocument[];
@@ -374,6 +376,7 @@ export function coalesceVisitPatch(
 
 export interface TripOutboxBaseData {
   visits: Visit[];
+  visitVotes?: VisitVote[];
   journalEntries: JournalEntry[];
   tripPhotos: TripPhoto[];
   expenses: Expense[];

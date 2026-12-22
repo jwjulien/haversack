@@ -7,7 +7,7 @@ depends_on:
 horizon: core
 id: 8a57b31f-02c7-4130-b2b0-18627d3f9f07
 modified_by: jared
-modified_on: "2026-12-12T16:45:00-05:00"
+modified_on: "2026-12-21T20:16:00-05:00"
 priority: high
 status: completed
 title: Real-Time Collaboration
@@ -30,7 +30,7 @@ Uses PocketBase realtime subscriptions (SSE) so that when Jared and Lani are pac
 
 ## Behavior
 
-- Subscribe to the open `trip` record and its trip-scoped collections (`trip_entries`, `visits`, `lodgings`, `transits`, `journal_entries`, `trip_photos`, `budget_categories`, `expenses`, and `trip_documents`) filtered to the currently open `trip` ID, and cleanly unsubscribe on unmount or route change.
+- Subscribe to the open `trip` record and its trip-scoped collections (`trip_entries`, `visits`, `visit_votes`, `lodgings`, `transits`, `journal_entries`, `trip_photos`, `budget_categories`, `expenses`, and `trip_documents`) filtered to the currently open `trip` ID, and cleanly unsubscribe on unmount or route change.
 - Apply optimistic UI updates locally for instant tap responsiveness, rolling back with an error toast if the server write fails.
 - Apache reverse proxy must pass through SSE / long-lived HTTP connections without buffering so realtime events are delivered immediately.
 

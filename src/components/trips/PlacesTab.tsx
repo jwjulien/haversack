@@ -17,17 +17,25 @@ import { PhotoStrip } from '@/components/media/PhotoStrip';
 import { BookingRemindersBanner } from '@/components/trips/BookingRemindersBanner';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import { DocumentQuickBadges } from '@/components/trips/DocumentQuickBadges';
+import { VisitVoteBar } from '@/components/trips/VisitVoteBar';
 import {
   categorizeDestinationSpots,
   computeBookingReminderSuggestions,
+  countVisitsNeedingMyVote,
   destinationHref,
+  filterAndSortVisitsByVotes,
   formatCurrency,
   formatLeadTimeSummary,
   formatRelativeDate,
+  groupVotesByVisit,
+  isCandidateVisit,
+  isVotingTripStatus,
   spotHref,
   stripMarkdown,
   type BookingLeadUnit,
   type BookingReminderSuggestion,
+  type CandidateVoteFilter,
+  type CandidateVoteSort,
   type Destination,
   type Expense,
   type Spot,
@@ -38,9 +46,11 @@ import {
   type Visit,
   type VisitStatus,
   type VisitVerdict,
+  type VisitVote,
 } from '@/engine';
 import { syncBookingReminderForEntity } from '@/lib/booking-sync';
 import { enqueueVisitUpdate } from '@/lib/offline-sync';
+import type { HouseholdUser } from '@/lib/pb-catalog';
 import {
   createDestination,
   createVisit,
@@ -48,6 +58,7 @@ import {
   updateVisit,
 } from '@/lib/pb-places';
 import { updateTrip, type TripRecord } from '@/lib/pb-trips';
+import { currentUser } from '@/lib/pocketbase';
 import {
   createFormDirtyTracker,
   guardNavigation,
@@ -60,11 +71,15 @@ export interface PlacesTabProps {
   destinations: Destination[];
   spots: Spot[];
   allVisits: Visit[];
+  visitVotes: VisitVote[];
+  usersById: Map<string, HouseholdUser>;
   photos: TripPhoto[];
   documents?: TripDocument[];
   expenses: Expense[];
   entries?: TripEntry[];
   canEdit?: boolean;
+  canVote?: boolean;
+  isOnline?: boolean;
   fileToken: string;
   pendingIds?: Set<string>;
   onAcceptBookingReminder?: (suggestion: BookingReminderSuggestion) => Promise<void>;
@@ -94,8 +109,15 @@ export function PlacesTab(props: PlacesTabProps) {
   const [showSpotPicker, setShowSpotPicker] = createSignal(false);
   const [spotQuery, setSpotQuery] = createSignal('');
   const [hideAddedSpots, setHideAddedSpots] = createSignal(false);
+  const [voteFilter, setVoteFilter] = createSignal<CandidateVoteFilter>('all');
+  const [voteSort, setVoteSort] = createSignal<CandidateVoteSort>('default');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+
+  const canEditTripFlag = () => props.canEdit !== false;
+  const canVoteTripFlag = () => props.canVote ?? canEditTripFlag();
+  const isOnlineFlag = () => props.isOnline !== false;
+  const currentUserId = () => currentUser()?.id ?? null;
 
   const spotsById = createMemo(() => new Map(props.spots.map((s) => [s.id, s])));
   const destsById = createMemo(() => new Map(props.destinations.map((d) => [d.id, d])));
@@ -137,6 +159,33 @@ export function PlacesTab(props: PlacesTabProps) {
           (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.sort_order - b.sort_order,
       ),
   );
+
+  const votesByVisit = createMemo(() => groupVotesByVisit(props.visitVotes));
+
+  const hasCandidateVisits = createMemo(() =>
+    tripVisits().some((v) => isCandidateVisit(v)),
+  );
+
+  const showVotingToolbar = createMemo(
+    () =>
+      isVotingTripStatus(props.trip.status) &&
+      (hasCandidateVisits() || props.visitVotes.length > 0),
+  );
+
+  const needsMyVoteCount = createMemo(() =>
+    countVisitsNeedingMyVote(tripVisits(), votesByVisit(), currentUserId()),
+  );
+
+  const displayedVisits = createMemo(() =>
+    filterAndSortVisitsByVotes(tripVisits(), votesByVisit(), {
+      currentUserId: currentUserId(),
+      filter: showVotingToolbar() ? voteFilter() : 'all',
+      sort: showVotingToolbar() ? voteSort() : 'default',
+    }),
+  );
+
+  const isCustomOrderActive = () =>
+    showVotingToolbar() && (voteFilter() !== 'all' || voteSort() !== 'default');
 
   const visitSpotIds = createMemo(() => new Set(tripVisits().map((v) => v.spot)));
 
@@ -437,7 +486,7 @@ export function PlacesTab(props: PlacesTabProps) {
         <DestinationPicker
           allDestinations={props.destinations}
           selectedIds={props.trip.destinations}
-          disabled={busy()}
+          disabled={busy() || !canEditTripFlag()}
           linkDestinations
           onAdd={handleAddDestId}
           onRemove={handleRemoveDestId}
@@ -450,7 +499,7 @@ export function PlacesTab(props: PlacesTabProps) {
           <h3 class="card-title" style={{ margin: 0 }}>
             Visits ({tripVisits().length})
           </h3>
-          <Show when={props.trip.destinations.length > 0}>
+          <Show when={props.trip.destinations.length > 0 && canEditTripFlag()}>
             <div class="header-actions">
               <Show when={showSpotPicker()}>
                 <A href="/destinations" class="btn btn-sm">
@@ -623,6 +672,49 @@ export function PlacesTab(props: PlacesTabProps) {
           </div>
         </Show>
 
+        <Show when={showVotingToolbar()}>
+          <div class="vote-toolbar" role="region" aria-label="Candidate visit voting filters and sort">
+            <div class="chip-list">
+              <button
+                type="button"
+                class="chip"
+                classList={{ active: voteFilter() === 'all' }}
+                onClick={() => setVoteFilter('all')}
+              >
+                All ({tripVisits().length})
+              </button>
+              <Show when={canVoteTripFlag() && currentUserId()}>
+                <button
+                  type="button"
+                  class="chip"
+                  classList={{ active: voteFilter() === 'needs_my_vote' }}
+                  onClick={() => setVoteFilter('needs_my_vote')}
+                >
+                  Needs My Vote ({needsMyVoteCount()})
+                </button>
+              </Show>
+            </div>
+            <div class="vote-sort-group">
+              <label class="list-row-sub" for="visits-vote-sort">
+                Sort
+              </label>
+              <select
+                id="visits-vote-sort"
+                class="select-input compact-select"
+                value={voteSort()}
+                onChange={(e) => setVoteSort(e.currentTarget.value as CandidateVoteSort)}
+              >
+                <option value="default" selected={voteSort() === 'default'}>
+                  Default order
+                </option>
+                <option value="consensus" selected={voteSort() === 'consensus'}>
+                  Top Voted (Must-Do first)
+                </option>
+              </select>
+            </div>
+          </div>
+        </Show>
+
         <Show
           when={tripVisits().length > 0}
           fallback={
@@ -637,8 +729,19 @@ export function PlacesTab(props: PlacesTabProps) {
             </p>
           }
         >
+          <Show
+            when={displayedVisits().length > 0}
+            fallback={
+              <div class="card-body" style={{ display: 'flex', 'align-items': 'center', gap: '10px', 'flex-wrap': 'wrap' }}>
+                <span>You&apos;ve voted on every candidate visit.</span>
+                <button type="button" class="btn btn-sm" onClick={() => setVoteFilter('all')}>
+                  Show all visits
+                </button>
+              </div>
+            }
+          >
           <div class="list-stack">
-            <For each={tripVisits()}>
+            <For each={displayedVisits()}>
               {(visit, idx) => {
                 const spot = () => spotsById().get(visit.spot);
                 const dest = () => {
@@ -702,13 +805,18 @@ export function PlacesTab(props: PlacesTabProps) {
                         </div>
                       </div>
 
+                      <Show when={canEditTripFlag()}>
                       <div class="review-controls">
                       <button
                         type="button"
                         class="icon-btn"
-                        title="Move stop earlier"
+                        title={
+                          isCustomOrderActive()
+                            ? 'Switch to Default order to manually reorder visits'
+                            : 'Move stop earlier'
+                        }
                         aria-label="Move stop earlier"
-                        disabled={busy() || idx() === 0}
+                        disabled={busy() || isCustomOrderActive() || idx() === 0}
                         onClick={() => void moveVisit(idx(), -1)}
                       >
                         <ArrowUp size={14} />
@@ -716,9 +824,15 @@ export function PlacesTab(props: PlacesTabProps) {
                       <button
                         type="button"
                         class="icon-btn"
-                        title="Move stop later"
+                        title={
+                          isCustomOrderActive()
+                            ? 'Switch to Default order to manually reorder visits'
+                            : 'Move stop later'
+                        }
                         aria-label="Move stop later"
-                        disabled={busy() || idx() === tripVisits().length - 1}
+                        disabled={
+                          busy() || isCustomOrderActive() || idx() === tripVisits().length - 1
+                        }
                         onClick={() => void moveVisit(idx(), 1)}
                       >
                         <ArrowDown size={14} />
@@ -734,9 +848,15 @@ export function PlacesTab(props: PlacesTabProps) {
                           })
                         }
                       >
-                        <option value="planned">Planned</option>
-                        <option value="visited">Visited</option>
-                        <option value="skipped">Skipped</option>
+                        <option value="planned" selected={visit.status === 'planned'}>
+                          Planned
+                        </option>
+                        <option value="visited" selected={visit.status === 'visited'}>
+                          Visited
+                        </option>
+                        <option value="skipped" selected={visit.status === 'skipped'}>
+                          Skipped
+                        </option>
                       </select>
 
                       <select
@@ -750,10 +870,18 @@ export function PlacesTab(props: PlacesTabProps) {
                           })
                         }
                       >
-                        <option value="">No verdict</option>
-                        <option value="repeat">Repeat (Favorite)</option>
-                        <option value="once">Once (Glad we did)</option>
-                        <option value="skip_next_time">Skip next time</option>
+                        <option value="" selected={(visit.verdict ?? '') === ''}>
+                          No verdict
+                        </option>
+                        <option value="repeat" selected={visit.verdict === 'repeat'}>
+                          Repeat (Favorite)
+                        </option>
+                        <option value="once" selected={visit.verdict === 'once'}>
+                          Once (Glad we did)
+                        </option>
+                        <option value="skip_next_time" selected={visit.verdict === 'skip_next_time'}>
+                          Skip next time
+                        </option>
                       </select>
 
                       <Show
@@ -788,7 +916,20 @@ export function PlacesTab(props: PlacesTabProps) {
                         {editingVisitId() === visit.id ? 'Close' : 'Details'}
                       </button>
                       </div>
+                      </Show>
                     </div>
+
+                    <VisitVoteBar
+                      tripId={props.trip.id}
+                      tripStatus={props.trip.status}
+                      visit={visit}
+                      votes={votesByVisit().get(visit.id) ?? []}
+                      usersById={props.usersById}
+                      currentUserId={currentUserId()}
+                      canVote={canVoteTripFlag()}
+                      isOnline={isOnlineFlag()}
+                      onChanged={props.onRefresh}
+                    />
 
                     <DocumentQuickBadges
                       documents={(props.documents ?? []).filter((d) => d.visits.includes(visit.id))}
@@ -951,6 +1092,7 @@ export function PlacesTab(props: PlacesTabProps) {
               }}
             </For>
           </div>
+          </Show>
         </Show>
       </div>
     </div>

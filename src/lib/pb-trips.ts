@@ -522,6 +522,7 @@ export function subscribeToTripEntries(tripId: string, onChange: () => void): ()
 
   for (const colName of [
     'trip_list_configs',
+    'visit_votes',
     'journal_entries',
     'trip_photos',
     'budget_categories',

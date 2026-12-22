@@ -41,6 +41,7 @@ import {
   buildTransitExpenseDraft,
   canEditTrip,
   canManageTripSharing,
+  canVoteOnTrip,
   computeDerivedVariables,
   isSharedTrip,
   isTodayWithinTripDates,
@@ -100,7 +101,7 @@ import {
   listTripPhotos,
 } from '@/lib/pb-journal';
 import { listLodgings, listTransits, updateLodging, updateTransit } from '@/lib/pb-logistics';
-import { listDestinations, listSpots, listVisits } from '@/lib/pb-places';
+import { listDestinations, listSpots, listTripVisitVotes, listVisits } from '@/lib/pb-places';
 import { activeHouseholdId, myHouseholdIds } from '@/lib/pb-households';
 import {
   addLateTripEntry,
@@ -183,6 +184,7 @@ async function loadTripFromOfflinePack(tripId: string) {
     destinations: pack.destinations,
     spots: pack.spots,
     allVisits: pack.visits,
+    visitVotes: pack.visitVotes ?? [],
     lodgings: pack.lodgings,
     transits: pack.transits,
     journalEntries: pack.journalEntries,
@@ -213,6 +215,7 @@ async function fetchTripWorkspace(tripId: string) {
       destinations,
       spots,
       allVisits,
+      visitVotes,
       lodgings,
       transits,
       journalEntries,
@@ -233,6 +236,7 @@ async function fetchTripWorkspace(tripId: string) {
       listDestinations().catch(() => []),
       listSpots().catch(() => []),
       listVisits().catch(() => []),
+      listTripVisitVotes(tripId).catch(() => []),
       listLodgings(tripId).catch(() => []),
       listTransits(tripId).catch(() => []),
       listJournalEntries(tripId).catch(() => []),
@@ -266,6 +270,7 @@ async function fetchTripWorkspace(tripId: string) {
       lodgings,
       transits,
       visits: allVisits.filter((v) => v.trip === tripId),
+      visitVotes,
       journalEntries,
       tripPhotos,
       documents,
@@ -286,6 +291,7 @@ async function fetchTripWorkspace(tripId: string) {
       destinations,
       spots,
       allVisits,
+      visitVotes,
       lodgings,
       transits,
       journalEntries,
@@ -896,6 +902,7 @@ export function TripDetailPage() {
             const tripRole = () =>
               resolveTripRole(loaded().trip, currentUser()?.id, myHouseholdIds());
             const canEdit = () => canEditTrip(tripRole());
+            const canVote = () => canVoteOnTrip(tripRole());
             const canShare = () => canManageTripSharing(tripRole());
             const shared = () => isSharedTrip(loaded().trip, activeHouseholdId());
 
@@ -1334,6 +1341,7 @@ export function TripDetailPage() {
                     destinations={loaded().destinations}
                     spots={loaded().spots}
                     allVisits={mergedOutbox()?.allVisits ?? loaded().allVisits}
+                    visitVotes={loaded().visitVotes}
                     lodgings={loaded().lodgings}
                     transits={loaded().transits}
                     journalEntries={mergedOutbox()?.journalEntries ?? loaded().journalEntries}
@@ -1346,6 +1354,7 @@ export function TripDetailPage() {
                     pendingIds={mergedOutbox()?.pendingIds ?? new Set<string>()}
                     isOnline={isOnline()}
                     canEdit={canEdit()}
+                    canVote={canVote()}
                     onAcceptBookingReminder={handleAcceptBookingReminder}
                     onDismissBookingReminder={handleDismissBookingReminder}
                     onMarkBookingDone={handleToggleDone}

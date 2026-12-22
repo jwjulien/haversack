@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 773667a3-a94e-49bf-938b-2fb59f44b38a
 modified_by: jared
-modified_on: "2026-12-13T14:10:00-05:00"
+modified_on: "2026-12-21T20:16:00-05:00"
 priority: medium
-status: draft
+status: completed
 title: Collaborative Spot Voting
 uses_concepts:
   - 19bab819-dd2f-404f-ba42-8f473bd9e190
@@ -37,9 +37,9 @@ Adds lightweight **per-member voting** (`Must-Do`, `Nice-to-Have`, `Skip`) on ca
 
 ## Acceptance Criteria
 
-- [ ] Trip members of any role (`owner`, `editor`, and `viewer`) can cast, update, and clear their own `Must-Do`, `Nice-to-Have`, or `Skip` vote on any candidate Visit on a Trip without mutating the Visit itself.
-- [ ] Candidate Visits display per-member vote summaries and support sorting by consensus and filtering by **Needs My Vote**.
-- [ ] Vote updates propagate in real time to other connected trip members.
+- [x] Trip members of any role (`owner`, `editor`, and `viewer`) can cast, update, and clear their own `Must-Do`, `Nice-to-Have`, or `Skip` vote on any candidate Visit on a Trip without mutating the Visit itself.
+- [x] Candidate Visits display per-member vote summaries and support sorting by consensus and filtering by **Needs My Vote**.
+- [x] Vote updates propagate in real time to other connected trip members.
 
 ## Open Questions
 
