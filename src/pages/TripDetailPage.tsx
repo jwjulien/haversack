@@ -1,5 +1,5 @@
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
-import { ArrowLeft, Calendar, Compass, HeartPulse, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-solid';
+import { ArrowLeft, Calendar, Compass, Copy, HeartPulse, Pencil, RefreshCw, Share2, Trash2, X } from 'lucide-solid';
 import {
   For,
   Match,
@@ -15,6 +15,7 @@ import {
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { ChangeSetReviewDrawer } from '@/components/changes/ChangeSetReviewDrawer';
 import { BudgetTab } from '@/components/trips/BudgetTab';
+import { CloneTripModal } from '@/components/trips/CloneTripModal';
 import { DocumentIntakeModal } from '@/components/trips/DocumentIntakeModal';
 import { DocumentsTab } from '@/components/trips/DocumentsTab';
 import { EmergencyVaultView } from '@/components/trips/EmergencyVaultView';
@@ -333,6 +334,7 @@ export function TripDetailPage() {
     });
   };
   const [showSharingModal, setShowSharingModal] = createSignal(false);
+  const [showCloneModal, setShowCloneModal] = createSignal(false);
   const [showEmergencyModal, setShowEmergencyModal] = createSignal(false);
   const [aiConfigured, setAiConfigured] = createSignal(false);
   const [intakeOpen, setIntakeOpen] = createSignal(false);
@@ -1175,6 +1177,16 @@ export function TripDetailPage() {
                   <button
                     type="button"
                     class="btn btn-sm"
+                    disabled={!isOnline()}
+                    title="Clone this trip to a new date or as an idea"
+                    onClick={() => setShowCloneModal(true)}
+                  >
+                    <Copy size={15} />
+                    Clone
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
                     disabled={data.loading || !isOnline()}
                     onClick={() => void refetch()}
                   >
@@ -1206,6 +1218,22 @@ export function TripDetailPage() {
                   }}
                 />
               </Show>
+
+              <CloneTripModal
+                open={showCloneModal()}
+                source={{
+                  trip: loaded().trip,
+                  visits:
+                    mergedOutbox()?.tripVisits ??
+                    loaded().allVisits.filter((v) => v.trip === loaded().trip.id),
+                  lodgings: loaded().lodgings,
+                  transits: loaded().transits,
+                  budgetCategories: loaded().allBudgetCategories.filter(
+                    (c) => c.trip === loaded().trip.id,
+                  ),
+                }}
+                onClose={() => setShowCloneModal(false)}
+              />
 
               <Show when={actionError()}>
                 {(msg) => (

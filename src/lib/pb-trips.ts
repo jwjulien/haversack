@@ -291,6 +291,7 @@ export async function createTripWithEntries(
     home_currency: payload.home_currency?.trim().toUpperCase() || DEFAULT_HOME_CURRENCY,
     exchange_rates: payload.exchange_rates ?? {},
     notes: payload.notes?.trim() ?? '',
+    waypoints: payload.waypoints ?? [],
   });
 
   await pb

@@ -33,3 +33,4 @@ export * from './climate';
 export * from './discovery';
 export * from './waypoints';
 export * from './calendar';
+export * from './clone';

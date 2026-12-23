@@ -1,9 +1,10 @@
 import { A, useNavigate } from '@solidjs/router';
-import { Calendar, CheckCircle2, ChevronRight, Plus, RefreshCw, Search, Sparkles, Users } from 'lucide-solid';
+import { Calendar, CheckCircle2, ChevronRight, Copy, Plus, RefreshCw, Search, Sparkles, Users } from 'lucide-solid';
 import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount } from 'solid-js';
 import { TimeAgoBadge } from '@/components/TimeAgoBadge';
 import { ChangeSetReviewDrawer } from '@/components/changes/ChangeSetReviewDrawer';
 import { ActiveTripHeroCard } from '@/components/trips/ActiveTripHeroCard';
+import { CloneTripModal } from '@/components/trips/CloneTripModal';
 import { DestinationPicker } from '@/components/trips/DestinationPicker';
 import { DocumentIntakeModal } from '@/components/trips/DocumentIntakeModal';
 import type { GenerationCatalog, TripStatus } from '@/engine';
@@ -79,6 +80,7 @@ export function TripsPage() {
   const [data, { refetch }] = createResource(fetchTripsAndCatalog);
   const [aiConfigured, setAiConfigured] = createSignal(false);
   const [intakeOpen, setIntakeOpen] = createSignal(false);
+  const [cloneTripId, setCloneTripId] = createSignal<string | null>(null);
   const [reviewDrawerState, setReviewDrawerState] = createSignal<{
     changeSet: ChangeSetRecord;
     catalog: GenerationCatalog;
@@ -555,11 +557,28 @@ export function TripsPage() {
                                   </span>
                                 </div>
                               </div>
-                              <ChevronRight
-                                size={16}
-                                style={{ color: 'var(--text-muted)', 'flex-shrink': 0 }}
-                                aria-hidden="true"
-                              />
+                              <div class="trip-row-actions">
+                                <Show when={isOnline()}>
+                                  <button
+                                    type="button"
+                                    class="trip-row-clone-btn"
+                                    title={`Clone ${trip.name}`}
+                                    aria-label={`Clone ${trip.name}`}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setCloneTripId(trip.id);
+                                    }}
+                                  >
+                                    <Copy size={14} aria-hidden="true" />
+                                  </button>
+                                </Show>
+                                <ChevronRight
+                                  size={16}
+                                  style={{ color: 'var(--text-muted)', 'flex-shrink': 0 }}
+                                  aria-hidden="true"
+                                />
+                              </div>
                             </A>
                           )}
                         </For>
@@ -595,6 +614,12 @@ export function TripsPage() {
         onDiscarded={async () => {
           await refetch();
         }}
+      />
+
+      <CloneTripModal
+        open={cloneTripId() !== null}
+        tripId={cloneTripId()}
+        onClose={() => setCloneTripId(null)}
       />
     </section>
   );
