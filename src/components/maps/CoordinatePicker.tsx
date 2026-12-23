@@ -10,9 +10,11 @@ import {
 import {
   createBasemapLayerGroup,
   createPickerPinIcon,
+  createWaybackTileLayer,
   searchPlaceNominatim,
 } from './leaflet-helpers';
 import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
+import { createHistoricalImageryState, HistoricalImageryBar } from './HistoricalImageryBar';
 
 export interface CoordinatePickerProps {
   id?: string;
@@ -59,6 +61,7 @@ function sliderToMeters(pos: number, minM: number, maxM: number): number {
 
 export function CoordinatePicker(props: CoordinatePickerProps) {
   const basemap = createBasemapState('themed');
+  const history = createHistoricalImageryState(basemap);
   const [unitSystem, setUnitSystem] = createSignal<DistanceUnitSystem>('imperial');
   const [searchQuery, setSearchQuery] = createSignal('');
   const [searching, setSearching] = createSignal(false);
@@ -68,6 +71,8 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
+  let waybackLayer: L.TileLayer | null = null;
+  let waybackReleaseNum: number | null = null;
   let marker: L.Marker | null = null;
   let radiusCircle: L.Circle | null = null;
 
@@ -187,6 +192,7 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
       setPin(lat, lng, false);
       props.onChangeText(formatPair(lat, lng));
     });
+    map.on('moveend', () => history.markViewportDirty());
 
     // Ensure proper sizing once container lays out
     requestAnimationFrame(() => map?.invalidateSize());
@@ -238,6 +244,39 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
     tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
+  createEffect(() => {
+    const active = history.active();
+    const rel = history.selectedRelease();
+    const opacity = history.opacity();
+    if (!map) return;
+    if (!active || !rel) {
+      if (waybackLayer) {
+        map.removeLayer(waybackLayer);
+        waybackLayer = null;
+        waybackReleaseNum = null;
+      }
+      return;
+    }
+    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+      waybackLayer.setOpacity(opacity);
+      return;
+    }
+    if (waybackLayer) map.removeLayer(waybackLayer);
+    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
+    waybackReleaseNum = rel.releaseNum;
+  });
+
+  const handleToggleHistory = () => {
+    const center = map?.getCenter();
+    history.toggle(center?.lat ?? DEFAULT_CENTER[0], center?.lng ?? DEFAULT_CENTER[1], map?.getZoom() ?? 12);
+  };
+
+  const handleRefreshHistoryHere = () => {
+    const center = map?.getCenter();
+    if (!center || !map) return;
+    void history.refreshLocalChanges(center.lat, center.lng, map.getZoom());
+  };
+
   const handleSearchPlace = async () => {
     const q = searchQuery().trim();
     if (!q) return;
@@ -277,6 +316,9 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
               onToggleLabels={basemap.setShowLabels}
               isOnline={basemap.isOnline()}
               compact
+              showHistoryToggle
+              historyActive={history.active()}
+              onToggleHistory={handleToggleHistory}
             />
           </Show>
           <button
@@ -356,6 +398,10 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
 
         <Show when={searchError()}>
           {(msg) => <div class="form-error">{msg()}</div>}
+        </Show>
+
+        <Show when={history.active()}>
+          <HistoricalImageryBar state={history} onRefreshHere={handleRefreshHistoryHere} />
         </Show>
 
         <div ref={mapEl} class="map-canvas map-picker-canvas" />

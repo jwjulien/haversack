@@ -2,7 +2,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
-import type { PlaceStance } from '@/engine';
+import type { PlaceStance, WaybackRelease } from '@/engine';
 import { cacheTileResponse, getCachedTileBlob } from '@/lib/offline-tiles';
 
 export type MapTileStyle = 'themed' | 'osm' | 'satellite';
@@ -17,6 +17,8 @@ const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright
 const ESRI_IMAGERY_ATTRIBUTION =
   'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
 const ESRI_LABELS_ATTRIBUTION = 'Labels &copy; Esri';
+const ESRI_WAYBACK_ATTRIBUTION =
+  'Historical Imagery &copy; <a href="https://livingatlas.arcgis.com/wayback/">Esri World Imagery Wayback</a>';
 
 export interface BasemapLayerOptions {
   showLabels?: boolean;
@@ -155,7 +157,7 @@ export function createBasemapLayerGroup(
       layers.push(
         L.tileLayer(ESRI_WORLD_LABELS_URL, {
           maxZoom: 19,
-          zIndex: 2,
+          zIndex: 3,
           attribution: ESRI_LABELS_ATTRIBUTION,
         }),
       );
@@ -164,6 +166,20 @@ export function createBasemapLayerGroup(
   }
 
   return L.layerGroup([createTileLayer(effectiveStyle)]);
+}
+
+/**
+ * Creates a plain online-only Esri World Imagery Wayback overlay tile layer (never cached
+ * in offline Cache Storage). Renders at zIndex 2 — above current Satellite (1) and below
+ * Hybrid Labels (3) and Leaflet vector/marker panes.
+ */
+export function createWaybackTileLayer(release: WaybackRelease, opacity = 1): L.TileLayer {
+  return L.tileLayer(release.tileUrlTemplate, {
+    maxZoom: 19,
+    zIndex: 2,
+    opacity: Math.max(0, Math.min(1, opacity)),
+    attribution: ESRI_WAYBACK_ATTRIBUTION,
+  });
 }
 
 export function escapeHtml(input: string): string {

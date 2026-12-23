@@ -5,9 +5,11 @@ import type { DestinationMapPin } from '@/engine';
 import {
   createBasemapLayerGroup,
   createDestinationPinIcon,
+  createWaybackTileLayer,
   escapeHtml,
 } from './leaflet-helpers';
 import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
+import { createHistoricalImageryState, HistoricalImageryBar } from './HistoricalImageryBar';
 
 export interface DestinationsMapProps {
   pins: DestinationMapPin[];
@@ -17,10 +19,14 @@ export interface DestinationsMapProps {
 
 export function DestinationsMap(props: DestinationsMapProps) {
   const basemap = createBasemapState('themed');
+  const history = createHistoricalImageryState(basemap);
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
+  let waybackLayer: L.TileLayer | null = null;
+  let waybackReleaseNum: number | null = null;
   let clusterGroup: MarkerClusterGroup | null = null;
+  let hasFittedOnce = false;
 
   const renderMarkers = () => {
     if (!map) return;
@@ -71,10 +77,14 @@ export function DestinationsMap(props: DestinationsMapProps) {
 
     map.addLayer(clusterGroup as unknown as L.Layer);
 
-    if (bounds.length === 1) {
-      map.setView(bounds[0], 10);
-    } else if (bounds.length > 1) {
-      map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 12 });
+    if (!hasFittedOnce) {
+      if (bounds.length === 1) {
+        map.setView(bounds[0], 10);
+        hasFittedOnce = true;
+      } else if (bounds.length > 1) {
+        map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 12 });
+        hasFittedOnce = true;
+      }
     }
   };
 
@@ -97,6 +107,7 @@ export function DestinationsMap(props: DestinationsMapProps) {
       }
     };
     mapEl.addEventListener('click', handlePopupClick);
+    map.on('moveend', () => history.markViewportDirty());
 
     renderMarkers();
     requestAnimationFrame(() => map?.invalidateSize());
@@ -107,6 +118,8 @@ export function DestinationsMap(props: DestinationsMapProps) {
       map = null;
       clusterGroup = null;
       tileLayer = null;
+      waybackLayer = null;
+      waybackReleaseNum = null;
     });
   });
 
@@ -124,6 +137,39 @@ export function DestinationsMap(props: DestinationsMapProps) {
     if (tileLayer) map.removeLayer(tileLayer);
     tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
+
+  createEffect(() => {
+    const active = history.active();
+    const rel = history.selectedRelease();
+    const opacity = history.opacity();
+    if (!map) return;
+    if (!active || !rel) {
+      if (waybackLayer) {
+        map.removeLayer(waybackLayer);
+        waybackLayer = null;
+        waybackReleaseNum = null;
+      }
+      return;
+    }
+    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+      waybackLayer.setOpacity(opacity);
+      return;
+    }
+    if (waybackLayer) map.removeLayer(waybackLayer);
+    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
+    waybackReleaseNum = rel.releaseNum;
+  });
+
+  const handleToggleHistory = () => {
+    const center = map?.getCenter();
+    history.toggle(center?.lat ?? 39.5, center?.lng ?? -96.5, map?.getZoom() ?? 4);
+  };
+
+  const handleRefreshHistoryHere = () => {
+    const center = map?.getCenter();
+    if (!center || !map) return;
+    void history.refreshLocalChanges(center.lat, center.lng, map.getZoom());
+  };
 
   return (
     <div class="card detail-panel">
@@ -150,8 +196,15 @@ export function DestinationsMap(props: DestinationsMapProps) {
           showLabels={basemap.showLabels()}
           onToggleLabels={basemap.setShowLabels}
           isOnline={basemap.isOnline()}
+          showHistoryToggle
+          historyActive={history.active()}
+          onToggleHistory={handleToggleHistory}
         />
       </div>
+
+      <Show when={history.active()}>
+        <HistoricalImageryBar state={history} onRefreshHere={handleRefreshHistoryHere} />
+      </Show>
 
       <div ref={mapEl} class="map-canvas map-global-canvas" />
     </div>

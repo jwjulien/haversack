@@ -32,8 +32,13 @@ import {
   createDestinationPinIcon,
   createDiscoverPinIcon,
   createPickerPinIcon,
+  createWaybackTileLayer,
 } from '@/components/maps/leaflet-helpers';
 import { createBasemapState, MapBasemapControl } from '@/components/maps/MapBasemapControl';
+import {
+  createHistoricalImageryState,
+  HistoricalImageryBar,
+} from '@/components/maps/HistoricalImageryBar';
 import {
   DISCOVERY_LENS_LABELS,
   DISCOVERY_RADIUS_PRESETS_MI,
@@ -118,6 +123,7 @@ function firstQueryParam(val: string | string[] | undefined): string {
 export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const basemap = createBasemapState('themed');
+  const history = createHistoricalImageryState(basemap);
   const [activeLenses, setActiveLenses] = createSignal<Set<DiscoveryLens>>(
     new Set(['notable', 'outdoors', 'culture']),
   );
@@ -322,6 +328,8 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
+  let waybackLayer: L.TileLayer | null = null;
+  let waybackReleaseNum: number | null = null;
   let markersLayer: L.LayerGroup | null = null;
   let overlayLayer: L.LayerGroup | null = null;
 
@@ -621,6 +629,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
 
     map.on('moveend', () => {
       if (hasSearched()) setViewportDirty(true);
+      history.markViewportDirty();
     });
 
     map.on('click', (ev: L.LeafletMouseEvent) => {
@@ -663,6 +672,8 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
       map?.remove();
       map = null;
       tileLayer = null;
+      waybackLayer = null;
+      waybackReleaseNum = null;
       markersLayer = null;
       overlayLayer = null;
     });
@@ -676,6 +687,39 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
     if (tileLayer) map.removeLayer(tileLayer);
     tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
+
+  createEffect(() => {
+    const active = history.active();
+    const rel = history.selectedRelease();
+    const opacity = history.opacity();
+    if (!map) return;
+    if (!active || !rel) {
+      if (waybackLayer) {
+        map.removeLayer(waybackLayer);
+        waybackLayer = null;
+        waybackReleaseNum = null;
+      }
+      return;
+    }
+    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+      waybackLayer.setOpacity(opacity);
+      return;
+    }
+    if (waybackLayer) map.removeLayer(waybackLayer);
+    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
+    waybackReleaseNum = rel.releaseNum;
+  });
+
+  const handleToggleHistory = () => {
+    const center = map?.getCenter();
+    history.toggle(center?.lat ?? 39.5, center?.lng ?? -96.5, map?.getZoom() ?? 4);
+  };
+
+  const handleRefreshHistoryHere = () => {
+    const center = map?.getCenter();
+    if (!center || !map) return;
+    void history.refreshLocalChanges(center.lat, center.lng, map.getZoom());
+  };
 
   createEffect(() => {
     void visibleResults();
@@ -994,6 +1038,9 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
               showLabels={basemap.showLabels()}
               onToggleLabels={basemap.setShowLabels}
               isOnline={basemap.isOnline()}
+              showHistoryToggle
+              historyActive={history.active()}
+              onToggleHistory={handleToggleHistory}
             />
           </div>
         </div>
@@ -1051,6 +1098,10 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
           </button>
         </div>
       </div>
+
+      <Show when={history.active()}>
+        <HistoricalImageryBar state={history} onRefreshHere={handleRefreshHistoryHere} />
+      </Show>
 
       {/* Main Split Map + Preview Panel */}
       <div class="discover-split">

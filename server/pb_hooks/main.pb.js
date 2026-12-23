@@ -1398,3 +1398,300 @@ routerAdd(
   },
   $apis.requireAuth(),
 );
+
+/**
+ * Keyless Esri World Imagery Wayback catalog proxy (24-hour TTL cache).
+ * GET /api/haversack/maps/wayback/releases
+ */
+routerAdd(
+  'GET',
+  '/api/haversack/maps/wayback/releases',
+  (e) => {
+    const cacheKey = 'maps:wayback:releases:v1';
+    const nowMs = Date.now();
+    try {
+      const cached = $app.store().get(cacheKey);
+      if (cached && cached.expiresAt > nowMs && cached.payload) {
+        return e.json(200, cached.payload);
+      }
+    } catch (_) {
+      // ignore cache read errors
+    }
+
+    let res;
+    try {
+      res = $http.send({
+        url: 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json',
+        method: 'GET',
+        headers: {
+          'User-Agent': 'HaversackTravelPlanner/1.0',
+          Accept: 'application/json',
+        },
+        timeout: 12,
+      });
+    } catch (err) {
+      return e.json(502, {
+        error: 'Failed to fetch Esri Wayback release catalog.',
+        detail: String(err),
+      });
+    }
+
+    if (!res || res.statusCode < 200 || res.statusCode >= 300 || !res.json || typeof res.json !== 'object') {
+      return e.json(502, { error: 'Esri Wayback catalog returned an invalid response.' });
+    }
+
+    const raw = res.json;
+    const releases = [];
+    const keys = Object.keys(raw);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const num = Number(key);
+      const item = raw[key];
+      if (!Number.isFinite(num) || !item || typeof item !== 'object') continue;
+      const itemTitle = String(item.itemTitle || '');
+      const dateMatch = itemTitle.match(/(\d{4}-\d{2}-\d{2})/);
+      const releaseDateLabel = dateMatch ? dateMatch[1] : '';
+      const rawUrl = String(item.itemURL || '');
+      const tileUrlTemplate = rawUrl
+        ? rawUrl
+            .replace('{level}', '{z}')
+            .replace('{row}', '{y}')
+            .replace('{col}', '{x}')
+        : 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/' +
+          String(num) +
+          '/{z}/{y}/{x}';
+
+      releases.push({
+        releaseNum: num,
+        releaseDateLabel: releaseDateLabel,
+        itemTitle: itemTitle || 'Wayback ' + String(num),
+        tileUrlTemplate: tileUrlTemplate,
+        layerIdentifier: String(item.layerIdentifier || ''),
+      });
+    }
+
+    releases.sort((a, b) => {
+      if (a.releaseDateLabel !== b.releaseDateLabel) {
+        return a.releaseDateLabel < b.releaseDateLabel ? 1 : -1;
+      }
+      return b.releaseNum - a.releaseNum;
+    });
+
+    const payload = {
+      releases: releases,
+      fetchedAt: new Date(nowMs).toISOString(),
+    };
+    try {
+      $app.store().set(cacheKey, {
+        expiresAt: nowMs + 24 * 60 * 60 * 1000,
+        payload: payload,
+      });
+    } catch (_) {
+      // ignore
+    }
+    return e.json(200, payload);
+  },
+  $apis.requireAuth(),
+);
+
+/**
+ * Keyless Esri World Imagery Wayback local-changes lookup (6-hour TTL cache per tile).
+ * Walks Esri's tilemap `select[0]` jump chain and deduplicates consecutive identical tile sizes.
+ * GET /api/haversack/maps/wayback/local-changes?lat=<lat>&lng=<lng>&zoom=<zoom>
+ */
+routerAdd(
+  'GET',
+  '/api/haversack/maps/wayback/local-changes',
+  (e) => {
+    const info = e.requestInfo();
+    const q = info.query || {};
+    const lat = Number(q.lat);
+    const lng = Number(q.lng);
+    const rawZoom = Number(q.zoom);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85.05 || lat > 85.05 || lng < -180 || lng > 180) {
+      return e.json(400, { error: 'Valid lat and lng query parameters are required.' });
+    }
+
+    const z = Math.max(8, Math.min(17, Number.isFinite(rawZoom) ? Math.round(rawZoom) : 14));
+    const n = Math.pow(2, z);
+    const x = Math.max(0, Math.min(n - 1, Math.floor(((lng + 180) / 360) * n)));
+    const latRad = (lat * Math.PI) / 180;
+    const y = Math.max(
+      0,
+      Math.min(
+        n - 1,
+        Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n),
+      ),
+    );
+
+    const nowMs = Date.now();
+    const localCacheKey = 'maps:wayback:local:' + z + ':' + y + ':' + x;
+    try {
+      const cachedLocal = $app.store().get(localCacheKey);
+      if (cachedLocal && cachedLocal.expiresAt > nowMs && cachedLocal.payload) {
+        return e.json(200, cachedLocal.payload);
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    const releasesCacheKey = 'maps:wayback:releases:v1';
+    let releases = null;
+    try {
+      const cachedRel = $app.store().get(releasesCacheKey);
+      if (cachedRel && cachedRel.expiresAt > nowMs && cachedRel.payload && Array.isArray(cachedRel.payload.releases)) {
+        releases = cachedRel.payload.releases;
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    if (!releases) {
+      try {
+        const cfgRes = $http.send({
+          url: 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json',
+          method: 'GET',
+          headers: {
+            'User-Agent': 'HaversackTravelPlanner/1.0',
+            Accept: 'application/json',
+          },
+          timeout: 12,
+        });
+        if (cfgRes && cfgRes.statusCode >= 200 && cfgRes.statusCode < 300 && cfgRes.json && typeof cfgRes.json === 'object') {
+          const raw = cfgRes.json;
+          const parsed = [];
+          const keys = Object.keys(raw);
+          for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const num = Number(key);
+            const item = raw[key];
+            if (!Number.isFinite(num) || !item || typeof item !== 'object') continue;
+            const itemTitle = String(item.itemTitle || '');
+            const dateMatch = itemTitle.match(/(\d{4}-\d{2}-\d{2})/);
+            const rawUrl = String(item.itemURL || '');
+            parsed.push({
+              releaseNum: num,
+              releaseDateLabel: dateMatch ? dateMatch[1] : '',
+              itemTitle: itemTitle || 'Wayback ' + String(num),
+              tileUrlTemplate: rawUrl
+                ? rawUrl.replace('{level}', '{z}').replace('{row}', '{y}').replace('{col}', '{x}')
+                : 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/' +
+                  String(num) +
+                  '/{z}/{y}/{x}',
+              layerIdentifier: String(item.layerIdentifier || ''),
+            });
+          }
+          parsed.sort((a, b) => {
+            if (a.releaseDateLabel !== b.releaseDateLabel) {
+              return a.releaseDateLabel < b.releaseDateLabel ? 1 : -1;
+            }
+            return b.releaseNum - a.releaseNum;
+          });
+          releases = parsed;
+          try {
+            $app.store().set(releasesCacheKey, {
+              expiresAt: nowMs + 24 * 60 * 60 * 1000,
+              payload: { releases: parsed, fetchedAt: new Date(nowMs).toISOString() },
+            });
+          } catch (_) {
+            // ignore
+          }
+        }
+      } catch (_) {
+        // handled below
+      }
+    }
+
+    if (!releases || releases.length === 0) {
+      return e.json(502, { error: 'Unable to load Esri Wayback release catalog.' });
+    }
+
+    const idxByNum = {};
+    for (let i = 0; i < releases.length; i++) {
+      idxByNum[String(releases[i].releaseNum)] = i;
+    }
+
+    const visited = [];
+    let idx = 0;
+    let hops = 0;
+    const maxHops = 80;
+
+    while (idx < releases.length && hops < maxHops) {
+      const candidateNum = releases[idx].releaseNum;
+      hops++;
+      let tmRes;
+      try {
+        tmRes = $http.send({
+          url:
+            'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tilemap/' +
+            String(candidateNum) +
+            '/' +
+            String(z) +
+            '/' +
+            String(y) +
+            '/' +
+            String(x),
+          method: 'GET',
+          headers: {
+            'User-Agent': 'HaversackTravelPlanner/1.0',
+            Accept: 'application/json',
+          },
+          timeout: 6,
+        });
+      } catch (_) {
+        break;
+      }
+
+      if (!tmRes || tmRes.statusCode < 200 || tmRes.statusCode >= 300 || !tmRes.json) {
+        break;
+      }
+
+      const tm = tmRes.json;
+      if (!Array.isArray(tm.data) || tm.data[0] !== 1) {
+        break;
+      }
+
+      const selectedNum =
+        Array.isArray(tm.select) && tm.select.length > 0 && Number.isFinite(Number(tm.select[0])) && Number(tm.select[0]) > 0
+          ? Number(tm.select[0])
+          : candidateNum;
+      const tileSize =
+        Array.isArray(tm.size) && tm.size.length > 0 && Number.isFinite(Number(tm.size[0]))
+          ? Number(tm.size[0])
+          : 0;
+
+      visited.push({ releaseNum: selectedNum, size: tileSize });
+
+      const selIdx = idxByNum[String(selectedNum)];
+      const nextIdx = (selIdx !== undefined && selIdx > idx ? selIdx : idx) + 1;
+      idx = nextIdx;
+    }
+
+    const releaseNums = [];
+    for (let i = 0; i < visited.length; i++) {
+      const cur = visited[i];
+      const next = i + 1 < visited.length ? visited[i + 1] : null;
+      if (next && cur.size > 0 && cur.size === next.size) {
+        continue;
+      }
+      if (releaseNums.indexOf(cur.releaseNum) === -1) {
+        releaseNums.push(cur.releaseNum);
+      }
+    }
+
+    const payload = {
+      releaseNums: releaseNums,
+      tile: { z: z, x: x, y: y },
+    };
+    try {
+      $app.store().set(localCacheKey, {
+        expiresAt: nowMs + 6 * 60 * 60 * 1000,
+        payload: payload,
+      });
+    } catch (_) {
+      // ignore
+    }
+    return e.json(200, payload);
+  },
+  $apis.requireAuth(),
+);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type L from 'leaflet';
 import {
   createBasemapLayerGroup,
+  createWaybackTileLayer,
   ESRI_WORLD_IMAGERY_URL,
   ESRI_WORLD_LABELS_URL,
   isOfflineAwareTileLayer,
@@ -59,7 +60,7 @@ describe('createBasemapLayerGroup', () => {
 
     expect(isOfflineAwareTileLayer(layers[1])).toBe(false);
     expect(getTileUrlTemplate(layers[1])).toBe(ESRI_WORLD_LABELS_URL);
-    expect(getTileOptions(layers[1]).zIndex).toBe(2);
+    expect(getTileOptions(layers[1]).zIndex).toBe(3);
     expect(getTileOptions(layers[1]).className ?? '').not.toContain('hs-tiles-dark');
   });
 
@@ -77,5 +78,21 @@ describe('createBasemapLayerGroup', () => {
     expect(layers).toHaveLength(1);
     expect(isOfflineAwareTileLayer(layers[0])).toBe(true);
     expect(getTileUrlTemplate(layers[0])).toBe(OSM_TILE_URL);
+  });
+
+  it('creates an online-only Wayback tile layer at zIndex 2 with clamped opacity', () => {
+    const layer = createWaybackTileLayer(
+      {
+        releaseNum: 10,
+        releaseDateLabel: '2014-02-20',
+        itemTitle: 'World Imagery (Wayback 2014-02-20)',
+        tileUrlTemplate: 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/10/{z}/{y}/{x}',
+        layerIdentifier: 'WB_2014_R01',
+      },
+      0.65,
+    );
+    expect(isOfflineAwareTileLayer(layer)).toBe(false);
+    expect(getTileOptions(layer).zIndex).toBe(2);
+    expect(getTileOptions(layer).opacity).toBe(0.65);
   });
 });

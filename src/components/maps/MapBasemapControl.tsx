@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Show, type Accessor, type Setter } from 'solid-js';
-import { Tag, WifiOff } from 'lucide-solid';
+import { History, Tag, WifiOff } from 'lucide-solid';
 import { createOnlineStatus } from '@/lib/network';
 import { resolveEffectiveTileStyle, type MapTileStyle } from './leaflet-helpers';
 import './MapBasemapControl.css';
@@ -37,6 +37,9 @@ export interface MapBasemapControlProps {
   onToggleLabels: (next: boolean) => void;
   isOnline: boolean;
   compact?: boolean;
+  showHistoryToggle?: boolean;
+  historyActive?: boolean;
+  onToggleHistory?: () => void;
 }
 
 export function MapBasemapControl(props: MapBasemapControlProps) {
@@ -106,6 +109,28 @@ export function MapBasemapControl(props: MapBasemapControlProps) {
         >
           <Tag size={11} aria-hidden="true" />
           <span>Labels</span>
+        </button>
+      </Show>
+
+      <Show when={props.showHistoryToggle}>
+        <button
+          type="button"
+          class="hs-basemap-labels-btn"
+          classList={{
+            active: Boolean(props.historyActive && props.isOnline),
+            'is-offline': !props.isOnline,
+          }}
+          aria-pressed={Boolean(props.historyActive && props.isOnline)}
+          disabled={!props.isOnline}
+          onClick={() => props.onToggleHistory?.()}
+          title={
+            props.isOnline
+              ? 'Compare historical satellite imagery (Esri Wayback 2014–present)'
+              : 'Historical imagery is online-only'
+          }
+        >
+          <History size={12} aria-hidden="true" />
+          <span>History</span>
         </button>
       </Show>
     </div>

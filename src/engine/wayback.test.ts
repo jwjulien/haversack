@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import {
+  dedupeWaybackTileSizes,
+  filterWaybackReleases,
+  latLngToTileCoords,
+  parseWaybackConfig,
+  stepWaybackRelease,
+  type WaybackRelease,
+} from './wayback';
+
+describe('latLngToTileCoords', () => {
+  it('computes Web Mercator slippy-tile indices accurately', () => {
+    // Null Island at zoom 14 is exact midpoint (2^13 = 8192)
+    expect(latLngToTileCoords(0, 0, 14)).toEqual({ z: 14, x: 8192, y: 8192 });
+    // Munising / Upper Peninsula MI area at zoom 14
+    const tile = latLngToTileCoords(46.411, -86.647, 14);
+    expect(tile).toEqual({ z: 14, x: 4248, y: 5801 });
+  });
+
+  it('clamps extreme latitudes and zoom bounds', () => {
+    const north = latLngToTileCoords(90, 180, 25);
+    expect(north.z).toBe(20);
+    expect(north.y).toBe(0);
+    expect(north.x).toBe(Math.pow(2, 20) - 1);
+  });
+});
+
+describe('parseWaybackConfig', () => {
+  it('parses keyed config entries, normalizes tile templates, and sorts newest-first', () => {
+    const parsed = parseWaybackConfig({
+      '10': {
+        itemTitle: 'World Imagery (Wayback 2014-02-20)',
+        itemURL:
+          'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/10/{level}/{row}/{col}',
+        layerIdentifier: 'WB_2014_R01',
+      },
+      '12718': {
+        itemTitle: 'World Imagery (Wayback 2026-12-17)',
+        itemURL:
+          'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/12718/{level}/{row}/{col}',
+        layerIdentifier: 'WB_2026_R12',
+      },
+      invalid: null,
+    });
+
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].releaseNum).toBe(12718);
+    expect(parsed[0].releaseDateLabel).toBe('2026-12-17');
+    expect(parsed[0].tileUrlTemplate).toContain('/tile/12718/{z}/{y}/{x}');
+    expect(parsed[1].releaseNum).toBe(10);
+    expect(parsed[1].releaseDateLabel).toBe('2014-02-20');
+  });
+});
+
+describe('dedupeWaybackTileSizes', () => {
+  it('collapses consecutive identical-size runs and keeps the earliest release of each run', () => {
+    const deduped = dedupeWaybackTileSizes([
+      { releaseNum: 63116, size: 13052 },
+      { releaseNum: 10842, size: 13052 },
+      { releaseNum: 64001, size: 13052 },
+      { releaseNum: 52304, size: 13664 },
+      { releaseNum: 25285, size: 13664 },
+      { releaseNum: 13968, size: 15647 },
+    ]);
+
+    expect(deduped).toEqual([64001, 25285, 13968]);
+  });
+});
+
+describe('filterWaybackReleases & stepWaybackRelease', () => {
+  const sample: WaybackRelease[] = [
+    {
+      releaseNum: 300,
+      releaseDateLabel: '2025-09-01',
+      itemTitle: 'Wayback 2025-09-01',
+      tileUrlTemplate: 'https://example.test/300/{z}/{y}/{x}',
+      layerIdentifier: 'R3',
+    },
+    {
+      releaseNum: 200,
+      releaseDateLabel: '2021-06-15',
+      itemTitle: 'Wayback 2021-06-15',
+      tileUrlTemplate: 'https://example.test/200/{z}/{y}/{x}',
+      layerIdentifier: 'R2',
+    },
+    {
+      releaseNum: 100,
+      releaseDateLabel: '2014-02-20',
+      itemTitle: 'Wayback 2014-02-20',
+      tileUrlTemplate: 'https://example.test/100/{z}/{y}/{x}',
+      layerIdentifier: 'R1',
+    },
+  ];
+
+  it('filters to local release numbers when localOnly is true', () => {
+    expect(filterWaybackReleases(sample, [300, 100], true).map((r) => r.releaseNum)).toEqual([
+      300, 100,
+    ]);
+    expect(filterWaybackReleases(sample, [300, 100], false)).toHaveLength(3);
+  });
+
+  it('steps older and newer along newest-first releases', () => {
+    expect(stepWaybackRelease(sample, 300, 'older')?.releaseNum).toBe(200);
+    expect(stepWaybackRelease(sample, 200, 'newer')?.releaseNum).toBe(300);
+    expect(stepWaybackRelease(sample, 100, 'older')).toBeNull();
+    expect(stepWaybackRelease(sample, 300, 'newer')).toBeNull();
+  });
+});

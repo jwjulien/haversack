@@ -11,10 +11,12 @@ import {
   createBasePinIcon,
   createBasemapLayerGroup,
   createRouteStopIcon,
+  createWaybackTileLayer,
   createWaypointPinIcon,
   escapeHtml,
 } from './leaflet-helpers';
 import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
+import { createHistoricalImageryState, HistoricalImageryBar } from './HistoricalImageryBar';
 
 export interface TripRouteMapProps {
   routes: TripDayRoutesProjection;
@@ -31,14 +33,18 @@ type DayFilter = 'all' | 'bases' | 'unscheduled' | `day:${string}`;
 
 export function TripRouteMap(props: TripRouteMapProps) {
   const basemap = createBasemapState('themed');
+  const history = createHistoricalImageryState(basemap);
   const [filter, setFilter] = createSignal<DayFilter>('all');
   const [showWaypoints, setShowWaypoints] = createSignal(true);
 
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
+  let waybackLayer: L.TileLayer | null = null;
+  let waybackReleaseNum: number | null = null;
   let layerGroup: L.LayerGroup | null = null;
   let hasFittedOnce = false;
+  let shouldFitBounds = false;
   let skipNextFitBounds = false;
 
   const waypoints = () => props.waypoints ?? [];
@@ -264,16 +270,20 @@ export function TripRouteMap(props: TripRouteMapProps) {
 
     map.addLayer(layerGroup);
 
-    // Avoid jarring pan/zoom while actively dropping or dragging pins on the map
+    // Only auto-fit on initial load or when the user explicitly changes the day/base filter,
+    // so panning around (e.g. browsing historical imagery) never jumps back to Home Base.
     if (skipNextFitBounds) {
       skipNextFitBounds = false;
-    } else if (!props.pinDropMode || !hasFittedOnce) {
+      shouldFitBounds = false;
+    } else if (!hasFittedOnce || shouldFitBounds) {
       if (bounds.length === 1) {
         map.setView(bounds[0], 10);
         hasFittedOnce = true;
+        shouldFitBounds = false;
       } else if (bounds.length > 1) {
         map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 14 });
         hasFittedOnce = true;
+        shouldFitBounds = false;
       }
     }
   };
@@ -294,6 +304,7 @@ export function TripRouteMap(props: TripRouteMapProps) {
       if (!props.pinDropMode || !props.onMapClickAddWaypoint) return;
       props.onMapClickAddWaypoint(e.latlng.lat, e.latlng.lng);
     });
+    map.on('moveend', () => history.markViewportDirty());
 
     const handlePopupClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
@@ -328,7 +339,10 @@ export function TripRouteMap(props: TripRouteMapProps) {
     map = null;
     layerGroup = null;
     tileLayer = null;
+    waybackLayer = null;
+    waybackReleaseNum = null;
     hasFittedOnce = false;
+    shouldFitBounds = false;
   };
 
   onMount(() => {
@@ -368,6 +382,39 @@ export function TripRouteMap(props: TripRouteMapProps) {
     tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
+  createEffect(() => {
+    const active = history.active();
+    const rel = history.selectedRelease();
+    const opacity = history.opacity();
+    if (!map) return;
+    if (!active || !rel) {
+      if (waybackLayer) {
+        map.removeLayer(waybackLayer);
+        waybackLayer = null;
+        waybackReleaseNum = null;
+      }
+      return;
+    }
+    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+      waybackLayer.setOpacity(opacity);
+      return;
+    }
+    if (waybackLayer) map.removeLayer(waybackLayer);
+    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
+    waybackReleaseNum = rel.releaseNum;
+  });
+
+  const handleToggleHistory = () => {
+    const center = map?.getCenter();
+    history.toggle(center?.lat ?? 39.5, center?.lng ?? -96.5, map?.getZoom() ?? 4);
+  };
+
+  const handleRefreshHistoryHere = () => {
+    const center = map?.getCenter();
+    if (!center || !map) return;
+    void history.refreshLocalChanges(center.lat, center.lng, map.getZoom());
+  };
+
   return (
     <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px' }}>
       <div class="toolbar">
@@ -376,7 +423,10 @@ export function TripRouteMap(props: TripRouteMapProps) {
             type="button"
             class="chip"
             classList={{ active: filter() === 'all' }}
-            onClick={() => setFilter('all')}
+            onClick={() => {
+              shouldFitBounds = true;
+              setFilter('all');
+            }}
           >
             All Days
           </button>
@@ -385,7 +435,10 @@ export function TripRouteMap(props: TripRouteMapProps) {
               type="button"
               class="chip"
               classList={{ active: filter() === 'bases' }}
-              onClick={() => setFilter('bases')}
+              onClick={() => {
+                shouldFitBounds = true;
+                setFilter('bases');
+              }}
             >
               ⌂ Bases Only ({props.routes.bases.length})
             </button>
@@ -396,7 +449,10 @@ export function TripRouteMap(props: TripRouteMapProps) {
                 type="button"
                 class="chip"
                 classList={{ active: filter() === `day:${day.date}` }}
-                onClick={() => setFilter(`day:${day.date}`)}
+                onClick={() => {
+                  shouldFitBounds = true;
+                  setFilter(`day:${day.date}`);
+                }}
               >
                 <span class="legend-dot" style={{ background: day.color }} />
                 Day {day.dayNumber} ({day.date.slice(5)})
@@ -408,7 +464,10 @@ export function TripRouteMap(props: TripRouteMapProps) {
               type="button"
               class="chip"
               classList={{ active: filter() === 'unscheduled' }}
-              onClick={() => setFilter('unscheduled')}
+              onClick={() => {
+                shouldFitBounds = true;
+                setFilter('unscheduled');
+              }}
             >
               Unscheduled ({props.routes.undatedStops.length})
             </button>
@@ -434,8 +493,15 @@ export function TripRouteMap(props: TripRouteMapProps) {
           showLabels={basemap.showLabels()}
           onToggleLabels={basemap.setShowLabels}
           isOnline={basemap.isOnline()}
+          showHistoryToggle
+          historyActive={history.active()}
+          onToggleHistory={handleToggleHistory}
         />
       </div>
+
+      <Show when={history.active() && hasAnyMappedPoints()}>
+        <HistoricalImageryBar state={history} onRefreshHere={handleRefreshHistoryHere} />
+      </Show>
 
       <Show
         when={hasAnyMappedPoints()}

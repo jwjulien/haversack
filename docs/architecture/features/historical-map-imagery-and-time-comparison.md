@@ -7,9 +7,9 @@ depends_on:
 horizon: next
 id: 9a7f3e42-1c6d-4b8e-a512-6f3c9d8b410e
 modified_by: jared
-modified_on: '2026-12-23T01:48:00Z'
+modified_on: '2026-12-23T03:35:00Z'
 priority: medium
-status: planned
+status: in-progress
 title: Historical Map Imagery and Time Comparison
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab

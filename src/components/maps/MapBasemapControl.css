@@ -66,9 +66,15 @@
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
-.hs-basemap-labels-btn:hover {
+.hs-basemap-labels-btn:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+
+.hs-basemap-labels-btn:disabled,
+.hs-basemap-labels-btn.is-offline {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .hs-basemap-labels-btn.active {
