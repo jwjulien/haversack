@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildUsgsHistoricalTopoTileUrl,
   dedupeWaybackTileSizes,
   filterWaybackReleases,
+  isWithinUsCoverage,
   latLngToTileCoords,
   parseWaybackConfig,
   stepWaybackRelease,
+  tileCoordsToWebMercatorBbox,
+  USGS_HISTORICAL_TOPO_IMAGE_SERVER_URL,
   type WaybackRelease,
 } from './wayback';
 
@@ -104,5 +108,35 @@ describe('filterWaybackReleases & stepWaybackRelease', () => {
     expect(stepWaybackRelease(sample, 200, 'newer')?.releaseNum).toBe(300);
     expect(stepWaybackRelease(sample, 100, 'older')).toBeNull();
     expect(stepWaybackRelease(sample, 300, 'newer')).toBeNull();
+  });
+});
+
+describe('USGS Historical Topographic Maps helpers', () => {
+  it('converts slippy tile coords to Web Mercator EPSG:3857 bbox', () => {
+    const [minX, minY, maxX, maxY] = tileCoordsToWebMercatorBbox(1, 0, 0);
+    expect(minX).toBeCloseTo(-20037508.34, 1);
+    expect(maxX).toBeCloseTo(0, 1);
+    expect(minY).toBeCloseTo(0, 1);
+    expect(maxY).toBeCloseTo(20037508.34, 1);
+  });
+
+  it('builds exportImage tile URLs with and without era time filtering', () => {
+    const allUrl = buildUsgsHistoricalTopoTileUrl(13, 2124, 2900, 'all');
+    expect(allUrl.startsWith(USGS_HISTORICAL_TOPO_IMAGE_SERVER_URL)).toBe(true);
+    expect(allUrl).toContain('bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng');
+    expect(allUrl).not.toContain('&time=');
+
+    const midCenturyUrl = buildUsgsHistoricalTopoTileUrl(13, 2124, 2900, '1940_1959');
+    expect(midCenturyUrl).toContain(`&time=${Date.UTC(1940, 0, 1)},`);
+  });
+
+  it('detects US HTMC coverage for CONUS, Alaska, Hawaii, and Puerto Rico', () => {
+    expect(isWithinUsCoverage(46.41, -86.65)).toBe(true); // Michigan UP
+    expect(isWithinUsCoverage(24.92, -80.63)).toBe(true); // Islamorada, FL
+    expect(isWithinUsCoverage(61.22, -149.9)).toBe(true); // Anchorage, AK
+    expect(isWithinUsCoverage(21.31, -157.86)).toBe(true); // Honolulu, HI
+    expect(isWithinUsCoverage(18.47, -66.11)).toBe(true); // San Juan, PR
+    expect(isWithinUsCoverage(55.95, -3.19)).toBe(false); // Edinburgh, Scotland
+    expect(isWithinUsCoverage(35.68, 139.77)).toBe(false); // Tokyo, Japan
   });
 });

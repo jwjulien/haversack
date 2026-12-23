@@ -10,6 +10,7 @@ import {
 import {
   createBasemapLayerGroup,
   createPickerPinIcon,
+  createUsgsHistoricalTopoLayer,
   createWaybackTileLayer,
   searchPlaceNominatim,
 } from './leaflet-helpers';
@@ -72,7 +73,7 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
   let waybackLayer: L.TileLayer | null = null;
-  let waybackReleaseNum: number | null = null;
+  let historicalLayerKey: string | null = null;
   let marker: L.Marker | null = null;
   let radiusCircle: L.Circle | null = null;
 
@@ -192,7 +193,11 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
       setPin(lat, lng, false);
       props.onChangeText(formatPair(lat, lng));
     });
-    map.on('moveend', () => history.markViewportDirty());
+    map.on('moveend', () => {
+      if (!map) return;
+      const c = map.getCenter();
+      history.updateViewport(c.lat, c.lng, map.getZoom());
+    });
 
     // Ensure proper sizing once container lays out
     requestAnimationFrame(() => map?.invalidateSize());
@@ -246,24 +251,38 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
 
   createEffect(() => {
     const active = history.active();
+    const mode = history.sourceMode();
     const rel = history.selectedRelease();
+    const era = history.topoEra();
     const opacity = history.opacity();
     if (!map) return;
-    if (!active || !rel) {
+
+    const nextKey = !active
+      ? null
+      : mode === 'usgs_topo'
+        ? `usgs_topo:${era}`
+        : rel
+          ? `wayback:${rel.releaseNum}`
+          : null;
+
+    if (!nextKey) {
       if (waybackLayer) {
         map.removeLayer(waybackLayer);
         waybackLayer = null;
-        waybackReleaseNum = null;
+        historicalLayerKey = null;
       }
       return;
     }
-    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+    if (waybackLayer && historicalLayerKey === nextKey) {
       waybackLayer.setOpacity(opacity);
       return;
     }
     if (waybackLayer) map.removeLayer(waybackLayer);
-    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
-    waybackReleaseNum = rel.releaseNum;
+    waybackLayer =
+      mode === 'usgs_topo'
+        ? createUsgsHistoricalTopoLayer(era, opacity).addTo(map)
+        : createWaybackTileLayer(rel!, opacity).addTo(map);
+    historicalLayerKey = nextKey;
   });
 
   const handleToggleHistory = () => {

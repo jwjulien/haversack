@@ -2,7 +2,12 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
-import type { PlaceStance, WaybackRelease } from '@/engine';
+import {
+  buildUsgsHistoricalTopoTileUrl,
+  type PlaceStance,
+  type UsgsTopoEraId,
+  type WaybackRelease,
+} from '@/engine';
 import { cacheTileResponse, getCachedTileBlob } from '@/lib/offline-tiles';
 
 export type MapTileStyle = 'themed' | 'osm' | 'satellite';
@@ -19,6 +24,8 @@ const ESRI_IMAGERY_ATTRIBUTION =
 const ESRI_LABELS_ATTRIBUTION = 'Labels &copy; Esri';
 const ESRI_WAYBACK_ATTRIBUTION =
   'Historical Imagery &copy; <a href="https://livingatlas.arcgis.com/wayback/">Esri World Imagery Wayback</a>';
+const USGS_HTMC_ATTRIBUTION =
+  'Historical Topos &copy; <a href="https://www.usgs.gov/">USGS</a> / Esri HTMC';
 
 export interface BasemapLayerOptions {
   showLabels?: boolean;
@@ -179,6 +186,38 @@ export function createWaybackTileLayer(release: WaybackRelease, opacity = 1): L.
     zIndex: 2,
     opacity: Math.max(0, Math.min(1, opacity)),
     attribution: ESRI_WAYBACK_ATTRIBUTION,
+  });
+}
+
+class UsgsHistoricalTopoLayer extends L.TileLayer {
+  private readonly eraId: UsgsTopoEraId;
+
+  constructor(eraId: UsgsTopoEraId, options: L.TileLayerOptions) {
+    super('', options);
+    this.eraId = eraId;
+  }
+
+  override getTileUrl(coords: L.Coords): string {
+    return buildUsgsHistoricalTopoTileUrl(coords.z, coords.x, coords.y, this.eraId);
+  }
+}
+
+/**
+ * Creates a plain online-only USGS Historical Topographic Map Collection (HTMC) tile layer
+ * (never cached in offline Cache Storage). Uses maxNativeZoom 16 with maxZoom 19 so zooming
+ * closely on a ruin stretches the crisp zoom-16 quad cleanly instead of showing blank tiles.
+ */
+export function createUsgsHistoricalTopoLayer(
+  eraId: UsgsTopoEraId = 'all',
+  opacity = 1,
+): L.TileLayer {
+  return new UsgsHistoricalTopoLayer(eraId, {
+    minZoom: 5,
+    maxNativeZoom: 16,
+    maxZoom: 19,
+    zIndex: 2,
+    opacity: Math.max(0, Math.min(1, opacity)),
+    attribution: USGS_HTMC_ATTRIBUTION,
   });
 }
 

@@ -7,10 +7,14 @@ import {
   type Accessor,
   type Setter,
 } from 'solid-js';
-import { ChevronLeft, ChevronRight, History, RefreshCw, X } from 'lucide-solid';
+import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-solid';
 import {
   filterWaybackReleases,
+  isWithinUsCoverage,
   stepWaybackRelease,
+  USGS_TOPO_ERAS,
+  type HistoricalSourceMode,
+  type UsgsTopoEraId,
   type WaybackRelease,
 } from '@/engine';
 import { fetchWaybackLocalChanges, fetchWaybackReleases } from '@/lib/pb-wayback';
@@ -19,6 +23,10 @@ import './HistoricalImageryBar.css';
 
 export interface HistoricalImageryState {
   active: Accessor<boolean>;
+  sourceMode: Accessor<HistoricalSourceMode>;
+  setSourceMode: Setter<HistoricalSourceMode>;
+  topoEra: Accessor<UsgsTopoEraId>;
+  setTopoEra: Setter<UsgsTopoEraId>;
   loading: Accessor<boolean>;
   error: Accessor<string | null>;
   allReleases: Accessor<WaybackRelease[]>;
@@ -32,7 +40,9 @@ export interface HistoricalImageryState {
   opacity: Accessor<number>;
   setOpacity: Setter<number>;
   viewportDirty: Accessor<boolean>;
-  markViewportDirty: () => void;
+  viewportCenter: Accessor<{ lat: number; lng: number } | null>;
+  viewportZoom: Accessor<number | null>;
+  updateViewport: (lat: number, lng: number, zoom: number) => void;
   toggle: (lat: number, lng: number, zoom: number) => void;
   refreshLocalChanges: (lat: number, lng: number, zoom: number) => Promise<void>;
   step: (direction: 'older' | 'newer') => void;
@@ -41,6 +51,8 @@ export interface HistoricalImageryState {
 
 export function createHistoricalImageryState(basemap: BasemapState): HistoricalImageryState {
   const [active, setActive] = createSignal(false);
+  const [sourceMode, setSourceMode] = createSignal<HistoricalSourceMode>('wayback');
+  const [topoEra, setTopoEra] = createSignal<UsgsTopoEraId>('all');
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [allReleases, setAllReleases] = createSignal<WaybackRelease[]>([]);
@@ -49,6 +61,10 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
   const [selectedReleaseNum, setSelectedReleaseNum] = createSignal<number | null>(null);
   const [opacity, setOpacity] = createSignal(1);
   const [viewportDirty, setViewportDirty] = createSignal(false);
+  const [viewportCenter, setViewportCenter] = createSignal<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [viewportZoom, setViewportZoom] = createSignal<number | null>(null);
 
   let requestSeq = 0;
 
@@ -92,6 +108,8 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
     setLoading(true);
     setError(null);
     setViewportDirty(false);
+    setViewportCenter({ lat, lng });
+    setViewportZoom(zoom);
 
     try {
       const [catalog, localNums] = await Promise.all([
@@ -108,7 +126,6 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
         localOnly(),
       );
       if (effectiveList.length > 0) {
-        // Default to the oldest available snapshot so users immediately see historical change
         const current = selectedReleaseNum();
         if (current === null || !effectiveList.some((r) => r.releaseNum === current)) {
           setSelectedReleaseNum(effectiveList[effectiveList.length - 1].releaseNum);
@@ -132,12 +149,20 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
       return;
     }
     basemap.setStyle('satellite');
+    setViewportCenter({ lat, lng });
+    setViewportZoom(zoom);
     setActive(true);
-    void refreshLocalChanges(lat, lng, zoom);
+    if (sourceMode() === 'wayback' || allReleases().length === 0) {
+      void refreshLocalChanges(lat, lng, zoom);
+    }
   };
 
   const step = (direction: 'older' | 'newer') => {
-    const next = stepWaybackRelease(visibleReleases(), selectedRelease()?.releaseNum ?? null, direction);
+    const next = stepWaybackRelease(
+      visibleReleases(),
+      selectedRelease()?.releaseNum ?? null,
+      direction,
+    );
     if (next) {
       setSelectedReleaseNum(next.releaseNum);
     }
@@ -148,14 +173,21 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
     setViewportDirty(false);
   };
 
-  const markViewportDirty = () => {
-    if (active() && !loading()) {
+  const updateViewport = (lat: number, lng: number, zoom: number) => {
+    if (!active()) return;
+    setViewportCenter({ lat, lng });
+    setViewportZoom(zoom);
+    if (sourceMode() === 'wayback' && !loading()) {
       setViewportDirty(true);
     }
   };
 
   return {
     active,
+    sourceMode,
+    setSourceMode,
+    topoEra,
+    setTopoEra,
     loading,
     error,
     allReleases,
@@ -169,7 +201,9 @@ export function createHistoricalImageryState(basemap: BasemapState): HistoricalI
     opacity,
     setOpacity,
     viewportDirty,
-    markViewportDirty,
+    viewportCenter,
+    viewportZoom,
+    updateViewport,
     toggle,
     refreshLocalChanges,
     step,
@@ -211,86 +245,158 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
     return isFiltered ? `${total} local dates` : `${total} global dates`;
   });
 
+  const outsideUsHint = createMemo(() => {
+    if (props.state.sourceMode() !== 'usgs_topo') return false;
+    const c = props.state.viewportCenter();
+    if (!c) return false;
+    return !isWithinUsCoverage(c.lat, c.lng);
+  });
+
+  const overZoomedTopoHint = createMemo(() => {
+    if (props.state.sourceMode() !== 'usgs_topo') return false;
+    const z = props.state.viewportZoom();
+    return z !== null && z > 16;
+  });
+
   return (
-    <div class="hs-history-bar" role="region" aria-label="Historical satellite imagery timeline">
+    <div class="hs-history-bar" role="region" aria-label="Historical map imagery timeline">
       <div class="hs-history-group">
-        <span class="hs-history-title">
-          <History size={13} aria-hidden="true" />
-          <span>Wayback</span>
-        </span>
-
-        <div class="hs-history-stepper">
+        <div class="hs-history-mode-toggle" role="group" aria-label="Historical imagery source">
           <button
             type="button"
-            class="hs-history-icon-btn"
-            disabled={props.state.loading() || !canStepOlder()}
-            onClick={() => props.state.step('older')}
-            title="Older snapshot"
-            aria-label="Older historical snapshot"
+            class="hs-history-mode-btn"
+            classList={{ active: props.state.sourceMode() === 'wayback' }}
+            aria-pressed={props.state.sourceMode() === 'wayback'}
+            onClick={() => props.state.setSourceMode('wayback')}
+            title="Esri World Imagery Wayback (Global satellite, 2014–present)"
           >
-            <ChevronLeft size={14} aria-hidden="true" />
+            Wayback (2014+)
           </button>
-
-          <select
-            class="select-input hs-history-select"
-            aria-label="Historical imagery release date"
-            disabled={props.state.loading() || props.state.visibleReleases().length === 0}
-            value={String(props.state.selectedRelease()?.releaseNum ?? '')}
-            onChange={(e) => {
-              const num = Number(e.currentTarget.value);
-              if (Number.isFinite(num)) {
-                props.state.setSelectedReleaseNum(num);
-              }
-            }}
-          >
-            <For each={props.state.visibleReleases()}>
-              {(rel) => (
-                <option
-                  value={String(rel.releaseNum)}
-                  selected={rel.releaseNum === props.state.selectedRelease()?.releaseNum}
-                >
-                  {rel.releaseDateLabel || rel.itemTitle}
-                </option>
-              )}
-            </For>
-          </select>
-
           <button
             type="button"
-            class="hs-history-icon-btn"
-            disabled={props.state.loading() || !canStepNewer()}
-            onClick={() => props.state.step('newer')}
-            title="Newer snapshot"
-            aria-label="Newer historical snapshot"
+            class="hs-history-mode-btn"
+            classList={{ active: props.state.sourceMode() === 'usgs_topo' }}
+            aria-pressed={props.state.sourceMode() === 'usgs_topo'}
+            onClick={() => props.state.setSourceMode('usgs_topo')}
+            title="USGS Historical Topographic Maps (US vintage quads, 1879–2006)"
           >
-            <ChevronRight size={14} aria-hidden="true" />
+            US Topo (1879–2006)
           </button>
         </div>
 
-        <span class="hs-history-count">{countLabel()}</span>
+        <Show
+          when={props.state.sourceMode() === 'wayback'}
+          fallback={
+            <div class="hs-history-group">
+              <select
+                class="select-input hs-history-select"
+                aria-label="USGS historical topographic map era"
+                value={props.state.topoEra()}
+                onChange={(e) => props.state.setTopoEra(e.currentTarget.value as UsgsTopoEraId)}
+              >
+                <For each={USGS_TOPO_ERAS}>
+                  {(era) => (
+                    <option value={era.id} selected={era.id === props.state.topoEra()}>
+                      {era.label}
+                    </option>
+                  )}
+                </For>
+              </select>
+
+              <Show when={outsideUsHint()}>
+                <span
+                  class="hs-history-hint hs-history-hint-warn"
+                  title="USGS Historical Topographic Maps cover the United States only"
+                >
+                  US coverage only
+                </span>
+              </Show>
+              <Show when={!outsideUsHint() && overZoomedTopoHint()}>
+                <span
+                  class="hs-history-hint"
+                  title="Native quad detail ends at zoom 16; map is smoothly over-zoomed"
+                >
+                  Over-zoomed (native ≤ z16)
+                </span>
+              </Show>
+            </div>
+          }
+        >
+          <div class="hs-history-stepper">
+            <button
+              type="button"
+              class="hs-history-icon-btn"
+              disabled={props.state.loading() || !canStepOlder()}
+              onClick={() => props.state.step('older')}
+              title="Older snapshot"
+              aria-label="Older historical snapshot"
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+            </button>
+
+            <select
+              class="select-input hs-history-select"
+              aria-label="Historical imagery release date"
+              disabled={props.state.loading() || props.state.visibleReleases().length === 0}
+              value={String(props.state.selectedRelease()?.releaseNum ?? '')}
+              onChange={(e) => {
+                const num = Number(e.currentTarget.value);
+                if (Number.isFinite(num)) {
+                  props.state.setSelectedReleaseNum(num);
+                }
+              }}
+            >
+              <For each={props.state.visibleReleases()}>
+                {(rel) => (
+                  <option
+                    value={String(rel.releaseNum)}
+                    selected={rel.releaseNum === props.state.selectedRelease()?.releaseNum}
+                  >
+                    {rel.releaseDateLabel || rel.itemTitle}
+                  </option>
+                )}
+              </For>
+            </select>
+
+            <button
+              type="button"
+              class="hs-history-icon-btn"
+              disabled={props.state.loading() || !canStepNewer()}
+              onClick={() => props.state.step('newer')}
+              title="Newer snapshot"
+              aria-label="Newer historical snapshot"
+            >
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          <span class="hs-history-count">{countLabel()}</span>
+        </Show>
       </div>
 
       <div class="hs-history-group">
-        <label class="hs-history-checkbox">
-          <input
-            type="checkbox"
-            checked={props.state.localOnly()}
-            onChange={(e) => props.state.setLocalOnly(e.currentTarget.checked)}
-          />
-          <span>Local changes only</span>
-        </label>
+        <Show when={props.state.sourceMode() === 'wayback'}>
+          <label class="hs-history-checkbox">
+            <input
+              type="checkbox"
+              checked={props.state.localOnly()}
+              onChange={(e) => props.state.setLocalOnly(e.currentTarget.checked)}
+            />
+            <span>Local changes only</span>
+          </label>
 
-        <Show when={props.state.viewportDirty()}>
-          <button
-            type="button"
-            class="hs-history-refresh-btn"
-            disabled={props.state.loading()}
-            onClick={() => props.onRefreshHere()}
-            title="Find imagery change dates for the current map view"
-          >
-            <RefreshCw size={12} aria-hidden="true" />
-            <span>Refresh dates here</span>
-          </button>
+          <Show when={props.state.viewportDirty()}>
+            <button
+              type="button"
+              class="hs-history-refresh-btn"
+              disabled={props.state.loading()}
+              onClick={() => props.onRefreshHere()}
+              title="Find imagery change dates for the current map view"
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              <span>Refresh dates here</span>
+            </button>
+          </Show>
         </Show>
 
         <label
@@ -323,7 +429,7 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
         </button>
       </div>
 
-      <Show when={props.state.error()}>
+      <Show when={props.state.sourceMode() === 'wayback' && props.state.error()}>
         {(msg) => <div class="hs-history-error">{msg()}</div>}
       </Show>
     </div>

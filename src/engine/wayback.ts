@@ -127,3 +127,99 @@ export function stepWaybackRelease(
   if (nextIdx < 0 || nextIdx >= releases.length) return null;
   return releases[nextIdx];
 }
+
+export type HistoricalSourceMode = 'wayback' | 'usgs_topo';
+
+export type UsgsTopoEraId = 'all' | '1879_1939' | '1940_1959' | '1960_1979' | '1980_2006';
+
+export interface UsgsTopoEra {
+  id: UsgsTopoEraId;
+  label: string;
+  startMs: number | null;
+  endMs: number | null;
+}
+
+export const USGS_HISTORICAL_TOPO_IMAGE_SERVER_URL =
+  'https://historical1.arcgis.com/arcgis/rest/services/USA_Historical_Topo_Maps/ImageServer/exportImage';
+
+export const USGS_TOPO_ERAS: readonly UsgsTopoEra[] = [
+  { id: 'all', label: 'All Vintage (1879–2006)', startMs: null, endMs: null },
+  {
+    id: '1879_1939',
+    label: '1879–1939 (Early)',
+    startMs: Date.UTC(1879, 0, 1),
+    endMs: Date.UTC(1939, 11, 31, 23, 59, 59),
+  },
+  {
+    id: '1940_1959',
+    label: '1940–1959 (Mid-Century)',
+    startMs: Date.UTC(1940, 0, 1),
+    endMs: Date.UTC(1959, 11, 31, 23, 59, 59),
+  },
+  {
+    id: '1960_1979',
+    label: '1960–1979 (60s–70s)',
+    startMs: Date.UTC(1960, 0, 1),
+    endMs: Date.UTC(1979, 11, 31, 23, 59, 59),
+  },
+  {
+    id: '1980_2006',
+    label: '1980–2006 (Late 20th C.)',
+    startMs: Date.UTC(1980, 0, 1),
+    endMs: Date.UTC(2006, 11, 31, 23, 59, 59),
+  },
+];
+
+const WEB_MERCATOR_ORIGIN_SHIFT = 20037508.342789244;
+
+/**
+ * Converts Web Mercator slippy-map tile indices (z, x, y) into an EPSG:3857 bounding box
+ * in meters: [minX, minY, maxX, maxY].
+ */
+export function tileCoordsToWebMercatorBbox(
+  z: number,
+  x: number,
+  y: number,
+): [number, number, number, number] {
+  const n = Math.pow(2, z);
+  const tileSpan = (2 * WEB_MERCATOR_ORIGIN_SHIFT) / n;
+  const minX = -WEB_MERCATOR_ORIGIN_SHIFT + x * tileSpan;
+  const maxX = -WEB_MERCATOR_ORIGIN_SHIFT + (x + 1) * tileSpan;
+  const maxY = WEB_MERCATOR_ORIGIN_SHIFT - y * tileSpan;
+  const minY = WEB_MERCATOR_ORIGIN_SHIFT - (y + 1) * tileSpan;
+  return [minX, minY, maxX, maxY];
+}
+
+/**
+ * Builds an ArcGIS ImageServer exportImage tile URL for the USGS Historical Topographic
+ * Map Collection (HTMC), with optional era time filtering.
+ */
+export function buildUsgsHistoricalTopoTileUrl(
+  z: number,
+  x: number,
+  y: number,
+  eraId: UsgsTopoEraId = 'all',
+): string {
+  const [minX, minY, maxX, maxY] = tileCoordsToWebMercatorBbox(z, x, y);
+  const bbox = `${minX.toFixed(3)},${minY.toFixed(3)},${maxX.toFixed(3)},${maxY.toFixed(3)}`;
+  const era = USGS_TOPO_ERAS.find((e) => e.id === eraId);
+  const timePart =
+    era && era.startMs !== null && era.endMs !== null ? `&time=${era.startMs},${era.endMs}` : '';
+  return `${USGS_HISTORICAL_TOPO_IMAGE_SERVER_URL}?f=image&bbox=${bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=jpgpng${timePart}`;
+}
+
+/**
+ * Lightweight bounding-box check for US USGS HTMC coverage
+ * (contiguous US, Alaska, Hawaii, and Puerto Rico / USVI).
+ */
+export function isWithinUsCoverage(lat: number, lng: number): boolean {
+  // Contiguous US (generous box)
+  if (lat >= 24.0 && lat <= 49.6 && lng >= -125.5 && lng <= -66.5) return true;
+  // Alaska (including Aleutians crossing dateline)
+  if (lat >= 51.0 && lat <= 71.8 && (lng <= -129.5 || lng >= 172.0)) return true;
+  // Hawaii
+  if (lat >= 18.5 && lat <= 22.6 && lng >= -161.0 && lng <= -154.5) return true;
+  // Puerto Rico & USVI
+  if (lat >= 17.5 && lat <= 18.7 && lng >= -67.6 && lng <= -64.4) return true;
+  return false;
+}

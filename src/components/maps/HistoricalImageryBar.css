@@ -28,6 +28,56 @@
   white-space: nowrap;
 }
 
+.hs-history-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.hs-history-mode-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.1;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.hs-history-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.hs-history-mode-btn.active {
+  background: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-surface-elevated));
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.hs-history-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.hs-history-hint-warn {
+  color: var(--accent-warm);
+  border-color: color-mix(in srgb, var(--accent-warm) 45%, transparent);
+}
+
 .hs-history-stepper {
   display: inline-flex;
   align-items: center;

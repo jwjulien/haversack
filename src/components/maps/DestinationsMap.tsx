@@ -5,6 +5,7 @@ import type { DestinationMapPin } from '@/engine';
 import {
   createBasemapLayerGroup,
   createDestinationPinIcon,
+  createUsgsHistoricalTopoLayer,
   createWaybackTileLayer,
   escapeHtml,
 } from './leaflet-helpers';
@@ -24,7 +25,7 @@ export function DestinationsMap(props: DestinationsMapProps) {
   let map: L.Map | null = null;
   let tileLayer: L.LayerGroup | null = null;
   let waybackLayer: L.TileLayer | null = null;
-  let waybackReleaseNum: number | null = null;
+  let historicalLayerKey: string | null = null;
   let clusterGroup: MarkerClusterGroup | null = null;
   let hasFittedOnce = false;
 
@@ -107,7 +108,11 @@ export function DestinationsMap(props: DestinationsMapProps) {
       }
     };
     mapEl.addEventListener('click', handlePopupClick);
-    map.on('moveend', () => history.markViewportDirty());
+    map.on('moveend', () => {
+      if (!map) return;
+      const c = map.getCenter();
+      history.updateViewport(c.lat, c.lng, map.getZoom());
+    });
 
     renderMarkers();
     requestAnimationFrame(() => map?.invalidateSize());
@@ -119,7 +124,7 @@ export function DestinationsMap(props: DestinationsMapProps) {
       clusterGroup = null;
       tileLayer = null;
       waybackLayer = null;
-      waybackReleaseNum = null;
+      historicalLayerKey = null;
     });
   });
 
@@ -140,24 +145,38 @@ export function DestinationsMap(props: DestinationsMapProps) {
 
   createEffect(() => {
     const active = history.active();
+    const mode = history.sourceMode();
     const rel = history.selectedRelease();
+    const era = history.topoEra();
     const opacity = history.opacity();
     if (!map) return;
-    if (!active || !rel) {
+
+    const nextKey = !active
+      ? null
+      : mode === 'usgs_topo'
+        ? `usgs_topo:${era}`
+        : rel
+          ? `wayback:${rel.releaseNum}`
+          : null;
+
+    if (!nextKey) {
       if (waybackLayer) {
         map.removeLayer(waybackLayer);
         waybackLayer = null;
-        waybackReleaseNum = null;
+        historicalLayerKey = null;
       }
       return;
     }
-    if (waybackLayer && waybackReleaseNum === rel.releaseNum) {
+    if (waybackLayer && historicalLayerKey === nextKey) {
       waybackLayer.setOpacity(opacity);
       return;
     }
     if (waybackLayer) map.removeLayer(waybackLayer);
-    waybackLayer = createWaybackTileLayer(rel, opacity).addTo(map);
-    waybackReleaseNum = rel.releaseNum;
+    waybackLayer =
+      mode === 'usgs_topo'
+        ? createUsgsHistoricalTopoLayer(era, opacity).addTo(map)
+        : createWaybackTileLayer(rel!, opacity).addTo(map);
+    historicalLayerKey = nextKey;
   });
 
   const handleToggleHistory = () => {

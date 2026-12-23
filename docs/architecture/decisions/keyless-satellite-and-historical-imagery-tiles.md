@@ -4,7 +4,7 @@ created_on: '2026-12-23T01:48:00Z'
 decision_status: accepted
 id: 3d8b6f51-4a92-4e1c-8b73-5c2e9a4f618d
 modified_by: jared
-modified_on: '2026-12-23T01:48:00Z'
+modified_on: '2026-12-23T14:10:00Z'
 related_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab
   - 65893ff8-cd10-4230-a3c1-216c9b171f5d
@@ -33,7 +33,7 @@ Consistent with Haversack's self-hosted, zero-API-key ethos, these capabilities 
    - **Current Satellite:** Esri World Imagery (`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`, `maxZoom: 19`).
    - **Hybrid Labels Overlay:** Esri World Boundaries and Places (`https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, `maxZoom: 19`).
    - **Historical Satellite (2014–Present):** Esri World Imagery Wayback (`https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{releaseNum}/{z}/{y}/{x}`, `maxZoom: 19`).
-   - **Vintage US Topographic Maps (~1884–2006):** USGS Historical Topographic Map Collection via Esri Living Atlas (`https://services.arcgisonline.com/arcgis/rest/services/USA_Historical_Topo_Maps/ImageServer/tile/{z}/{y}/{x}`, `maxZoom: 16`).
+   - **Vintage US Topographic Maps (~1879–2006):** USGS Historical Topographic Map Collection via ArcGIS ImageServer (`https://historical1.arcgis.com/arcgis/rest/services/USA_Historical_Topo_Maps/ImageServer/exportImage`, `EPSG:3857` tile bbox with optional `time=` era filtering, `maxNativeZoom: 16`, over-zoomed to `maxZoom: 19`).
 
 2. **Stream raster tiles directly from upstream CDNs, but proxy Wayback catalog/metadata lookups through PocketBase:**
    - Binary imagery tiles load directly in Leaflet via standard `L.TileLayer` so PocketBase is never a bandwidth bottleneck.

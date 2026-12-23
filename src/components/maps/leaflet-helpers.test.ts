@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type L from 'leaflet';
 import {
   createBasemapLayerGroup,
+  createUsgsHistoricalTopoLayer,
   createWaybackTileLayer,
   ESRI_WORLD_IMAGERY_URL,
   ESRI_WORLD_LABELS_URL,
@@ -94,5 +95,18 @@ describe('createBasemapLayerGroup', () => {
     expect(isOfflineAwareTileLayer(layer)).toBe(false);
     expect(getTileOptions(layer).zIndex).toBe(2);
     expect(getTileOptions(layer).opacity).toBe(0.65);
+  });
+
+  it('creates an online-only USGS HTMC layer at zIndex 2 with over-zoom and era URL generation', () => {
+    const layer = createUsgsHistoricalTopoLayer('1940_1959', 0.8);
+    expect(isOfflineAwareTileLayer(layer)).toBe(false);
+    expect(getTileOptions(layer).zIndex).toBe(2);
+    expect(getTileOptions(layer).maxNativeZoom).toBe(16);
+    expect(getTileOptions(layer).maxZoom).toBe(19);
+    expect(getTileOptions(layer).opacity).toBe(0.8);
+
+    const url = layer.getTileUrl({ x: 2124, y: 2900, z: 13 } as L.Coords);
+    expect(url).toContain('historical1.arcgis.com/arcgis/rest/services/USA_Historical_Topo_Maps/ImageServer/exportImage');
+    expect(url).toContain('&time=');
   });
 });
