@@ -28,12 +28,12 @@ import {
 } from 'solid-js';
 import {
   createBasePinIcon,
+  createBasemapLayerGroup,
   createDestinationPinIcon,
   createDiscoverPinIcon,
   createPickerPinIcon,
-  createTileLayer,
-  type MapTileStyle,
 } from '@/components/maps/leaflet-helpers';
+import { createBasemapState, MapBasemapControl } from '@/components/maps/MapBasemapControl';
 import {
   DISCOVERY_LENS_LABELS,
   DISCOVERY_RADIUS_PRESETS_MI,
@@ -117,7 +117,7 @@ function firstQueryParam(val: string | string[] | undefined): string {
 
 export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
+  const basemap = createBasemapState('themed');
   const [activeLenses, setActiveLenses] = createSignal<Set<DiscoveryLens>>(
     new Set(['notable', 'outdoors', 'culture']),
   );
@@ -321,7 +321,7 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
 
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
-  let tileLayer: L.TileLayer | null = null;
+  let tileLayer: L.LayerGroup | null = null;
   let markersLayer: L.LayerGroup | null = null;
   let overlayLayer: L.LayerGroup | null = null;
 
@@ -612,7 +612,10 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
       center: [startLat, startLng],
       zoom: startZoom,
     });
-    tileLayer = createTileLayer(tileStyle()).addTo(map);
+    tileLayer = createBasemapLayerGroup(basemap.effectiveStyle(), {
+      showLabels: basemap.showLabels(),
+      isOnline: basemap.isOnline(),
+    }).addTo(map);
     overlayLayer = L.layerGroup().addTo(map);
     markersLayer = L.layerGroup().addTo(map);
 
@@ -666,10 +669,12 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
   });
 
   createEffect(() => {
-    const style = tileStyle();
+    const style = basemap.effectiveStyle();
+    const showLabels = basemap.showLabels();
+    const isOnline = basemap.isOnline();
     if (!map) return;
     if (tileLayer) map.removeLayer(tileLayer);
-    tileLayer = createTileLayer(style).addTo(map);
+    tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
   createEffect(() => {
@@ -982,13 +987,14 @@ export function DiscoverMapWorkspace(props: DiscoverMapWorkspaceProps) {
               <Crosshair size={13} aria-hidden="true" />
               {inspectMode() ? 'Tap map to inspect…' : 'Inspect a spot'}
             </button>
-            <button
-              type="button"
-              class="chip"
-              onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
-            >
-              {tileStyle() === 'themed' ? 'Standard Map' : 'Themed Map'}
-            </button>
+            <MapBasemapControl
+              style={basemap.style()}
+              effectiveStyle={basemap.effectiveStyle()}
+              onChangeStyle={basemap.setStyle}
+              showLabels={basemap.showLabels()}
+              onToggleLabels={basemap.setShowLabels}
+              isOnline={basemap.isOnline()}
+            />
           </div>
         </div>
 

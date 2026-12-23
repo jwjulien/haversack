@@ -1,13 +1,13 @@
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, onCleanup, onMount } from 'solid-js';
 import type { DestinationMapPin } from '@/engine';
 import {
+  createBasemapLayerGroup,
   createDestinationPinIcon,
-  createTileLayer,
   escapeHtml,
-  type MapTileStyle,
 } from './leaflet-helpers';
+import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
 
 export interface DestinationsMapProps {
   pins: DestinationMapPin[];
@@ -16,10 +16,10 @@ export interface DestinationsMapProps {
 }
 
 export function DestinationsMap(props: DestinationsMapProps) {
-  const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
+  const basemap = createBasemapState('themed');
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
-  let tileLayer: L.TileLayer | null = null;
+  let tileLayer: L.LayerGroup | null = null;
   let clusterGroup: MarkerClusterGroup | null = null;
 
   const renderMarkers = () => {
@@ -85,7 +85,10 @@ export function DestinationsMap(props: DestinationsMapProps) {
       zoom: 4,
     });
 
-    tileLayer = createTileLayer(tileStyle()).addTo(map);
+    tileLayer = createBasemapLayerGroup(basemap.effectiveStyle(), {
+      showLabels: basemap.showLabels(),
+      isOnline: basemap.isOnline(),
+    }).addTo(map);
 
     const handlePopupClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-dest-id]');
@@ -114,10 +117,12 @@ export function DestinationsMap(props: DestinationsMapProps) {
   });
 
   createEffect(() => {
-    const style = tileStyle();
+    const style = basemap.effectiveStyle();
+    const showLabels = basemap.showLabels();
+    const isOnline = basemap.isOnline();
     if (!map) return;
     if (tileLayer) map.removeLayer(tileLayer);
-    tileLayer = createTileLayer(style).addTo(map);
+    tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
   return (
@@ -138,14 +143,14 @@ export function DestinationsMap(props: DestinationsMapProps) {
           </Show>
         </div>
 
-        <button
-          type="button"
-          class="chip"
-          classList={{ active: tileStyle() === 'osm' }}
-          onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
-        >
-          {tileStyle() === 'osm' ? 'OSM Trails' : 'Themed Map'}
-        </button>
+        <MapBasemapControl
+          style={basemap.style()}
+          effectiveStyle={basemap.effectiveStyle()}
+          onChangeStyle={basemap.setStyle}
+          showLabels={basemap.showLabels()}
+          onToggleLabels={basemap.setShowLabels}
+          isOnline={basemap.isOnline()}
+        />
       </div>
 
       <div ref={mapEl} class="map-canvas map-global-canvas" />

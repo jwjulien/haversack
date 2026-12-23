@@ -8,9 +8,9 @@ depends_on:
 horizon: next
 id: 5e4c2a19-8d3b-4f7a-9c61-2b8e4d7a103f
 modified_by: jared
-modified_on: '2026-12-23T01:48:00Z'
+modified_on: '2026-12-23T03:20:00Z'
 priority: medium
-status: planned
+status: completed
 title: Satellite and Hybrid Map Imagery
 uses_concepts:
   - 5d40e491-1480-40c8-878a-07071727c1ab

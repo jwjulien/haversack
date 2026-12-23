@@ -5,7 +5,33 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import type { PlaceStance } from '@/engine';
 import { cacheTileResponse, getCachedTileBlob } from '@/lib/offline-tiles';
 
-export type MapTileStyle = 'themed' | 'osm';
+export type MapTileStyle = 'themed' | 'osm' | 'satellite';
+
+export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const ESRI_WORLD_IMAGERY_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+export const ESRI_WORLD_LABELS_URL =
+  'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const ESRI_IMAGERY_ATTRIBUTION =
+  'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+const ESRI_LABELS_ATTRIBUTION = 'Labels &copy; Esri';
+
+export interface BasemapLayerOptions {
+  showLabels?: boolean;
+  isOnline?: boolean;
+}
+
+export function resolveEffectiveTileStyle(
+  style: MapTileStyle,
+  isOnline: boolean,
+): MapTileStyle {
+  if (style === 'satellite' && !isOnline) {
+    return 'themed';
+  }
+  return style;
+}
 
 const OFFLINE_EMPTY_TILE_DATA_URL =
   'data:image/svg+xml;charset=utf-8,' +
@@ -82,13 +108,62 @@ export function isLightColorScheme(): boolean {
   );
 }
 
+export function isOfflineAwareTileLayer(layer: L.Layer): boolean {
+  return layer instanceof OfflineAwareTileLayer;
+}
+
 export function createTileLayer(style: MapTileStyle): L.TileLayer {
+  if (style === 'satellite') {
+    return L.tileLayer(ESRI_WORLD_IMAGERY_URL, {
+      maxZoom: 19,
+      zIndex: 1,
+      attribution: ESRI_IMAGERY_ATTRIBUTION,
+    });
+  }
   const useDarkFilter = style === 'themed' && !isLightColorScheme();
-  return new OfflineAwareTileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  return new OfflineAwareTileLayer(OSM_TILE_URL, {
     maxZoom: 19,
     className: useDarkFilter ? 'hs-tiles-dark' : '',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    attribution: OSM_ATTRIBUTION,
   });
+}
+
+/**
+ * Builds the active basemap layer group.
+ * - 'themed' and 'osm' use OfflineAwareTileLayer (backed by OSM Cache Storage).
+ * - 'satellite' uses plain online-only L.TileLayer (never cached in Cache Storage),
+ *   with an optional Esri World Boundaries & Places labels overlay rendered above
+ *   imagery (zIndex 2) and strictly below vector/marker panes.
+ * - Automatically falls back to 'themed' OSM when offline.
+ */
+export function createBasemapLayerGroup(
+  style: MapTileStyle,
+  options: BasemapLayerOptions = {},
+): L.LayerGroup {
+  const isOnline = options.isOnline ?? (typeof navigator === 'undefined' ? true : navigator.onLine);
+  const effectiveStyle = resolveEffectiveTileStyle(style, isOnline);
+
+  if (effectiveStyle === 'satellite') {
+    const layers: L.TileLayer[] = [
+      L.tileLayer(ESRI_WORLD_IMAGERY_URL, {
+        maxZoom: 19,
+        zIndex: 1,
+        attribution: ESRI_IMAGERY_ATTRIBUTION,
+      }),
+    ];
+    if (options.showLabels !== false) {
+      layers.push(
+        L.tileLayer(ESRI_WORLD_LABELS_URL, {
+          maxZoom: 19,
+          zIndex: 2,
+          attribution: ESRI_LABELS_ATTRIBUTION,
+        }),
+      );
+    }
+    return L.layerGroup(layers);
+  }
+
+  return L.layerGroup([createTileLayer(effectiveStyle)]);
 }
 
 export function escapeHtml(input: string): string {

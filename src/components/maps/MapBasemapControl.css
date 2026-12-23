@@ -1,0 +1,89 @@
+.hs-basemap-control {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hs-basemap-segmented {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.hs-basemap-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.1;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.hs-basemap-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.hs-basemap-btn.active {
+  background: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.hs-basemap-btn:disabled,
+.hs-basemap-btn.is-offline {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.hs-basemap-labels-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.1;
+  padding: 5px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.hs-basemap-labels-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.hs-basemap-labels-btn.active {
+  background: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.hs-basemap-control.is-compact .hs-basemap-btn {
+  font-size: 0.74rem;
+  padding: 4px 8px;
+}
+
+.hs-basemap-control.is-compact .hs-basemap-labels-btn {
+  font-size: 0.73rem;
+  padding: 4px 8px;
+}

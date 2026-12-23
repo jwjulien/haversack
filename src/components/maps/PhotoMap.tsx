@@ -1,9 +1,10 @@
 import L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, onCleanup, onMount } from 'solid-js';
 import type { PhotoMapLocation } from '@/engine';
 import { getPhotoUrl } from '@/lib/pb-journal';
-import { createTileLayer, escapeHtml, type MapTileStyle } from './leaflet-helpers';
+import { createBasemapLayerGroup, escapeHtml } from './leaflet-helpers';
+import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
 
 export interface PhotoMapProps {
   locations: PhotoMapLocation[];
@@ -27,10 +28,10 @@ function createPhotoPinIcon(thumbUrl: string, count: number): L.DivIcon {
 }
 
 export function PhotoMap(props: PhotoMapProps) {
-  const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
+  const basemap = createBasemapState('themed');
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
-  let tileLayer: L.TileLayer | null = null;
+  let tileLayer: L.LayerGroup | null = null;
   let clusterGroup: MarkerClusterGroup | null = null;
 
   const locationByKey = new Map<string, PhotoMapLocation>();
@@ -109,7 +110,10 @@ export function PhotoMap(props: PhotoMapProps) {
       zoom: 4,
     });
 
-    tileLayer = createTileLayer(tileStyle()).addTo(map);
+    tileLayer = createBasemapLayerGroup(basemap.effectiveStyle(), {
+      showLabels: basemap.showLabels(),
+      isOnline: basemap.isOnline(),
+    }).addTo(map);
 
     const handlePopupClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -149,10 +153,12 @@ export function PhotoMap(props: PhotoMapProps) {
   });
 
   createEffect(() => {
-    const style = tileStyle();
+    const style = basemap.effectiveStyle();
+    const showLabels = basemap.showLabels();
+    const isOnline = basemap.isOnline();
     if (!map) return;
     if (tileLayer) map.removeLayer(tileLayer);
-    tileLayer = createTileLayer(style).addTo(map);
+    tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
   return (
@@ -170,13 +176,14 @@ export function PhotoMap(props: PhotoMapProps) {
             </span>
           </Show>
         </div>
-        <button
-          type="button"
-          class="btn btn-sm"
-          onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
-        >
-          {tileStyle() === 'themed' ? 'OSM Color' : 'Themed Map'}
-        </button>
+        <MapBasemapControl
+          style={basemap.style()}
+          effectiveStyle={basemap.effectiveStyle()}
+          onChangeStyle={basemap.setStyle}
+          showLabels={basemap.showLabels()}
+          onToggleLabels={basemap.setShowLabels}
+          isOnline={basemap.isOnline()}
+        />
       </div>
       <div ref={mapEl} class="map-canvas map-global-canvas" />
     </div>

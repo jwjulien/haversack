@@ -8,11 +8,11 @@ import {
   type DistanceUnitSystem,
 } from '@/engine';
 import {
+  createBasemapLayerGroup,
   createPickerPinIcon,
-  createTileLayer,
   searchPlaceNominatim,
-  type MapTileStyle,
 } from './leaflet-helpers';
+import { createBasemapState, MapBasemapControl } from './MapBasemapControl';
 
 export interface CoordinatePickerProps {
   id?: string;
@@ -58,7 +58,7 @@ function sliderToMeters(pos: number, minM: number, maxM: number): number {
 }
 
 export function CoordinatePicker(props: CoordinatePickerProps) {
-  const [tileStyle, setTileStyle] = createSignal<MapTileStyle>('themed');
+  const basemap = createBasemapState('themed');
   const [unitSystem, setUnitSystem] = createSignal<DistanceUnitSystem>('imperial');
   const [searchQuery, setSearchQuery] = createSignal('');
   const [searching, setSearching] = createSignal(false);
@@ -67,7 +67,7 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
 
   let mapEl: HTMLDivElement | undefined;
   let map: L.Map | null = null;
-  let tileLayer: L.TileLayer | null = null;
+  let tileLayer: L.LayerGroup | null = null;
   let marker: L.Marker | null = null;
   let radiusCircle: L.Circle | null = null;
 
@@ -172,7 +172,10 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
       zoomControl: true,
     });
 
-    tileLayer = createTileLayer(tileStyle()).addTo(map);
+    tileLayer = createBasemapLayerGroup(basemap.effectiveStyle(), {
+      showLabels: basemap.showLabels(),
+      isOnline: basemap.isOnline(),
+    }).addTo(map);
 
     if (parsed) {
       setPin(parsed.latitude, parsed.longitude, false);
@@ -225,12 +228,14 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
 
   // Sync tile style toggle
   createEffect(() => {
-    const style = tileStyle();
+    const style = basemap.effectiveStyle();
+    const showLabels = basemap.showLabels();
+    const isOnline = basemap.isOnline();
     if (!map) return;
     if (tileLayer) {
       map.removeLayer(tileLayer);
     }
-    tileLayer = createTileLayer(style).addTo(map);
+    tileLayer = createBasemapLayerGroup(style, { showLabels, isOnline }).addTo(map);
   });
 
   const handleSearchPlace = async () => {
@@ -263,14 +268,17 @@ export function CoordinatePicker(props: CoordinatePickerProps) {
           {props.label ?? 'Coordinates (optional "lat, lng")'}
         </label>
         <div class="header-actions">
-          <button
-            type="button"
-            class="chip"
-            classList={{ active: tileStyle() === 'osm' }}
-            onClick={() => setTileStyle((s) => (s === 'themed' ? 'osm' : 'themed'))}
-          >
-            {tileStyle() === 'osm' ? 'OSM Trails' : 'Themed Map'}
-          </button>
+          <Show when={showMap()}>
+            <MapBasemapControl
+              style={basemap.style()}
+              effectiveStyle={basemap.effectiveStyle()}
+              onChangeStyle={basemap.setStyle}
+              showLabels={basemap.showLabels()}
+              onToggleLabels={basemap.setShowLabels}
+              isOnline={basemap.isOnline()}
+              compact
+            />
+          </Show>
           <button
             type="button"
             class="chip"
