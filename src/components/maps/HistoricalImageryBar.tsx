@@ -7,8 +7,10 @@ import {
   type Accessor,
   type Setter,
 } from 'solid-js';
-import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-solid';
+import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from 'lucide-solid';
 import {
+  buildGoogleEarthUrl,
+  buildHistoricAerialsUrl,
   filterWaybackReleases,
   isWithinUsCoverage,
   stepWaybackRelease,
@@ -234,15 +236,14 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
       ) !== null,
   );
 
-  const countLabel = createMemo(() => {
+  const localFilterLabel = createMemo(() => {
     const total = props.state.visibleReleases().length;
-    if (props.state.loading()) return 'Finding dates…';
-    if (total === 0) return 'No snapshots';
-    const isFiltered =
-      props.state.localOnly() &&
-      props.state.localReleaseNums() !== null &&
-      (props.state.localReleaseNums()?.length ?? 0) > 0;
-    return isFiltered ? `${total} local dates` : `${total} global dates`;
+    if (props.state.loading()) return 'Finding…';
+    if (props.state.localOnly()) {
+      const hasLocal = (props.state.localReleaseNums()?.length ?? 0) > 0;
+      return hasLocal ? `Local (${total})` : `All (${total})`;
+    }
+    return `All (${total})`;
   });
 
   const outsideUsHint = createMemo(() => {
@@ -258,9 +259,21 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
     return z !== null && z > 16;
   });
 
+  const googleEarthHref = createMemo(() => {
+    const c = props.state.viewportCenter();
+    if (!c) return null;
+    return buildGoogleEarthUrl(c.lat, c.lng, props.state.viewportZoom() ?? 14);
+  });
+
+  const historicAerialsHref = createMemo(() => {
+    const c = props.state.viewportCenter();
+    if (!c || !isWithinUsCoverage(c.lat, c.lng)) return null;
+    return buildHistoricAerialsUrl(c.lat, c.lng, props.state.viewportZoom() ?? 15);
+  });
+
   return (
     <div class="hs-history-bar" role="region" aria-label="Historical map imagery timeline">
-      <div class="hs-history-group">
+      <div class="hs-history-main">
         <div class="hs-history-mode-toggle" role="group" aria-label="Historical imagery source">
           <button
             type="button"
@@ -270,7 +283,7 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
             onClick={() => props.state.setSourceMode('wayback')}
             title="Esri World Imagery Wayback (Global satellite, 2014–present)"
           >
-            Wayback (2014+)
+            Wayback
           </button>
           <button
             type="button"
@@ -280,14 +293,14 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
             onClick={() => props.state.setSourceMode('usgs_topo')}
             title="USGS Historical Topographic Maps (US vintage quads, 1879–2006)"
           >
-            US Topo (1879–2006)
+            US Topo
           </button>
         </div>
 
         <Show
           when={props.state.sourceMode() === 'wayback'}
           fallback={
-            <div class="hs-history-group">
+            <div class="hs-history-controls">
               <select
                 class="select-input hs-history-select"
                 aria-label="USGS historical topographic map era"
@@ -308,7 +321,7 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
                   class="hs-history-hint hs-history-hint-warn"
                   title="USGS Historical Topographic Maps cover the United States only"
                 >
-                  US coverage only
+                  US only
                 </span>
               </Show>
               <Show when={!outsideUsHint() && overZoomedTopoHint()}>
@@ -316,96 +329,98 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
                   class="hs-history-hint"
                   title="Native quad detail ends at zoom 16; map is smoothly over-zoomed"
                 >
-                  Over-zoomed (native ≤ z16)
+                  Native ≤ z16
                 </span>
               </Show>
             </div>
           }
         >
-          <div class="hs-history-stepper">
+          <div class="hs-history-controls">
+            <div class="hs-history-stepper">
+              <button
+                type="button"
+                class="hs-history-icon-btn"
+                disabled={props.state.loading() || !canStepOlder()}
+                onClick={() => props.state.step('older')}
+                title="Older snapshot"
+                aria-label="Older historical snapshot"
+              >
+                <ChevronLeft size={14} aria-hidden="true" />
+              </button>
+
+              <select
+                class="select-input hs-history-select"
+                aria-label="Historical imagery release date"
+                disabled={props.state.loading() || props.state.visibleReleases().length === 0}
+                value={String(props.state.selectedRelease()?.releaseNum ?? '')}
+                onChange={(e) => {
+                  const num = Number(e.currentTarget.value);
+                  if (Number.isFinite(num)) {
+                    props.state.setSelectedReleaseNum(num);
+                  }
+                }}
+              >
+                <For each={props.state.visibleReleases()}>
+                  {(rel) => (
+                    <option
+                      value={String(rel.releaseNum)}
+                      selected={rel.releaseNum === props.state.selectedRelease()?.releaseNum}
+                    >
+                      {rel.releaseDateLabel || rel.itemTitle}
+                    </option>
+                  )}
+                </For>
+              </select>
+
+              <button
+                type="button"
+                class="hs-history-icon-btn"
+                disabled={props.state.loading() || !canStepNewer()}
+                onClick={() => props.state.step('newer')}
+                title="Newer snapshot"
+                aria-label="Newer historical snapshot"
+              >
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+
             <button
               type="button"
-              class="hs-history-icon-btn"
-              disabled={props.state.loading() || !canStepOlder()}
-              onClick={() => props.state.step('older')}
-              title="Older snapshot"
-              aria-label="Older historical snapshot"
+              class="hs-history-pill-btn"
+              classList={{ active: props.state.localOnly() }}
+              aria-pressed={props.state.localOnly()}
+              onClick={() => props.state.setLocalOnly((v) => !v)}
+              title={
+                props.state.localOnly()
+                  ? 'Showing only dates with imagery changes here — click to show all global releases'
+                  : 'Showing all global Wayback releases — click to filter to local changes only'
+              }
             >
-              <ChevronLeft size={14} aria-hidden="true" />
+              {localFilterLabel()}
             </button>
 
-            <select
-              class="select-input hs-history-select"
-              aria-label="Historical imagery release date"
-              disabled={props.state.loading() || props.state.visibleReleases().length === 0}
-              value={String(props.state.selectedRelease()?.releaseNum ?? '')}
-              onChange={(e) => {
-                const num = Number(e.currentTarget.value);
-                if (Number.isFinite(num)) {
-                  props.state.setSelectedReleaseNum(num);
-                }
-              }}
-            >
-              <For each={props.state.visibleReleases()}>
-                {(rel) => (
-                  <option
-                    value={String(rel.releaseNum)}
-                    selected={rel.releaseNum === props.state.selectedRelease()?.releaseNum}
-                  >
-                    {rel.releaseDateLabel || rel.itemTitle}
-                  </option>
-                )}
-              </For>
-            </select>
-
-            <button
-              type="button"
-              class="hs-history-icon-btn"
-              disabled={props.state.loading() || !canStepNewer()}
-              onClick={() => props.state.step('newer')}
-              title="Newer snapshot"
-              aria-label="Newer historical snapshot"
-            >
-              <ChevronRight size={14} aria-hidden="true" />
-            </button>
+            <Show when={props.state.viewportDirty()}>
+              <button
+                type="button"
+                class="hs-history-refresh-btn"
+                disabled={props.state.loading()}
+                onClick={() => props.onRefreshHere()}
+                title="Re-check Esri for imagery change dates at this map center"
+              >
+                <RefreshCw size={11} aria-hidden="true" />
+                <span>Refresh here</span>
+              </button>
+            </Show>
           </div>
-
-          <span class="hs-history-count">{countLabel()}</span>
         </Show>
-      </div>
 
-      <div class="hs-history-group">
-        <Show when={props.state.sourceMode() === 'wayback'}>
-          <label class="hs-history-checkbox">
-            <input
-              type="checkbox"
-              checked={props.state.localOnly()}
-              onChange={(e) => props.state.setLocalOnly(e.currentTarget.checked)}
-            />
-            <span>Local changes only</span>
-          </label>
-
-          <Show when={props.state.viewportDirty()}>
-            <button
-              type="button"
-              class="hs-history-refresh-btn"
-              disabled={props.state.loading()}
-              onClick={() => props.onRefreshHere()}
-              title="Find imagery change dates for the current map view"
-            >
-              <RefreshCw size={12} aria-hidden="true" />
-              <span>Refresh dates here</span>
-            </button>
-          </Show>
-        </Show>
+        <span class="hs-history-divider" aria-hidden="true" />
 
         <label
           class="hs-history-opacity"
-          title="Slide left for historical imagery (Then), right for today's satellite (Now)"
+          title={`Historical opacity: ${Math.round(props.state.opacity() * 100)}% (slide left for Then, right for Now)`}
         >
-          <span class="hs-history-opacity-label">
-            Then ({Math.round(props.state.opacity() * 100)}%)
-          </span>
+          <span class="hs-history-opacity-label">Then</span>
           <input
             type="range"
             min="0"
@@ -417,6 +432,38 @@ export function HistoricalImageryBar(props: HistoricalImageryBarProps) {
           />
           <span class="hs-history-opacity-label">Now</span>
         </label>
+      </div>
+
+      <div class="hs-history-actions">
+        <Show when={googleEarthHref()}>
+          {(href) => (
+            <a
+              class="hs-history-ext-link"
+              href={href()}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open this exact spot in Google Earth Web for pre-2014 historical aerials"
+            >
+              <span>Google Earth</span>
+              <ExternalLink size={11} aria-hidden="true" />
+            </a>
+          )}
+        </Show>
+
+        <Show when={historicAerialsHref()}>
+          {(href) => (
+            <a
+              class="hs-history-ext-link"
+              href={href()}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open this US location in Historic Aerials (1950s–2000s film archive)"
+            >
+              <span>Historic Aerials</span>
+              <ExternalLink size={11} aria-hidden="true" />
+            </a>
+          )}
+        </Show>
 
         <button
           type="button"

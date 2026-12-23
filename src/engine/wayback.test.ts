@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildGoogleEarthUrl,
+  buildHistoricAerialsUrl,
   buildUsgsHistoricalTopoTileUrl,
   dedupeWaybackTileSizes,
   filterWaybackReleases,
@@ -138,5 +140,31 @@ describe('USGS Historical Topographic Maps helpers', () => {
     expect(isWithinUsCoverage(18.47, -66.11)).toBe(true); // San Juan, PR
     expect(isWithinUsCoverage(55.95, -3.19)).toBe(false); // Edinburgh, Scotland
     expect(isWithinUsCoverage(35.68, 139.77)).toBe(false); // Tokyo, Japan
+  });
+});
+
+describe('Pre-2014 aerial deep-link builders', () => {
+  it('builds a Google Earth Web URL with scaled camera distance', () => {
+    const tight = buildGoogleEarthUrl(46.411234, -86.647891, 16);
+    expect(tight).toMatch(
+      /^https:\/\/earth\.google\.com\/web\/@46\.411234,-86\.647891,0a,\d+d,35y,0h,0t,0r$/,
+    );
+    const wide = buildGoogleEarthUrl(46.411234, -86.647891, 6);
+    const tightDist = Number(tight.match(/,(\d+)d,/)?.[1] ?? 0);
+    const wideDist = Number(wide.match(/,(\d+)d,/)?.[1] ?? 0);
+    expect(tightDist).toBeGreaterThanOrEqual(250);
+    expect(wideDist).toBeGreaterThan(tightDist);
+  });
+
+  it('builds a Historic Aerials URL with clamped zoom', () => {
+    expect(buildHistoricAerialsUrl(46.411234, -86.647891, 15)).toBe(
+      'https://www.historicaerials.com/location/46.41123/-86.64789/1955/15',
+    );
+    expect(buildHistoricAerialsUrl(46.411234, -86.647891, 5)).toBe(
+      'https://www.historicaerials.com/location/46.41123/-86.64789/1955/10',
+    );
+    expect(buildHistoricAerialsUrl(46.411234, -86.647891, 20)).toBe(
+      'https://www.historicaerials.com/location/46.41123/-86.64789/1955/18',
+    );
   });
 });

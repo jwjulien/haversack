@@ -223,3 +223,24 @@ export function isWithinUsCoverage(lat: number, lng: number): boolean {
   if (lat >= 17.5 && lat <= 18.7 && lng >= -67.6 && lng <= -64.4) return true;
   return false;
 }
+
+/**
+ * Builds a Google Earth Web deep link centered on the given WGS84 coordinates and
+ * approximate camera distance derived from a Leaflet zoom level.
+ */
+export function buildGoogleEarthUrl(lat: number, lng: number, zoom: number): string {
+  const clampedZoom = Math.max(1, Math.min(20, Number.isFinite(zoom) ? zoom : 14));
+  const cosLat = Math.max(0.25, Math.cos((lat * Math.PI) / 180));
+  const rawDistanceM = (35_000_000 / Math.pow(2, clampedZoom)) * cosLat;
+  const distanceM = Math.max(250, Math.min(12_000_000, Math.round(rawDistanceM)));
+  return `https://earth.google.com/web/@${lat.toFixed(6)},${lng.toFixed(6)},0a,${distanceM}d,35y,0h,0t,0r`;
+}
+
+/**
+ * Builds a Historic Aerials (NETRonline, US coverage) deep link centered on the given
+ * coordinates and zoom level for inspecting pre-2014 aerial film archives.
+ */
+export function buildHistoricAerialsUrl(lat: number, lng: number, zoom: number): string {
+  const clampedZoom = Math.max(10, Math.min(18, Number.isFinite(zoom) ? Math.round(zoom) : 15));
+  return `https://www.historicaerials.com/location/${lat.toFixed(5)}/${lng.toFixed(5)}/1955/${clampedZoom}`;
+}
